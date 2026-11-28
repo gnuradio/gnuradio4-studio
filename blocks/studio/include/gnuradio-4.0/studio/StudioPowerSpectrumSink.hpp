@@ -508,7 +508,7 @@ private:
     float _sampleRate = 1.0F;
     value_type _centerFreq = static_cast<value_type>(0.0F);
     std::uint32_t _updateMs = 250U;
-    std::string _windowName = std::string(magic_enum::enum_name(gr::algorithm::window::Type::BlackmanHarris));
+    std::string _windowName = std::string(magic_enum::enum_name(gr::algorithm::window::Type::blackman_harris));
     bool _outputInDb = true;
     bool _persistenceEnabled = false;
     value_type _phosphorIntensity = static_cast<value_type>(1.1F);
@@ -517,7 +517,7 @@ private:
     value_type _yMin = static_cast<value_type>(0.0F);
     value_type _yMax = static_cast<value_type>(0.0F);
     std::uint64_t _sequence = 0UZ;
-    gr::algorithm::window::Type _windowType = gr::algorithm::window::Type::BlackmanHarris;
+    gr::algorithm::window::Type _windowType = gr::algorithm::window::Type::blackman_harris;
     fft_type _fftImpl{};
     std::vector<value_type> _window{};
     std::vector<T> _fftInput{};
@@ -1047,68 +1047,50 @@ struct StudioPowerSpectrumSink : Block<StudioPowerSpectrumSink<T>> {
 
     PortIn<T> in;
 
-    Annotated<detail::PowerSpectrumTransport, "transport", Doc<"Connection method">, Visible> transport = detail::PowerSpectrumTransport::websocket;
-    Annotated<std::string, "endpoint", Doc<"Transport endpoint URL/path">, Visible> endpoint = "http://127.0.0.1:18085/snapshot";
-    Annotated<std::uint32_t, "update_ms", Doc<"Display update interval in milliseconds; independent of the input sample rate">, Visible> update_ms = 50U;
-    Annotated<gr::Size_t, "fft_size", Doc<"FFT size used for each spectrum frame">, Visible> fft_size = 1024UZ;
-    Annotated<gr::Size_t, "num_averages", Doc<"Number of FFT frames averaged into the displayed spectrum">, Visible> num_averages = 8UZ;
-    Annotated<gr::algorithm::window::Type, "window", Doc<"FFT window function">, Visible> window = gr::algorithm::window::Type::BlackmanHarris;
-    Annotated<float, "sample_rate", Doc<"Input sample rate in Hz">, Visible> sample_rate = 48000.0F;
-    Annotated<float, "center_freq", Doc<"Optional RF center frequency in Hz added to the displayed frequency axis">, Visible> center_freq = 0.0F;
-    Annotated<bool, "output_in_db", Doc<"Render the averaged power spectrum in dB">, Visible> output_in_db = true;
-    Annotated<bool, "persistence", Doc<"Keep a fading trail behind the spectrum">, Visible> persistence = false;
-    Annotated<float, "phosphor_intensity", Doc<"Phosphor intensity multiplier when persistence is enabled">, Visible> phosphor_intensity = 1.1F;
-    Annotated<float, "phosphor_decay_ms", Doc<"Phosphor persistence decay time in milliseconds">, Visible> phosphor_decay_ms = 1024.0F;
-    Annotated<std::string, "plot_title", Doc<"Plot title">, Visible> plot_title = "Power Spectrum";
-    Annotated<std::string, "x_label", Doc<"Horizontal axis label">, Visible> x_label = "Frequency";
-    Annotated<std::string, "y_label", Doc<"Vertical axis label">, Visible> y_label = "Power";
-    Annotated<std::string, "series_labels", Doc<"Series labels in input order, separated by commas">, Visible> series_labels = "Power";
-    Annotated<bool, "autoscale", Doc<"Scale the plotted values automatically">, Visible> autoscale = true;
-    Annotated<float, "y_min", Doc<"Vertical axis minimum with automatic scaling off">, Visible> y_min = -140.0F;
-    Annotated<float, "y_max", Doc<"Vertical axis maximum with automatic scaling off">, Visible> y_max = 10.0F;
-    Annotated<std::string, "topic", Doc<"Reserved topic setting">> topic = "";
+    struct Settings {
+        Annotated<detail::PowerSpectrumTransport, Doc<"Connection method">, Visible> transport = detail::PowerSpectrumTransport::websocket;
+        Annotated<std::string, Doc<"Transport endpoint URL/path">, Visible> endpoint = "http://127.0.0.1:18085/snapshot";
+        Annotated<std::uint32_t, Doc<"Display update interval in milliseconds; independent of the input sample rate">, Visible> update_ms = 50U;
+        Annotated<gr::Size_t, Doc<"FFT size used for each spectrum frame">, Visible> fft_size = 1024UZ;
+        Annotated<gr::Size_t, Doc<"Number of FFT frames averaged into the displayed spectrum">, Visible> num_averages = 8UZ;
+        Annotated<gr::algorithm::window::Type, Doc<"FFT window function">, Visible> window = gr::algorithm::window::Type::blackman_harris;
+        Annotated<float, Doc<"Input sample rate in Hz">, Visible> sample_rate = 48000.0F;
+        Annotated<float, Doc<"Optional RF center frequency in Hz added to the displayed frequency axis">, Visible> center_freq = 0.0F;
+        Annotated<bool, Doc<"Render the averaged power spectrum in dB">, Visible> output_in_db = true;
+        Annotated<bool, Doc<"Keep a fading trail behind the spectrum">, Visible> persistence = false;
+        Annotated<float, Doc<"Phosphor intensity multiplier when persistence is enabled">, Visible> phosphor_intensity = 1.1F;
+        Annotated<float, Doc<"Phosphor persistence decay time in milliseconds">, Visible> phosphor_decay_ms = 1024.0F;
+        Annotated<std::string, Doc<"Plot title">, Visible> plot_title = "Power Spectrum";
+        Annotated<std::string, Doc<"Horizontal axis label">, Visible> x_label = "Frequency";
+        Annotated<std::string, Doc<"Vertical axis label">, Visible> y_label = "Power";
+        Annotated<std::string, Doc<"Series labels in input order, separated by commas">, Visible> series_labels = "Power";
+        Annotated<bool, Doc<"Scale the plotted values automatically">, Visible> autoscale = true;
+        Annotated<float, Doc<"Vertical axis minimum with automatic scaling off">, Visible> y_min = -140.0F;
+        Annotated<float, Doc<"Vertical axis maximum with automatic scaling off">, Visible> y_max = 10.0F;
+        Annotated<std::string, Doc<"Reserved topic setting">> topic = "";
 
-    GR_MAKE_REFLECTABLE(
-        StudioPowerSpectrumSink,
-        in,
-        transport,
-        endpoint,
-        update_ms,
-        fft_size,
-        num_averages,
-        window,
-        sample_rate,
-        center_freq,
-        output_in_db,
-        persistence,
-        phosphor_intensity,
-        phosphor_decay_ms,
-        plot_title,
-        x_label,
-        y_label,
-        series_labels,
-        autoscale,
-        y_min,
-        y_max,
-        topic);
+        GR_MAKE_REFLECTABLE(Settings, transport, endpoint, update_ms, fft_size, num_averages, window, sample_rate, center_freq, output_in_db, persistence, phosphor_intensity, phosphor_decay_ms, plot_title, x_label, y_label, series_labels, autoscale, y_min, y_max, topic);
+    } settings;
+
+    GR_MAKE_REFLECTABLE(StudioPowerSpectrumSink, in, settings);
 
     using Block<StudioPowerSpectrumSink<T>>::Block;
 
     void start() {
         _window.configure(
-            static_cast<std::size_t>(fft_size),
-            static_cast<std::size_t>(num_averages),
-            sample_rate,
-            center_freq,
-            update_ms,
-            window.value,
-            output_in_db,
-            persistence,
-            phosphor_intensity,
-            phosphor_decay_ms,
-            autoscale,
-            y_min,
-            y_max);
+            static_cast<std::size_t>(settings.fft_size),
+            static_cast<std::size_t>(settings.num_averages),
+            settings.sample_rate,
+            settings.center_freq,
+            settings.update_ms,
+            settings.window.value,
+            settings.output_in_db,
+            settings.persistence,
+            settings.phosphor_intensity,
+            settings.phosphor_decay_ms,
+            settings.autoscale,
+            settings.y_min,
+            settings.y_max);
         _lastFrameProcessAt = {};
         _sampleCache.clear();
         syncInputPortConstraints();
@@ -1120,41 +1102,39 @@ struct StudioPowerSpectrumSink : Block<StudioPowerSpectrumSink<T>> {
         _websocket.stop();
     }
 
-    void settingsChanged(const property_map&, const property_map& new_settings) {
-        if (
-            new_settings.contains("fft_size") ||
-            new_settings.contains("num_averages") ||
-            new_settings.contains("window") ||
-            new_settings.contains("sample_rate") ||
-            new_settings.contains("center_freq") ||
-            new_settings.contains("output_in_db") ||
-            new_settings.contains("persistence") ||
-            new_settings.contains("phosphor_intensity") ||
-            new_settings.contains("phosphor_decay_ms") ||
-            new_settings.contains("autoscale") ||
-            new_settings.contains("y_min") ||
-            new_settings.contains("y_max")) {
+    void applySettings(Settings& s, const Settings& old) {
+        if ((s.transport.changed() || s.endpoint.changed()) && lifecycle::isActive(this->state())) {
+            try {
+                startTransport();
+            } catch (...) {
+                s.transport = old.transport;
+                s.endpoint  = old.endpoint;
+                try {
+                    startTransport();
+                } catch (...) {
+                }
+                throw;
+            }
+        }
+
+        if (s.fft_size.changed() || s.num_averages.changed() || s.window.changed() || s.sample_rate.changed() || s.center_freq.changed() || s.output_in_db.changed() || s.persistence.changed() || s.phosphor_intensity.changed() || s.phosphor_decay_ms.changed() || s.autoscale.changed() || s.y_min.changed() || s.y_max.changed()) {
             _window.configure(
-                static_cast<std::size_t>(fft_size),
-                static_cast<std::size_t>(num_averages),
-                sample_rate,
-                center_freq,
-                update_ms,
-                window.value,
-                output_in_db,
-                persistence,
-                phosphor_intensity,
-                phosphor_decay_ms,
-                autoscale,
-                y_min,
-                y_max);
+                static_cast<std::size_t>(s.fft_size),
+                static_cast<std::size_t>(s.num_averages),
+                s.sample_rate,
+                s.center_freq,
+                s.update_ms,
+                s.window.value,
+                s.output_in_db,
+                s.persistence,
+                s.phosphor_intensity,
+                s.phosphor_decay_ms,
+                s.autoscale,
+                s.y_min,
+                s.y_max);
             _lastFrameProcessAt = {};
             _sampleCache.clear();
             syncInputPortConstraints();
-        }
-
-        if (new_settings.contains("transport") || new_settings.contains("endpoint")) {
-            startTransport();
         }
     }
 
@@ -1182,19 +1162,19 @@ private:
         _websocket.stop();
         _lastWebSocketPublishAt = {};
 
-        if (detail::isWebSocketTransport(transport.value)) {
-            const auto parsed = detail::parseHttpEndpoint(endpoint.value);
+        if (detail::isWebSocketTransport(settings.transport.value)) {
+            const auto parsed = detail::parseHttpEndpoint(settings.endpoint.value);
             if (!_websocket.start(parsed)) {
                 throw gr::exception("StudioPowerSpectrumSink failed to start websocket transport endpoint.");
             }
             return;
         }
 
-        if (!detail::isHttpPollTransport(transport.value)) {
+        if (!detail::isHttpPollTransport(settings.transport.value)) {
             throw gr::exception("StudioPowerSpectrumSink currently supports only http_poll and websocket transports.");
         }
 
-        const auto parsed = detail::parseHttpEndpoint(endpoint.value);
+        const auto parsed = detail::parseHttpEndpoint(settings.endpoint.value);
         if (!_http.start(parsed, [this]() { return _window.snapshotJson(); })) {
             throw gr::exception("StudioPowerSpectrumSink failed to start HTTP transport endpoint.");
         }
@@ -1212,8 +1192,8 @@ private:
             return;
         }
 
-        const auto frameSize = static_cast<std::size_t>(fft_size);
-        const auto framesToCache = std::max<std::size_t>(1UZ, static_cast<std::size_t>(num_averages));
+        const auto frameSize = static_cast<std::size_t>(settings.fft_size);
+        const auto framesToCache = std::max<std::size_t>(1UZ, static_cast<std::size_t>(settings.num_averages));
         const auto maxSamples = frameSize * framesToCache;
         if (maxSamples == 0UZ) {
             return;
@@ -1232,7 +1212,7 @@ private:
     }
 
     void processCachedFrames() {
-        const auto frameSize = static_cast<std::size_t>(fft_size);
+        const auto frameSize = static_cast<std::size_t>(settings.fft_size);
         if (frameSize == 0UZ || _sampleCache.size() < frameSize) {
             return;
         }
@@ -1241,7 +1221,7 @@ private:
         }
 
         const auto availableFrames = _sampleCache.size() / frameSize;
-        const auto framesToProcess = std::min<std::size_t>(std::max<std::size_t>(1UZ, static_cast<std::size_t>(num_averages)), availableFrames);
+        const auto framesToProcess = std::min<std::size_t>(std::max<std::size_t>(1UZ, static_cast<std::size_t>(settings.num_averages)), availableFrames);
         const auto startOffset = _sampleCache.size() - framesToProcess * frameSize;
 
         _window.clearAverageHistory();
@@ -1254,7 +1234,7 @@ private:
 
     bool shouldProcessFrame() {
         const auto now = std::chrono::steady_clock::now();
-        const auto interval = std::chrono::milliseconds(std::max<std::uint32_t>(1U, update_ms));
+        const auto interval = std::chrono::milliseconds(std::max<std::uint32_t>(1U, settings.update_ms));
         if (_lastFrameProcessAt != std::chrono::steady_clock::time_point{} &&
             now - _lastFrameProcessAt < interval) {
             return false;
@@ -1268,7 +1248,7 @@ private:
             return;
         }
         const auto now = std::chrono::steady_clock::now();
-        const auto interval = std::chrono::milliseconds(std::max<std::uint32_t>(1U, update_ms));
+        const auto interval = std::chrono::milliseconds(std::max<std::uint32_t>(1U, settings.update_ms));
         if (_lastWebSocketPublishAt != std::chrono::steady_clock::time_point{} &&
             now - _lastWebSocketPublishAt < interval) {
             return;
@@ -1279,7 +1259,7 @@ private:
     }
 
     void syncInputPortConstraints() {
-        const auto chunkSize = static_cast<std::size_t>(fft_size);
+        const auto chunkSize = static_cast<std::size_t>(settings.fft_size);
         in.min_samples = chunkSize;
         in.max_samples = chunkSize;
     }

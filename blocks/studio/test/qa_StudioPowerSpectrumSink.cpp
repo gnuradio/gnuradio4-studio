@@ -7,6 +7,7 @@
 #include <chrono>
 #include <complex>
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <string>
 #include <thread>
@@ -24,37 +25,27 @@
 
 namespace {
 
-template<typename TBlock>
-void configureBlock(TBlock& block) {
-    block.fft_size = 4UZ;
-    block.num_averages = 2UZ;
-    block.window = gr::algorithm::window::Type::Rectangular;
-    block.sample_rate = 8.0F;
-    block.center_freq = 100.0F;
-    block.update_ms = 125U;
-    block.output_in_db = false;
-    block.persistence = true;
-    block.phosphor_intensity = 1.25F;
-    block.phosphor_decay_ms = 750.0F;
-    block.autoscale = false;
-    block.y_min = -1.5F;
-    block.y_max = 1.5F;
+gr::property_map spectrumSettings() {
+    return gr::property_map{
+        {"fft_size", gr::Size_t{4U}},
+        {"num_averages", gr::Size_t{2U}},
+        {"window", std::string("rectangular")},
+        {"sample_rate", 8.0F},
+        {"center_freq", 100.0F},
+        {"update_ms", std::uint32_t{125U}},
+        {"output_in_db", false},
+        {"persistence", true},
+        {"phosphor_intensity", 1.25F},
+        {"phosphor_decay_ms", 750.0F},
+        {"autoscale", false},
+        {"y_min", -1.5F},
+        {"y_max", 1.5F},
+    };
+}
 
-    block.settingsChanged({}, gr::property_map{
-                                 {"fft_size", 4UZ},
-                                 {"num_averages", 2UZ},
-                                 {"window", std::string("Rectangular")},
-                                 {"sample_rate", 8.0F},
-                                 {"center_freq", 100.0F},
-                                 {"update_ms", 125U},
-                                 {"output_in_db", false},
-                                 {"persistence", true},
-                                 {"phosphor_intensity", 1.25F},
-                                 {"phosphor_decay_ms", 750.0F},
-                                 {"autoscale", false},
-                                 {"y_min", -1.5F},
-                                 {"y_max", 1.5F},
-                             });
+template<typename TBlock>
+void setUp(TBlock& block) {
+    block.init(block.progress);
 }
 
 void testPowerSpectrumRegistered() {
@@ -67,8 +58,8 @@ void testPowerSpectrumRegistered() {
 
 void testDefaultTransportAndCadence() {
     gr::studio::StudioPowerSpectrumSink<float> block{};
-    assert(block.transport.value == gr::studio::detail::PowerSpectrumTransport::websocket);
-    assert(block.update_ms == 50U);
+    assert(block.settings.transport.value == gr::studio::detail::PowerSpectrumTransport::websocket);
+    assert(block.settings.update_ms == 50U);
 }
 
 #if !defined(_WIN32)
@@ -105,8 +96,8 @@ void testWebSocketStopUnblocksIncompleteHandshake() {
 #endif
 
 void testFloatSpectrum() {
-    gr::studio::StudioPowerSpectrumSink<float> block{};
-    configureBlock(block);
+    gr::studio::StudioPowerSpectrumSink<float> block(spectrumSettings());
+    setUp(block);
     assert(block.in.min_samples == 4UZ);
     assert(block.in.max_samples == 4UZ);
 
@@ -135,8 +126,8 @@ void testFloatSpectrum() {
 }
 
 void testPowerSpectrumComputationIsThrottledByUpdateMs() {
-    gr::studio::StudioPowerSpectrumSink<float> block{};
-    configureBlock(block);
+    gr::studio::StudioPowerSpectrumSink<float> block(spectrumSettings());
+    setUp(block);
 
     const std::array<float, 4UZ> impulse{1.0F, 0.0F, 0.0F, 0.0F};
     const std::array<float, 4UZ> zeros{0.0F, 0.0F, 0.0F, 0.0F};
@@ -164,10 +155,10 @@ void testPowerSpectrumComputationIsThrottledByUpdateMs() {
 }
 
 void testDbFloorIsFinite() {
-    gr::studio::StudioPowerSpectrumSink<float> block{};
-    configureBlock(block);
-    block.output_in_db = true;
-    block.settingsChanged({}, gr::property_map{{"fft_size", 4UZ}});
+    gr::studio::StudioPowerSpectrumSink<float> block(spectrumSettings());
+    setUp(block);
+    const auto changed = block.set(gr::property_map{{"output_in_db", true}});
+    assert(changed.has_value() && changed->empty());
 
     const std::array<float, 4UZ> zeros{0.0F, 0.0F, 0.0F, 0.0F};
     block.processSamples(std::span<const float>(zeros));
@@ -180,8 +171,8 @@ void testDbFloorIsFinite() {
 void testComplexSpectrum() {
     using Complex = std::complex<float>;
 
-    gr::studio::StudioPowerSpectrumSink<Complex> block{};
-    configureBlock(block);
+    gr::studio::StudioPowerSpectrumSink<Complex> block(spectrumSettings());
+    setUp(block);
     assert(block.in.min_samples == 4UZ);
     assert(block.in.max_samples == 4UZ);
 

@@ -221,21 +221,25 @@ struct StudioScalarSink : Block<StudioScalarSink<T>> {
 
     PortIn<T> in;
 
-    Annotated<detail::ScalarStatusTransport, "transport", Doc<"Connection method">, Visible> transport = detail::ScalarStatusTransport::websocket;
-    Annotated<std::string, "endpoint", Doc<"Runtime-managed stream endpoint URL/path">> endpoint = "http://127.0.0.1:18080/scalars";
-    Annotated<std::uint32_t, "update_ms", Doc<"Display update interval in milliseconds; independent of the input sample rate">, Visible> update_ms = 50U;
-    Annotated<gr::Size_t, "channels", Doc<"Interleaved input channel count">, Visible> channels = 1UZ;
-    Annotated<std::string, "labels", Doc<"Channel labels in interleaved input order, separated by commas">, Visible> labels = "";
-    Annotated<std::string, "units", Doc<"Units in interleaved input order, separated by commas">, Visible> units = "";
-    Annotated<std::string, "title", Doc<"Panel title">, Visible> title = "";
-    Annotated<std::string, "topic", Doc<"Reserved topic setting">> topic = "";
+    struct Settings {
+        Annotated<detail::ScalarStatusTransport, Doc<"Connection method">, Visible> transport = detail::ScalarStatusTransport::websocket;
+        Annotated<std::string, Doc<"Runtime-managed stream endpoint URL/path">> endpoint = "http://127.0.0.1:18080/scalars";
+        Annotated<std::uint32_t, Doc<"Display update interval in milliseconds; independent of the input sample rate">, Visible> update_ms = 50U;
+        Annotated<gr::Size_t, Doc<"Interleaved input channel count">, Visible> channels = 1UZ;
+        Annotated<std::string, Doc<"Channel labels in interleaved input order, separated by commas">, Visible> labels = "";
+        Annotated<std::string, Doc<"Units in interleaved input order, separated by commas">, Visible> units = "";
+        Annotated<std::string, Doc<"Panel title">, Visible> title = "";
+        Annotated<std::string, Doc<"Reserved topic setting">> topic = "";
 
-    GR_MAKE_REFLECTABLE(StudioScalarSink, in, transport, endpoint, update_ms, channels, labels, units, title, topic);
+        GR_MAKE_REFLECTABLE(Settings, transport, endpoint, update_ms, channels, labels, units, title, topic);
+    } settings;
+
+    GR_MAKE_REFLECTABLE(StudioScalarSink, in, settings);
 
     using Block<StudioScalarSink<T>>::Block;
 
     void start() {
-        _snapshot.configure(static_cast<std::size_t>(channels), labels.value, units.value);
+        _snapshot.configure(static_cast<std::size_t>(settings.channels), settings.labels.value, settings.units.value);
         startTransport();
     }
 
@@ -244,12 +248,23 @@ struct StudioScalarSink : Block<StudioScalarSink<T>> {
         _websocket.stop();
     }
 
-    void settingsChanged(const property_map&, const property_map& new_settings) {
-        if (new_settings.contains("channels") || new_settings.contains("labels") || new_settings.contains("units")) {
-            _snapshot.configure(static_cast<std::size_t>(channels), labels.value, units.value);
+    void applySettings(Settings& s, const Settings& old) {
+        if ((s.transport.changed() || s.endpoint.changed()) && lifecycle::isActive(this->state())) {
+            try {
+                startTransport();
+            } catch (...) {
+                s.transport = old.transport;
+                s.endpoint  = old.endpoint;
+                try {
+                    startTransport();
+                } catch (...) {
+                }
+                throw;
+            }
         }
-        if (new_settings.contains("transport") || new_settings.contains("endpoint")) {
-            startTransport();
+
+        if (s.channels.changed() || s.labels.changed() || s.units.changed()) {
+            _snapshot.configure(static_cast<std::size_t>(settings.channels), settings.labels.value, settings.units.value);
         }
     }
 
@@ -270,19 +285,19 @@ private:
         _websocket.stop();
         _lastWebSocketPublishAt = {};
 
-        if (detail::isScalarStatusWebSocketTransport(transport.value)) {
-            const auto parsed = detail::parseHttpEndpoint(endpoint.value);
+        if (detail::isScalarStatusWebSocketTransport(settings.transport.value)) {
+            const auto parsed = detail::parseHttpEndpoint(settings.endpoint.value);
             if (!_websocket.start(parsed.host, parsed.port, parsed.path)) {
                 throw gr::exception("StudioScalarSink failed to start websocket transport endpoint.");
             }
             return;
         }
 
-        if (!detail::isScalarStatusHttpTransport(transport.value)) {
+        if (!detail::isScalarStatusHttpTransport(settings.transport.value)) {
             throw gr::exception("StudioScalarSink currently supports only http_poll and websocket transports.");
         }
 
-        const auto parsed = detail::parseHttpEndpoint(endpoint.value);
+        const auto parsed = detail::parseHttpEndpoint(settings.endpoint.value);
         if (!_http.start(parsed, [this]() { return snapshotJson(); })) {
             throw gr::exception("StudioScalarSink failed to start HTTP transport endpoint.");
         }
@@ -294,7 +309,7 @@ private:
         }
 
         const auto now = std::chrono::steady_clock::now();
-        const auto interval = std::chrono::milliseconds(std::max<std::uint32_t>(1U, update_ms));
+        const auto interval = std::chrono::milliseconds(std::max<std::uint32_t>(1U, settings.update_ms));
         if (_lastWebSocketPublishAt != std::chrono::steady_clock::time_point{} && now - _lastWebSocketPublishAt < interval) {
             return;
         }
@@ -316,21 +331,25 @@ struct StudioStatusSink : Block<StudioStatusSink<T>> {
 
     PortIn<T> in;
 
-    Annotated<detail::ScalarStatusTransport, "transport", Doc<"Connection method">, Visible> transport = detail::ScalarStatusTransport::websocket;
-    Annotated<std::string, "endpoint", Doc<"Runtime-managed stream endpoint URL/path">> endpoint = "http://127.0.0.1:18080/status";
-    Annotated<std::uint32_t, "update_ms", Doc<"Display update interval in milliseconds; independent of the input sample rate">, Visible> update_ms = 50U;
-    Annotated<gr::Size_t, "channels", Doc<"Interleaved input channel count">, Visible> channels = 1UZ;
-    Annotated<std::string, "labels", Doc<"Channel labels in interleaved input order, separated by commas">, Visible> labels = "";
-    Annotated<std::string, "units", Doc<"Units in interleaved input order, separated by commas">, Visible> units = "";
-    Annotated<std::string, "title", Doc<"Panel title">, Visible> title = "";
-    Annotated<std::string, "topic", Doc<"Reserved topic setting">> topic = "";
+    struct Settings {
+        Annotated<detail::ScalarStatusTransport, Doc<"Connection method">, Visible> transport = detail::ScalarStatusTransport::websocket;
+        Annotated<std::string, Doc<"Runtime-managed stream endpoint URL/path">> endpoint = "http://127.0.0.1:18080/status";
+        Annotated<std::uint32_t, Doc<"Display update interval in milliseconds; independent of the input sample rate">, Visible> update_ms = 50U;
+        Annotated<gr::Size_t, Doc<"Interleaved input channel count">, Visible> channels = 1UZ;
+        Annotated<std::string, Doc<"Channel labels in interleaved input order, separated by commas">, Visible> labels = "";
+        Annotated<std::string, Doc<"Units in interleaved input order, separated by commas">, Visible> units = "";
+        Annotated<std::string, Doc<"Panel title">, Visible> title = "";
+        Annotated<std::string, Doc<"Reserved topic setting">> topic = "";
 
-    GR_MAKE_REFLECTABLE(StudioStatusSink, in, transport, endpoint, update_ms, channels, labels, units, title, topic);
+        GR_MAKE_REFLECTABLE(Settings, transport, endpoint, update_ms, channels, labels, units, title, topic);
+    } settings;
+
+    GR_MAKE_REFLECTABLE(StudioStatusSink, in, settings);
 
     using Block<StudioStatusSink<T>>::Block;
 
     void start() {
-        _snapshot.configure(static_cast<std::size_t>(channels), labels.value, units.value);
+        _snapshot.configure(static_cast<std::size_t>(settings.channels), settings.labels.value, settings.units.value);
         startTransport();
     }
 
@@ -339,12 +358,23 @@ struct StudioStatusSink : Block<StudioStatusSink<T>> {
         _websocket.stop();
     }
 
-    void settingsChanged(const property_map&, const property_map& new_settings) {
-        if (new_settings.contains("channels") || new_settings.contains("labels") || new_settings.contains("units")) {
-            _snapshot.configure(static_cast<std::size_t>(channels), labels.value, units.value);
+    void applySettings(Settings& s, const Settings& old) {
+        if ((s.transport.changed() || s.endpoint.changed()) && lifecycle::isActive(this->state())) {
+            try {
+                startTransport();
+            } catch (...) {
+                s.transport = old.transport;
+                s.endpoint  = old.endpoint;
+                try {
+                    startTransport();
+                } catch (...) {
+                }
+                throw;
+            }
         }
-        if (new_settings.contains("transport") || new_settings.contains("endpoint")) {
-            startTransport();
+
+        if (s.channels.changed() || s.labels.changed() || s.units.changed()) {
+            _snapshot.configure(static_cast<std::size_t>(settings.channels), settings.labels.value, settings.units.value);
         }
     }
 
@@ -365,19 +395,19 @@ private:
         _websocket.stop();
         _lastWebSocketPublishAt = {};
 
-        if (detail::isScalarStatusWebSocketTransport(transport.value)) {
-            const auto parsed = detail::parseHttpEndpoint(endpoint.value);
+        if (detail::isScalarStatusWebSocketTransport(settings.transport.value)) {
+            const auto parsed = detail::parseHttpEndpoint(settings.endpoint.value);
             if (!_websocket.start(parsed.host, parsed.port, parsed.path)) {
                 throw gr::exception("StudioStatusSink failed to start websocket transport endpoint.");
             }
             return;
         }
 
-        if (!detail::isScalarStatusHttpTransport(transport.value)) {
+        if (!detail::isScalarStatusHttpTransport(settings.transport.value)) {
             throw gr::exception("StudioStatusSink currently supports only http_poll and websocket transports.");
         }
 
-        const auto parsed = detail::parseHttpEndpoint(endpoint.value);
+        const auto parsed = detail::parseHttpEndpoint(settings.endpoint.value);
         if (!_http.start(parsed, [this]() { return snapshotJson(); })) {
             throw gr::exception("StudioStatusSink failed to start HTTP transport endpoint.");
         }
@@ -389,7 +419,7 @@ private:
         }
 
         const auto now = std::chrono::steady_clock::now();
-        const auto interval = std::chrono::milliseconds(std::max<std::uint32_t>(1U, update_ms));
+        const auto interval = std::chrono::milliseconds(std::max<std::uint32_t>(1U, settings.update_ms));
         if (_lastWebSocketPublishAt != std::chrono::steady_clock::time_point{} && now - _lastWebSocketPublishAt < interval) {
             return;
         }

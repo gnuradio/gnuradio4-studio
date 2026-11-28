@@ -291,27 +291,31 @@ struct Studio2DSeriesSink : Block<Studio2DSeriesSink<T>> {
 
     PortIn<T> in;
 
-    Annotated<detail::Series2DTransport, "transport", Doc<"Connection method">, Visible> transport = detail::Series2DTransport::websocket;
-    Annotated<std::string, "endpoint", Doc<"Transport endpoint URL/path">, Visible> endpoint = "http://127.0.0.1:18081/snapshot";
-    Annotated<std::uint32_t, "update_ms", Doc<"Display update interval in milliseconds; independent of the input sample rate">, Visible> update_ms = 50U;
-    Annotated<gr::Size_t, "window_size", Doc<"Number of XY points displayed">, Visible> window_size = 1024UZ;
-    Annotated<std::string, "render_mode", Doc<"Plot style: line or scatter">, Visible> render_mode = "line";
-    Annotated<float, "point_size", Doc<"Scatter point diameter in pixels">, Visible> point_size = 4.0F;
-    Annotated<float, "point_alpha", Doc<"Scatter point opacity from 0 (transparent) to 1 (opaque)">, Visible> point_alpha = 0.9F;
-    Annotated<gr::Size_t, "max_labels", Doc<"Maximum number of displayed tag labels">, Visible> max_labels = 100UZ;
-    Annotated<bool, "autoscale", Doc<"Scale the plotted values automatically">, Visible> autoscale = true;
-    Annotated<float, "x_min", Doc<"Horizontal axis minimum with automatic scaling off">, Visible> x_min = -2.0F;
-    Annotated<float, "x_max", Doc<"Horizontal axis maximum with automatic scaling off">, Visible> x_max = 2.0F;
-    Annotated<float, "y_min", Doc<"Vertical axis minimum with automatic scaling off">, Visible> y_min = -2.0F;
-    Annotated<float, "y_max", Doc<"Vertical axis maximum with automatic scaling off">, Visible> y_max = 2.0F;
-    Annotated<std::string, "topic", Doc<"Reserved topic setting">> topic = "";
+    struct Settings {
+        Annotated<detail::Series2DTransport, Doc<"Connection method">, Visible> transport = detail::Series2DTransport::websocket;
+        Annotated<std::string, Doc<"Transport endpoint URL/path">, Visible> endpoint = "http://127.0.0.1:18081/snapshot";
+        Annotated<std::uint32_t, Doc<"Display update interval in milliseconds; independent of the input sample rate">, Visible> update_ms = 50U;
+        Annotated<gr::Size_t, Doc<"Number of XY points displayed">, Visible> window_size = 1024UZ;
+        Annotated<std::string, Doc<"Plot style: line or scatter">, Visible> render_mode = "line";
+        Annotated<float, Doc<"Scatter point diameter in pixels">, Visible> point_size = 4.0F;
+        Annotated<float, Doc<"Scatter point opacity from 0 (transparent) to 1 (opaque)">, Visible> point_alpha = 0.9F;
+        Annotated<gr::Size_t, Doc<"Maximum number of displayed tag labels">, Visible> max_labels = 100UZ;
+        Annotated<bool, Doc<"Scale the plotted values automatically">, Visible> autoscale = true;
+        Annotated<float, Doc<"Horizontal axis minimum with automatic scaling off">, Visible> x_min = -2.0F;
+        Annotated<float, Doc<"Horizontal axis maximum with automatic scaling off">, Visible> x_max = 2.0F;
+        Annotated<float, Doc<"Vertical axis minimum with automatic scaling off">, Visible> y_min = -2.0F;
+        Annotated<float, Doc<"Vertical axis maximum with automatic scaling off">, Visible> y_max = 2.0F;
+        Annotated<std::string, Doc<"Reserved topic setting">> topic = "";
 
-    GR_MAKE_REFLECTABLE(Studio2DSeriesSink, in, transport, endpoint, update_ms, window_size, render_mode, point_size, point_alpha, max_labels, autoscale, x_min, x_max, y_min, y_max, topic);
+        GR_MAKE_REFLECTABLE(Settings, transport, endpoint, update_ms, window_size, render_mode, point_size, point_alpha, max_labels, autoscale, x_min, x_max, y_min, y_max, topic);
+    } settings;
+
+    GR_MAKE_REFLECTABLE(Studio2DSeriesSink, in, settings);
 
     using Block<Studio2DSeriesSink<T>>::Block;
 
     void start() {
-        _window.configure(static_cast<std::size_t>(window_size));
+        _window.configure(static_cast<std::size_t>(settings.window_size));
         startTransport();
     }
 
@@ -320,13 +324,23 @@ struct Studio2DSeriesSink : Block<Studio2DSeriesSink<T>> {
         _websocket.stop();
     }
 
-    void settingsChanged(const property_map&, const property_map& new_settings) {
-        if (new_settings.contains("window_size")) {
-            _window.configure(static_cast<std::size_t>(window_size));
+    void applySettings(Settings& s, const Settings& old) {
+        if ((s.transport.changed() || s.endpoint.changed()) && lifecycle::isActive(this->state())) {
+            try {
+                startTransport();
+            } catch (...) {
+                s.transport = old.transport;
+                s.endpoint  = old.endpoint;
+                try {
+                    startTransport();
+                } catch (...) {
+                }
+                throw;
+            }
         }
 
-        if (new_settings.contains("transport") || new_settings.contains("endpoint")) {
-            startTransport();
+        if (s.window_size.changed()) {
+            _window.configure(static_cast<std::size_t>(settings.window_size));
         }
     }
 
@@ -347,7 +361,7 @@ struct Studio2DSeriesSink : Block<Studio2DSeriesSink<T>> {
 
     [[nodiscard]] std::string snapshotJson() const {
         const char* sampleType = std::same_as<T, float> ? "xy_float32" : "xy_complex64";
-        return _window.snapshotJson(sampleType, detail::normalizeRenderMode(render_mode.value), point_size, point_alpha);
+        return _window.snapshotJson(sampleType, detail::normalizeRenderMode(settings.render_mode.value), settings.point_size, settings.point_alpha);
     }
 
 private:
@@ -356,12 +370,12 @@ private:
         _websocket.stop();
         _lastWebSocketPublishAt = {};
 
-        if (detail::isWebSocketTransport(transport.value)) {
-            const auto parsed = detail::parseHttpEndpoint(endpoint.value);
+        if (detail::isWebSocketTransport(settings.transport.value)) {
+            const auto parsed = detail::parseHttpEndpoint(settings.endpoint.value);
             if (!_websocket.start(parsed.host, parsed.port, parsed.path)) {
                 std::ostringstream message;
                 message << "Studio2DSeriesSink failed to start websocket transport endpoint at ";
-                message << endpoint.value << " (parsed host=" << parsed.host << ", port=" << parsed.port << ", path=" << parsed.path << ")";
+                message << settings.endpoint.value << " (parsed host=" << parsed.host << ", port=" << parsed.port << ", path=" << parsed.path << ")";
                 const auto reason = _websocket.lastErrorMessage();
                 if (!reason.empty()) {
                     message << ": " << reason;
@@ -371,11 +385,11 @@ private:
             return;
         }
 
-        if (!detail::isHttpTransport(transport.value)) {
+        if (!detail::isHttpTransport(settings.transport.value)) {
             throw gr::exception("Studio2DSeriesSink currently supports only http_snapshot, http_poll, and websocket transports.");
         }
 
-        const auto parsed = detail::parseHttpEndpoint(endpoint.value);
+        const auto parsed = detail::parseHttpEndpoint(settings.endpoint.value);
         if (!_http.start(parsed,
                          [this]() {
                              return snapshotJson();
@@ -395,7 +409,7 @@ private:
         }
 
         const auto now = std::chrono::steady_clock::now();
-        const auto interval = std::chrono::milliseconds(std::max<std::uint32_t>(1U, update_ms));
+        const auto interval = std::chrono::milliseconds(std::max<std::uint32_t>(1U, settings.update_ms));
         if (_lastWebSocketPublishAt != std::chrono::steady_clock::time_point{} &&
             now - _lastWebSocketPublishAt < interval) {
             return;

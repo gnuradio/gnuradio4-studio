@@ -19,6 +19,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <sstream>
 #include <string>
@@ -36,15 +37,35 @@ concept SupportedImageSample = std::same_as<T, std::uint8_t>;
 
 class FrameWindow {
 public:
-    void configure(std::size_t width, std::size_t height, std::size_t channels) {
+    struct Shape {
+        std::size_t               width;
+        std::size_t               height;
+        std::size_t               channels;
+        std::vector<std::uint8_t> frame;
+    };
+
+    // checks that width * height * channels fits in std::size_t and allocates the frame; only commit() changes the window
+    [[nodiscard]] static Shape prepare(std::size_t width, std::size_t height, std::size_t channels) {
+        Shape             shape{std::max<std::size_t>(1UZ, width), std::max<std::size_t>(1UZ, height), std::max<std::size_t>(1UZ, channels), {}};
+        const std::size_t max = std::numeric_limits<std::size_t>::max();
+        if (shape.width > max / shape.height || shape.width * shape.height > max / shape.channels) {
+            throw gr::exception("StudioImageSink frame size overflows: width " + std::to_string(shape.width) + ", height " + std::to_string(shape.height) + ", channels " + std::to_string(shape.channels) + ".");
+        }
+        shape.frame.assign(shape.width * shape.height * shape.channels, 0U);
+        return shape;
+    }
+
+    void commit(Shape&& shape) noexcept {
         std::lock_guard lock(_mutex);
-        _width = std::max<std::size_t>(1UZ, width);
-        _height = std::max<std::size_t>(1UZ, height);
-        _channels = std::max<std::size_t>(1UZ, channels);
-        _latestFrame.assign(frameSize(), 0U);
+        _width    = shape.width;
+        _height   = shape.height;
+        _channels = shape.channels;
+        _latestFrame.swap(shape.frame);
         _pending.clear();
         _hasFrame = false;
     }
+
+    void configure(std::size_t width, std::size_t height, std::size_t channels) { commit(prepare(width, height, channels)); }
 
     void push(std::span<const std::uint8_t> input) {
         if (input.empty()) {
@@ -241,37 +262,56 @@ struct StudioImageSink : Block<StudioImageSink<T>> {
 
     PortIn<T> in;
 
-    Annotated<std::string, "transport", Doc<"Connection method">, Visible> transport = "http_poll";
-    Annotated<std::string, "endpoint", Doc<"Transport endpoint URL/path">, Visible> endpoint = "http://127.0.0.1:18082/snapshot";
-    Annotated<std::uint32_t, "poll_ms", Doc<"Display polling interval in milliseconds">, Visible> poll_ms = 50U;
-    Annotated<gr::Size_t, "width", Doc<"Frame width in pixels">, Visible> width = 256UZ;
-    Annotated<gr::Size_t, "height", Doc<"Frame height in pixels">, Visible> height = 256UZ;
-    Annotated<gr::Size_t, "channels", Doc<"Pixel format: 1 = grayscale, 3 = RGB, 4 = RGBA">, Visible> channels = 1UZ;
-    Annotated<bool, "autoscale", Doc<"Scale the plotted values automatically">, Visible> autoscale = true;
-    Annotated<float, "x_min", Doc<"Horizontal axis minimum with automatic scaling off">, Visible> x_min = 0.0F;
-    Annotated<float, "x_max", Doc<"Horizontal axis maximum with automatic scaling off">, Visible> x_max = 256.0F;
-    Annotated<float, "y_min", Doc<"Vertical axis minimum with automatic scaling off">, Visible> y_min = 0.0F;
-    Annotated<float, "y_max", Doc<"Vertical axis maximum with automatic scaling off">, Visible> y_max = 256.0F;
-    Annotated<std::string, "topic", Doc<"Reserved topic setting">> topic = "";
+    struct Settings {
+        Annotated<std::string, Doc<"Connection method">, Visible> transport = "http_poll";
+        Annotated<std::string, Doc<"Transport endpoint URL/path">, Visible> endpoint = "http://127.0.0.1:18082/snapshot";
+        Annotated<std::uint32_t, Doc<"Display polling interval in milliseconds">, Visible> poll_ms = 50U;
+        Annotated<gr::Size_t, Doc<"Frame width in pixels">, Visible> width = 256UZ;
+        Annotated<gr::Size_t, Doc<"Frame height in pixels">, Visible> height = 256UZ;
+        Annotated<gr::Size_t, Doc<"Pixel format: 1 = grayscale, 3 = RGB, 4 = RGBA">, Visible> channels = 1UZ;
+        Annotated<bool, Doc<"Scale the plotted values automatically">, Visible> autoscale = true;
+        Annotated<float, Doc<"Horizontal axis minimum with automatic scaling off">, Visible> x_min = 0.0F;
+        Annotated<float, Doc<"Horizontal axis maximum with automatic scaling off">, Visible> x_max = 256.0F;
+        Annotated<float, Doc<"Vertical axis minimum with automatic scaling off">, Visible> y_min = 0.0F;
+        Annotated<float, Doc<"Vertical axis maximum with automatic scaling off">, Visible> y_max = 256.0F;
+        Annotated<std::string, Doc<"Reserved topic setting">> topic = "";
 
-    GR_MAKE_REFLECTABLE(StudioImageSink, in, transport, endpoint, poll_ms, width, height, channels, autoscale, x_min, x_max, y_min, y_max, topic);
+        GR_MAKE_REFLECTABLE(Settings, transport, endpoint, poll_ms, width, height, channels, autoscale, x_min, x_max, y_min, y_max, topic);
+    } settings;
+
+    GR_MAKE_REFLECTABLE(StudioImageSink, in, settings);
 
     using Block<StudioImageSink<T>>::Block;
 
     void start() {
-        _window.configure(static_cast<std::size_t>(width), static_cast<std::size_t>(height), static_cast<std::size_t>(channels));
+        _window.configure(static_cast<std::size_t>(settings.width), static_cast<std::size_t>(settings.height), static_cast<std::size_t>(settings.channels));
         startTransport();
     }
 
     void stop() { _http.stop(); }
 
-    void settingsChanged(const property_map&, const property_map& new_settings) {
-        if (new_settings.contains("width") || new_settings.contains("height") || new_settings.contains("channels")) {
-            _window.configure(static_cast<std::size_t>(width), static_cast<std::size_t>(height), static_cast<std::size_t>(channels));
+    void applySettings(Settings& s, const Settings& old) {
+        std::optional<detail::FrameWindow::Shape> shape;
+        if (s.width.changed() || s.height.changed() || s.channels.changed()) {
+            shape = detail::FrameWindow::prepare(static_cast<std::size_t>(settings.width), static_cast<std::size_t>(settings.height), static_cast<std::size_t>(settings.channels));
         }
 
-        if (new_settings.contains("transport") || new_settings.contains("endpoint")) {
-            startTransport();
+        if ((s.transport.changed() || s.endpoint.changed()) && lifecycle::isActive(this->state())) {
+            try {
+                startTransport();
+            } catch (...) {
+                s.transport = old.transport;
+                s.endpoint  = old.endpoint;
+                try {
+                    startTransport();
+                } catch (...) {
+                }
+                throw;
+            }
+        }
+
+        if (shape) {
+            _window.commit(std::move(*shape));
         }
     }
 
@@ -285,11 +325,11 @@ struct StudioImageSink : Block<StudioImageSink<T>> {
 
 private:
     void startTransport() {
-        if (!detail::isHttpTransport(transport.value)) {
+        if (!detail::isHttpTransport(settings.transport.value)) {
             throw gr::exception("StudioImageSink currently supports only http_snapshot and http_poll transports.");
         }
 
-        const auto parsed = detail::parseHttpEndpoint(endpoint.value);
+        const auto parsed = detail::parseHttpEndpoint(settings.endpoint.value);
         if (!_http.start(parsed, [this]() { return _window.snapshotJson(); })) {
             throw gr::exception("StudioImageSink failed to start HTTP transport endpoint.");
         }

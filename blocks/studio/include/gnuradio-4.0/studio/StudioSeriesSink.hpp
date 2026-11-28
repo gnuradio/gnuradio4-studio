@@ -614,48 +614,35 @@ struct StudioSeriesSink : Block<StudioSeriesSink<T>> {
 
     std::vector<PortIn<T>> in{1UZ};
 
-    Annotated<detail::SeriesTransport, "transport", Doc<"Connection method">, Visible> transport = detail::SeriesTransport::websocket;
-    Annotated<std::string, "endpoint", Doc<"Transport endpoint URL/path">, Visible> endpoint = "http://127.0.0.1:18080/snapshot";
-    Annotated<std::uint32_t, "update_ms", Doc<"Display update interval in milliseconds; independent of the input sample rate">, Visible> update_ms = 50U;
-    Annotated<gr::Size_t, "window_size", Doc<"Number of samples displayed per input; horizontal axis uses sample indices">, Visible> window_size = 1024UZ;
-    Annotated<detail::SeriesWindowMode, "window_mode", Doc<"Window update mode">, Visible> window_mode = detail::SeriesWindowMode::rolling;
-    Annotated<gr::Size_t, "n_inputs", Doc<"Number of input series">, Visible, Limits<1U, 32U>> n_inputs = 1UZ;
-    Annotated<std::string, "plot_title", Doc<"Plot title">, Visible> plot_title = "";
-    Annotated<std::string, "x_label", Doc<"Horizontal axis label">, Visible> x_label = "";
-    Annotated<std::string, "y_label", Doc<"Vertical axis label">, Visible> y_label = "";
-    Annotated<std::string, "series_labels", Doc<"Series labels in input order, separated by commas">, Visible> series_labels = "";
-    Annotated<gr::Size_t, "max_labels", Doc<"Maximum number of displayed tag labels">, Visible> max_labels = 100UZ;
-    Annotated<bool, "autoscale", Doc<"Scale the plotted values automatically">, Visible> autoscale = true;
-    Annotated<float, "y_min", Doc<"Vertical axis minimum with automatic scaling off">, Visible> y_min = -1.0F;
-    Annotated<float, "y_max", Doc<"Vertical axis maximum with automatic scaling off">, Visible> y_max = 1.0F;
-    Annotated<std::string, "topic", Doc<"Reserved topic setting">> topic = "";
+    struct Settings {
+        Annotated<detail::SeriesTransport, Doc<"Connection method">, Visible> transport = detail::SeriesTransport::websocket;
+        Annotated<std::string, Doc<"Transport endpoint URL/path">, Visible> endpoint = "http://127.0.0.1:18080/snapshot";
+        Annotated<std::uint32_t, Doc<"Display update interval in milliseconds; independent of the input sample rate">, Visible> update_ms = 50U;
+        Annotated<gr::Size_t, Doc<"Number of samples displayed per input; horizontal axis uses sample indices">, Visible> window_size = 1024UZ;
+        Annotated<detail::SeriesWindowMode, Doc<"Window update mode">, Visible> window_mode = detail::SeriesWindowMode::rolling;
+        Annotated<gr::Size_t, Doc<"Number of input series">, Visible, Limits<Min<1U>, Max<32U>>, PortCountFor<"in">> n_inputs = 1UZ;
+        Annotated<std::string, Doc<"Plot title">, Visible> plot_title = "";
+        Annotated<std::string, Doc<"Horizontal axis label">, Visible> x_label = "";
+        Annotated<std::string, Doc<"Vertical axis label">, Visible> y_label = "";
+        Annotated<std::string, Doc<"Series labels in input order, separated by commas">, Visible> series_labels = "";
+        Annotated<gr::Size_t, Doc<"Maximum number of displayed tag labels">, Visible> max_labels = 100UZ;
+        Annotated<bool, Doc<"Scale the plotted values automatically">, Visible> autoscale = true;
+        Annotated<float, Doc<"Vertical axis minimum with automatic scaling off">, Visible> y_min = -1.0F;
+        Annotated<float, Doc<"Vertical axis maximum with automatic scaling off">, Visible> y_max = 1.0F;
+        Annotated<std::string, Doc<"Reserved topic setting">> topic = "";
 
-    GR_MAKE_REFLECTABLE(
-        StudioSeriesSink,
-        in,
-        transport,
-        endpoint,
-        update_ms,
-        window_size,
-        window_mode,
-        n_inputs,
-        plot_title,
-        x_label,
-        y_label,
-        series_labels,
-        max_labels,
-        autoscale,
-        y_min,
-        y_max,
-        topic);
+        GR_MAKE_REFLECTABLE(Settings, transport, endpoint, update_ms, window_size, window_mode, n_inputs, plot_title, x_label, y_label, series_labels, max_labels, autoscale, y_min, y_max, topic);
+    } settings;
+
+    GR_MAKE_REFLECTABLE(StudioSeriesSink, in, settings);
 
     using Block<StudioSeriesSink<T>>::Block;
 
     void start() {
         _window.configure(
-            static_cast<std::size_t>(n_inputs),
-            static_cast<std::size_t>(window_size),
-            window_mode.value);
+            static_cast<std::size_t>(settings.n_inputs),
+            static_cast<std::size_t>(settings.window_size),
+            settings.window_mode.value);
         startTransport();
     }
 
@@ -664,20 +651,30 @@ struct StudioSeriesSink : Block<StudioSeriesSink<T>> {
         _websocket.stop();
     }
 
-    void settingsChanged(const property_map&, const property_map& new_settings) {
-        if (new_settings.contains("n_inputs")) {
-            in.resize(static_cast<std::size_t>(n_inputs));
+    void applySettings(Settings& s, const Settings& old) {
+        if ((s.transport.changed() || s.endpoint.changed()) && lifecycle::isActive(this->state())) {
+            try {
+                startTransport();
+            } catch (...) {
+                s.transport = old.transport;
+                s.endpoint  = old.endpoint;
+                try {
+                    startTransport();
+                } catch (...) {
+                }
+                throw;
+            }
         }
 
-        if (new_settings.contains("n_inputs") || new_settings.contains("window_size") || new_settings.contains("window_mode")) {
+        if (s.n_inputs.changed()) {
+            in.resize(static_cast<std::size_t>(s.n_inputs));
+        }
+
+        if (s.n_inputs.changed() || s.window_size.changed() || s.window_mode.changed()) {
             _window.configure(
-                static_cast<std::size_t>(n_inputs),
-                static_cast<std::size_t>(window_size),
-                window_mode.value);
-        }
-
-        if (new_settings.contains("transport") || new_settings.contains("endpoint")) {
-            startTransport();
+                static_cast<std::size_t>(settings.n_inputs),
+                static_cast<std::size_t>(settings.window_size),
+                settings.window_mode.value);
         }
     }
 
@@ -712,12 +709,12 @@ private:
         _lastWebSocketPublishAt = {};
         _lastWebSocketWindowVersion = 0UZ;
 
-        if (detail::isWebSocketTransport(transport.value)) {
-            const auto parsed = detail::parseHttpEndpoint(endpoint.value);
+        if (detail::isWebSocketTransport(settings.transport.value)) {
+            const auto parsed = detail::parseHttpEndpoint(settings.endpoint.value);
             if (!_websocket.start(parsed.host, parsed.port, parsed.path)) {
                 std::ostringstream message;
                 message << "StudioSeriesSink failed to start websocket transport endpoint at ";
-                message << endpoint.value << " (parsed host=" << parsed.host << ", port=" << parsed.port << ", path=" << parsed.path << ")";
+                message << settings.endpoint.value << " (parsed host=" << parsed.host << ", port=" << parsed.port << ", path=" << parsed.path << ")";
                 const auto reason = _websocket.lastErrorMessage();
                 if (!reason.empty()) {
                     message << ": " << reason;
@@ -727,11 +724,11 @@ private:
             return;
         }
 
-        if (!detail::isHttpTransport(transport.value)) {
+        if (!detail::isHttpTransport(settings.transport.value)) {
             throw gr::exception("StudioSeriesSink currently supports only http_snapshot, http_poll, and websocket transports.");
         }
 
-        const auto parsed = detail::parseHttpEndpoint(endpoint.value);
+        const auto parsed = detail::parseHttpEndpoint(settings.endpoint.value);
         if (!_http.start(parsed, [this]() { return snapshotJson(); })) {
             throw gr::exception("StudioSeriesSink failed to start HTTP transport endpoint.");
         }
@@ -754,7 +751,7 @@ private:
         }
 
         const auto now = std::chrono::steady_clock::now();
-        const auto interval = std::chrono::milliseconds(std::max<std::uint32_t>(1U, update_ms));
+        const auto interval = std::chrono::milliseconds(std::max<std::uint32_t>(1U, settings.update_ms));
         if (_lastWebSocketPublishAt != std::chrono::steady_clock::time_point{} &&
             now - _lastWebSocketPublishAt < interval) {
             return;
