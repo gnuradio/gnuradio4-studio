@@ -317,29 +317,29 @@ struct StudioDataSetSink : Block<StudioDataSetSink<T>> {
 
     PortIn<DataSet<T>> in;
 
-    Annotated<std::string, "transport", Doc<"Connection method">, Visible> transport = "http_poll";
-    Annotated<std::string, "endpoint", Doc<"Transport endpoint URL/path">, Visible> endpoint = "http://127.0.0.1:18084/snapshot";
-    Annotated<std::uint32_t, "poll_ms", Doc<"Display polling interval in milliseconds">, Visible> poll_ms = 50U;
-    Annotated<std::int64_t, "window_size",
-        Doc<"Maximum XY points in snapshot; -1 includes the complete "
-            "latest DataSet">,
-        Visible>
-                                                                                                      window_size  = -1;
-    Annotated<gr::Size_t, "signal_index", Doc<"Signal to display (zero-based index)">, Visible> signal_index = 0UZ;
-    Annotated<gr::Size_t, "axis_index", Doc<"Horizontal axis to display (zero-based index)">, Visible> axis_index = 0UZ;
-    Annotated<bool, "autoscale", Doc<"Scale the plotted values automatically">, Visible> autoscale = true;
-    Annotated<float, "x_min", Doc<"Horizontal axis minimum with automatic scaling off">, Visible> x_min = -1.0F;
-    Annotated<float, "x_max", Doc<"Horizontal axis maximum with automatic scaling off">, Visible> x_max = 1.0F;
-    Annotated<float, "y_min", Doc<"Vertical axis minimum with automatic scaling off">, Visible> y_min = -1.0F;
-    Annotated<float, "y_max", Doc<"Vertical axis maximum with automatic scaling off">, Visible> y_max = 1.0F;
-    Annotated<std::string, "topic", Doc<"Reserved topic setting">> topic = "";
+    struct Settings {
+        Annotated<std::string, Doc<"Connection method">, Visible> transport = "http_poll";
+        Annotated<std::string, Doc<"Transport endpoint URL/path">, Visible> endpoint = "http://127.0.0.1:18084/snapshot";
+        Annotated<std::uint32_t, Doc<"Display polling interval in milliseconds">, Visible> poll_ms = 50U;
+        Annotated<std::int64_t, Doc<"Maximum XY points in snapshot; -1 includes the complete latest DataSet">, Visible> window_size = -1;
+        Annotated<gr::Size_t, Doc<"Signal to display (zero-based index)">, Visible> signal_index = 0UZ;
+        Annotated<gr::Size_t, Doc<"Horizontal axis to display (zero-based index)">, Visible> axis_index = 0UZ;
+        Annotated<bool, Doc<"Scale the plotted values automatically">, Visible> autoscale = true;
+        Annotated<float, Doc<"Horizontal axis minimum with automatic scaling off">, Visible> x_min = -1.0F;
+        Annotated<float, Doc<"Horizontal axis maximum with automatic scaling off">, Visible> x_max = 1.0F;
+        Annotated<float, Doc<"Vertical axis minimum with automatic scaling off">, Visible> y_min = -1.0F;
+        Annotated<float, Doc<"Vertical axis maximum with automatic scaling off">, Visible> y_max = 1.0F;
+        Annotated<std::string, Doc<"Reserved topic setting">> topic = "";
 
-    GR_MAKE_REFLECTABLE(StudioDataSetSink, in, transport, endpoint, poll_ms, window_size, signal_index, axis_index, autoscale, x_min, x_max, y_min, y_max, topic);
+        GR_MAKE_REFLECTABLE(Settings, transport, endpoint, poll_ms, window_size, signal_index, axis_index, autoscale, x_min, x_max, y_min, y_max, topic);
+    } settings;
+
+    GR_MAKE_REFLECTABLE(StudioDataSetSink, in, settings);
 
     using Block<StudioDataSetSink<T>>::Block;
 
     void start() {
-        _window.configure(static_cast<std::size_t>(signal_index), static_cast<std::size_t>(axis_index), window_size.value);
+        _window.configure(static_cast<std::size_t>(settings.signal_index), static_cast<std::size_t>(settings.axis_index), settings.window_size.value);
         startTransport();
     }
 
@@ -347,13 +347,23 @@ struct StudioDataSetSink : Block<StudioDataSetSink<T>> {
         _http.stop();
     }
 
-    void settingsChanged(const property_map&, const property_map& new_settings) {
-        if (new_settings.contains("signal_index") || new_settings.contains("axis_index") || new_settings.contains("window_size")) {
-            _window.configure(static_cast<std::size_t>(signal_index), static_cast<std::size_t>(axis_index), window_size.value);
+    void applySettings(Settings& s, const Settings& old) {
+        if ((s.transport.changed() || s.endpoint.changed()) && lifecycle::isActive(this->state())) {
+            try {
+                startTransport();
+            } catch (...) {
+                s.transport = old.transport;
+                s.endpoint  = old.endpoint;
+                try {
+                    startTransport();
+                } catch (...) {
+                }
+                throw;
+            }
         }
 
-        if (new_settings.contains("transport") || new_settings.contains("endpoint")) {
-            startTransport();
+        if (s.signal_index.changed() || s.axis_index.changed() || s.window_size.changed()) {
+            _window.configure(static_cast<std::size_t>(settings.signal_index), static_cast<std::size_t>(settings.axis_index), settings.window_size.value);
         }
     }
 
@@ -364,11 +374,11 @@ struct StudioDataSetSink : Block<StudioDataSetSink<T>> {
 
 private:
     void startTransport() {
-        if (!detail::isHttpTransport(transport.value)) {
+        if (!detail::isHttpTransport(settings.transport.value)) {
             throw gr::exception("StudioDataSetSink currently supports only http_snapshot and http_poll transports.");
         }
 
-        const auto parsed = detail::parseHttpEndpoint(endpoint.value);
+        const auto parsed = detail::parseHttpEndpoint(settings.endpoint.value);
         if (!_http.start(parsed, [this]() { return _window.snapshotJson(); })) {
             throw gr::exception("StudioDataSetSink failed to start HTTP transport endpoint.");
         }
