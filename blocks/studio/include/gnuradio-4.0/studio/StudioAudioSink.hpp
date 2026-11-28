@@ -160,17 +160,21 @@ struct StudioAudioSink : Block<StudioAudioSink<T>> {
 
     PortIn<T> in;
 
-    Annotated<audio_sink_detail::AudioSinkTransport, "transport", Doc<"Connection method">, Visible> transport = audio_sink_detail::AudioSinkTransport::websocket;
-    Annotated<std::string, "endpoint", Doc<"WebSocket endpoint URL/path">, Visible> endpoint = "ws://127.0.0.1:18084/audio";
-    Annotated<std::uint32_t, "sample_rate", Doc<"Audio sample rate in Hz">, Visible> sample_rate = 48000U;
-    Annotated<gr::Size_t, "channels", Doc<"Interleaved audio channel count">, Visible> channels = 1UZ;
-    Annotated<std::uint32_t, "frame_ms", Doc<"Audio packet duration in milliseconds">, Visible> frame_ms = 20U;
-    Annotated<std::uint32_t, "buffer_ms", Doc<"Suggested client playback buffer target in milliseconds">, Visible> buffer_ms = 120U;
-    Annotated<float, "gain", Doc<"Server-side gain applied before publishing">, Visible> gain = 1.0F;
-    Annotated<bool, "clip", Doc<"Clamp published samples to [-1, 1]">, Visible> clip = true;
-    Annotated<std::string, "topic", Doc<"Reserved topic setting">> topic = "";
+    struct Settings {
+        Annotated<audio_sink_detail::AudioSinkTransport, Doc<"Connection method">, Visible> transport = audio_sink_detail::AudioSinkTransport::websocket;
+        Annotated<std::string, Doc<"WebSocket endpoint URL/path">, Visible> endpoint = "ws://127.0.0.1:18084/audio";
+        Annotated<std::uint32_t, Doc<"Audio sample rate in Hz">, Visible> sample_rate = 48000U;
+        Annotated<gr::Size_t, Doc<"Interleaved audio channel count">, Visible> channels = 1UZ;
+        Annotated<std::uint32_t, Doc<"Audio packet duration in milliseconds">, Visible> frame_ms = 20U;
+        Annotated<std::uint32_t, Doc<"Suggested client playback buffer target in milliseconds">, Visible> buffer_ms = 120U;
+        Annotated<float, Doc<"Server-side gain applied before publishing">, Visible> gain = 1.0F;
+        Annotated<bool, Doc<"Clamp published samples to [-1, 1]">, Visible> clip = true;
+        Annotated<std::string, Doc<"Reserved topic setting">> topic = "";
 
-    GR_MAKE_REFLECTABLE(StudioAudioSink, in, transport, endpoint, sample_rate, channels, frame_ms, buffer_ms, gain, clip, topic);
+        GR_MAKE_REFLECTABLE(Settings, transport, endpoint, sample_rate, channels, frame_ms, buffer_ms, gain, clip, topic);
+    } settings;
+
+    GR_MAKE_REFLECTABLE(StudioAudioSink, in, settings);
 
     using Block<StudioAudioSink<T>>::Block;
 
@@ -182,16 +186,27 @@ struct StudioAudioSink : Block<StudioAudioSink<T>> {
 
     void stop() { _websocket.stop(); }
 
-    void settingsChanged(const property_map&, const property_map& newSettings) {
-        if (newSettings.contains("sample_rate") || newSettings.contains("channels") || newSettings.contains("frame_ms")) {
+    void applySettings(Settings& s, const Settings& old) {
+        if ((s.transport.changed() || s.endpoint.changed()) && lifecycle::isActive(this->state())) {
+            try {
+                startTransport();
+            } catch (...) {
+                s.transport = old.transport;
+                s.endpoint  = old.endpoint;
+                try {
+                    startTransport();
+                } catch (...) {
+                }
+                throw;
+            }
+        }
+
+        if (s.sample_rate.changed() || s.channels.changed() || s.frame_ms.changed()) {
             _pending.clear();
             _websocket.clearPendingFrames();
         }
-        if (newSettings.contains("buffer_ms") || newSettings.contains("frame_ms")) {
+        if (s.buffer_ms.changed() || s.frame_ms.changed()) {
             configureTransportQueue();
-        }
-        if (newSettings.contains("transport") || newSettings.contains("endpoint")) {
-            startTransport();
         }
     }
 
@@ -211,22 +226,22 @@ private:
     std::uint64_t _sequence{0UZ};
 
     [[nodiscard]] std::size_t samplesPerAudioFrame() const noexcept {
-        const auto channelCount = std::max<std::size_t>(1UZ, static_cast<std::size_t>(channels.value));
-        const auto rate = std::max<std::uint32_t>(1U, sample_rate.value);
-        const auto durationMs = std::max<std::uint32_t>(1U, frame_ms.value);
+        const auto channelCount = std::max<std::size_t>(1UZ, static_cast<std::size_t>(settings.channels.value));
+        const auto rate = std::max<std::uint32_t>(1U, settings.sample_rate.value);
+        const auto durationMs = std::max<std::uint32_t>(1U, settings.frame_ms.value);
         const auto frames = std::max<std::size_t>(1UZ, (static_cast<std::size_t>(rate) * durationMs) / 1000UZ);
         return frames * channelCount;
     }
 
     [[nodiscard]] std::uint32_t framesPerAudioFrame() const noexcept {
-        const auto channelCount = std::max<std::size_t>(1UZ, static_cast<std::size_t>(channels.value));
+        const auto channelCount = std::max<std::size_t>(1UZ, static_cast<std::size_t>(settings.channels.value));
         return static_cast<std::uint32_t>(samplesPerAudioFrame() / channelCount);
     }
 
     void appendInput(std::span<const T> input) {
         _pending.reserve(_pending.size() + input.size());
         std::ranges::transform(input, std::back_inserter(_pending), [this](T sample) {
-            return static_cast<float>(sample) * gain.value;
+            return static_cast<float>(sample) * settings.gain.value;
         });
     }
 
@@ -240,12 +255,12 @@ private:
         while (_pending.size() - offset >= frameSamples) {
             const auto frame = audio_sink_detail::makeAudioFrame(
                 std::span<const float>(_pending.data() + offset, frameSamples),
-                static_cast<std::uint16_t>(std::max<std::size_t>(1UZ, static_cast<std::size_t>(channels.value))),
-                std::max<std::uint32_t>(1U, sample_rate.value),
+                static_cast<std::uint16_t>(std::max<std::size_t>(1UZ, static_cast<std::size_t>(settings.channels.value))),
+                std::max<std::uint32_t>(1U, settings.sample_rate.value),
                 framesPerAudioFrame(),
                 _sequence++,
                 audio_sink_detail::timestampNowNs(),
-                clip.value);
+                settings.clip.value);
             _websocket.publishBinary(frame);
             offset += frameSamples;
         }
@@ -256,12 +271,12 @@ private:
     }
 
     void startTransport() {
-        if (transport.value != audio_sink_detail::AudioSinkTransport::websocket) {
+        if (settings.transport.value != audio_sink_detail::AudioSinkTransport::websocket) {
             throw gr::exception("StudioAudioSink currently supports only websocket transport.");
         }
 
         configureTransportQueue();
-        const auto parsed = audio_sink_detail::parseEndpoint(endpoint.value);
+        const auto parsed = audio_sink_detail::parseEndpoint(settings.endpoint.value);
         if (!_websocket.start(parsed.host, parsed.port, parsed.path)) {
             const auto reason = _websocket.lastErrorMessage();
             throw gr::exception(reason.empty() ? "StudioAudioSink failed to start websocket transport endpoint." : reason);
@@ -269,7 +284,7 @@ private:
     }
 
     void configureTransportQueue() {
-        _websocket.setMaxPendingFrames(audio_sink_detail::transportQueueCapacity(buffer_ms.value, frame_ms.value));
+        _websocket.setMaxPendingFrames(audio_sink_detail::transportQueueCapacity(settings.buffer_ms.value, settings.frame_ms.value));
     }
 };
 

@@ -21,7 +21,7 @@ gr::DataSet<double> spectrum(std::size_t count) {
 
 int main() {
     gr::studio::StudioDataSetSink<double> sink;
-    assert(sink.window_size.value == -1);
+    assert(sink.settings.window_size.value == -1);
     gr::studio::detail::DataSetWindow<double> window;
     const auto                                data = spectrum(4096);
     window.push(std::span(&data, 1));

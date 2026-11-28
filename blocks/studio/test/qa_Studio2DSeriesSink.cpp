@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cassert>
 #include <chrono>
+#include <cstdint>
 #include <string>
 #include <thread>
 
@@ -29,18 +30,20 @@ void testSeries2DRegistered() {
 
 void testDefaultTransportAndCadence() {
     gr::studio::Studio2DSeriesSink<float> block{};
-    assert(block.transport.value == gr::studio::detail::Series2DTransport::websocket);
-    assert(block.update_ms == 50U);
+    assert(block.settings.transport.value == gr::studio::detail::Series2DTransport::websocket);
+    assert(block.settings.update_ms == 50U);
 }
 
 void testWebSocketTransportLifecycle() {
-    gr::studio::Studio2DSeriesSink<float> block{};
-    block.transport = gr::studio::detail::Series2DTransport::websocket;
-    block.endpoint = "http://127.0.0.1:0/xy";
-    block.update_ms = 10U;
-    block.render_mode = "scatter";
-    block.point_size = 6.0F;
-    block.point_alpha = 0.5F;
+    gr::studio::Studio2DSeriesSink<float> block(gr::property_map{
+        {"transport", std::string("websocket")},
+        {"endpoint", std::string("http://127.0.0.1:0/xy")},
+        {"update_ms", std::uint32_t{10U}},
+        {"render_mode", std::string("scatter")},
+        {"point_size", 6.0F},
+        {"point_alpha", 0.5F},
+    });
+    block.init(block.progress);
 
     block.start();
     const std::string json = block.snapshotJson();
