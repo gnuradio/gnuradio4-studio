@@ -380,7 +380,7 @@
         "parameters": {
           "detector": {
             "kind": "literal",
-            "value": "Gardner"
+            "value": "gardner"
           },
           "interpolator": {
             "kind": "literal",
@@ -593,7 +593,7 @@
           },
           "window": {
             "kind": "literal",
-            "value": "Hann"
+            "value": "hann"
           },
           "output_in_db": {
             "kind": "literal",

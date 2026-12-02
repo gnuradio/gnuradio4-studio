@@ -195,7 +195,7 @@
           },
           "signal_type": {
             "kind": "literal",
-            "value": "GaussianNoise"
+            "value": "gaussian_noise"
           },
           "tone_frequency": {
             "kind": "literal",
@@ -252,7 +252,7 @@
           },
           "window": {
             "kind": "literal",
-            "value": "Hann"
+            "value": "hann"
           }
         }
       },
@@ -289,7 +289,7 @@
           },
           "window": {
             "kind": "literal",
-            "value": "Hann"
+            "value": "hann"
           },
           "output_in_db": {
             "kind": "literal",
@@ -358,7 +358,7 @@
           },
           "window": {
             "kind": "literal",
-            "value": "Hann"
+            "value": "hann"
           },
           "output_in_db": {
             "kind": "literal",
@@ -464,7 +464,7 @@
           },
           "window": {
             "kind": "literal",
-            "value": "Hann"
+            "value": "hann"
           },
           "sample_rate": {
             "kind": "expression",
