@@ -423,9 +423,9 @@ private:
     float _sampleRate = 1.0F;
     float _centerFreq = 0.0F;
     value_type _timeSpan = 256.0F;
-    std::string _windowName = std::string(magic_enum::enum_name(gr::algorithm::window::Type::BlackmanHarris));
+    std::string _windowName = std::string(magic_enum::enum_name(gr::algorithm::window::Type::blackman_harris));
     bool _outputInDb = true;
-    gr::algorithm::window::Type _windowType = gr::algorithm::window::Type::BlackmanHarris;
+    gr::algorithm::window::Type _windowType = gr::algorithm::window::Type::blackman_harris;
     fft_type _fftImpl{};
     std::vector<value_type> _window{};
     std::vector<T> _fftInput{};
@@ -586,67 +586,47 @@ struct StudioWaterfallSink : Block<StudioWaterfallSink<T>> {
 
     PortIn<T> in;
 
-    Annotated<detail::WaterfallTransport, "transport", Doc<"Connection method">, Visible> transport = detail::WaterfallTransport::websocket;
-    Annotated<std::string, "endpoint", Doc<"Transport endpoint URL/path">, Visible> endpoint = "http://127.0.0.1:18085/snapshot";
-    Annotated<std::uint32_t, "update_ms", Doc<"Display update interval in milliseconds; independent of the input sample rate">, Visible> update_ms = 50U;
-    Annotated<gr::Size_t, "fft_size", Doc<"FFT size used for each spectrum frame">, Visible> fft_size = 1024UZ;
-    Annotated<gr::Size_t, "num_averages", Doc<"Sliding average length in FFT frames; one history row is added per FFT frame">, Visible> num_averages = 8UZ;
-    Annotated<float, "time_span", Doc<"History duration in seconds, rounded up to whole FFT frames">, Visible> time_span = 5.0F;
-    Annotated<gr::algorithm::window::Type, "window", Doc<"FFT window function">, Visible> window = gr::algorithm::window::Type::BlackmanHarris;
-    Annotated<float, "sample_rate", Doc<"Input sample rate in Hz">, Visible> sample_rate = 48000.0F;
-    Annotated<float, "center_freq", Doc<"Center frequency in Hz added to the frequency axis">, Visible> center_freq = 0.0F;
-    Annotated<bool, "output_in_db", Doc<"Render the waterfall history in dB">, Visible> output_in_db = true;
-    Annotated<bool, "autoscale", Doc<"Automatically derive the waterfall colormap range from live data">, Visible> autoscale = true;
-    Annotated<float, "z_min", Doc<"Minimum color intensity with automatic scaling off">, Visible> z_min = -140.0F;
-    Annotated<float, "z_max", Doc<"Maximum color intensity with automatic scaling off">, Visible> z_max = 10.0F;
-    Annotated<std::string, "plot_title", Doc<"Plot title">, Visible> plot_title = "Waterfall";
-    Annotated<std::string, "x_label", Doc<"Horizontal axis label">, Visible> x_label = "Frequency";
-    Annotated<std::string, "y_label", Doc<"Vertical axis label">, Visible> y_label = "Time";
-    Annotated<std::string, "series_labels", Doc<"Series labels in input order, separated by commas">, Visible> series_labels = "Waterfall";
-    Annotated<float, "x_min", Doc<"Horizontal axis minimum with automatic scaling off">> x_min = 0.0F;
-    Annotated<float, "x_max", Doc<"Horizontal axis maximum with automatic scaling off">> x_max = 0.0F;
-    Annotated<float, "y_min", Doc<"Vertical axis minimum with automatic scaling off">> y_min = 0.0F;
-    Annotated<float, "y_max", Doc<"Vertical axis maximum with automatic scaling off">> y_max = 0.0F;
-    Annotated<std::string, "topic", Doc<"Reserved topic setting">> topic = "";
+    struct Settings {
+        Annotated<detail::WaterfallTransport, Doc<"Connection method">, Visible> transport = detail::WaterfallTransport::websocket;
+        Annotated<std::string, Doc<"Transport endpoint URL/path">, Visible> endpoint = "http://127.0.0.1:18085/snapshot";
+        Annotated<std::uint32_t, Doc<"Display update interval in milliseconds; independent of the input sample rate">, Visible> update_ms = 50U;
+        Annotated<gr::Size_t, Doc<"FFT size used for each spectrum frame">, Visible> fft_size = 1024UZ;
+        Annotated<gr::Size_t, Doc<"Sliding average length in FFT frames; one history row is added per FFT frame">, Visible> num_averages = 8UZ;
+        Annotated<float, Doc<"History duration in seconds, rounded up to whole FFT frames">, Visible> time_span = 5.0F;
+        Annotated<gr::algorithm::window::Type, Doc<"FFT window function">, Visible> window = gr::algorithm::window::Type::blackman_harris;
+        Annotated<float, Doc<"Input sample rate in Hz">, Visible> sample_rate = 48000.0F;
+        Annotated<float, Doc<"Center frequency in Hz added to the frequency axis">, Visible> center_freq = 0.0F;
+        Annotated<bool, Doc<"Render the waterfall history in dB">, Visible> output_in_db = true;
+        Annotated<bool, Doc<"Automatically derive the waterfall colormap range from live data">, Visible> autoscale = true;
+        Annotated<float, Doc<"Minimum color intensity with automatic scaling off">, Visible> z_min = -140.0F;
+        Annotated<float, Doc<"Maximum color intensity with automatic scaling off">, Visible> z_max = 10.0F;
+        Annotated<std::string, Doc<"Plot title">, Visible> plot_title = "Waterfall";
+        Annotated<std::string, Doc<"Horizontal axis label">, Visible> x_label = "Frequency";
+        Annotated<std::string, Doc<"Vertical axis label">, Visible> y_label = "Time";
+        Annotated<std::string, Doc<"Series labels in input order, separated by commas">, Visible> series_labels = "Waterfall";
+        Annotated<float, Doc<"Horizontal axis minimum with automatic scaling off">> x_min = 0.0F;
+        Annotated<float, Doc<"Horizontal axis maximum with automatic scaling off">> x_max = 0.0F;
+        Annotated<float, Doc<"Vertical axis minimum with automatic scaling off">> y_min = 0.0F;
+        Annotated<float, Doc<"Vertical axis maximum with automatic scaling off">> y_max = 0.0F;
+        Annotated<std::string, Doc<"Reserved topic setting">> topic = "";
 
-    GR_MAKE_REFLECTABLE(
-        StudioWaterfallSink,
-        in,
-        transport,
-        endpoint,
-        update_ms,
-        fft_size,
-        num_averages,
-        time_span,
-        window,
-        sample_rate,
-        center_freq,
-        output_in_db,
-        autoscale,
-        z_min,
-        z_max,
-        plot_title,
-        x_label,
-        y_label,
-        series_labels,
-        x_min,
-        x_max,
-        y_min,
-        y_max,
-        topic);
+        GR_MAKE_REFLECTABLE(Settings, transport, endpoint, update_ms, fft_size, num_averages, time_span, window, sample_rate, center_freq, output_in_db, autoscale, z_min, z_max, plot_title, x_label, y_label, series_labels, x_min, x_max, y_min, y_max, topic);
+    } settings;
+
+    GR_MAKE_REFLECTABLE(StudioWaterfallSink, in, settings);
 
     using Block<StudioWaterfallSink<T>>::Block;
 
     void start() {
         _window.configure(
-            static_cast<std::size_t>(fft_size),
-            static_cast<std::size_t>(num_averages),
-            time_span,
-            sample_rate,
-            window.value,
-            output_in_db,
-            center_freq);
-        _window.configureColorScale(autoscale, z_min, z_max);
+            static_cast<std::size_t>(settings.fft_size),
+            static_cast<std::size_t>(settings.num_averages),
+            settings.time_span,
+            settings.sample_rate,
+            settings.window.value,
+            settings.output_in_db,
+            settings.center_freq);
+        _window.configureColorScale(settings.autoscale, settings.z_min, settings.z_max);
         syncInputPortConstraints();
         startTransport();
     }
@@ -656,52 +636,57 @@ struct StudioWaterfallSink : Block<StudioWaterfallSink<T>> {
         _websocket.stop();
     }
 
-    void settingsChanged(const property_map&, const property_map& new_settings) {
-        if (
-            new_settings.contains("fft_size") ||
-            new_settings.contains("num_averages") ||
-            new_settings.contains("time_span") ||
-            new_settings.contains("window") ||
-            new_settings.contains("sample_rate") ||
-            new_settings.contains("center_freq") ||
-            new_settings.contains("output_in_db") ||
-            new_settings.contains("autoscale") ||
-            new_settings.contains("z_min") ||
-            new_settings.contains("z_max")) {
-            _window.configure(
-                static_cast<std::size_t>(fft_size),
-                static_cast<std::size_t>(num_averages),
-                time_span,
-                sample_rate,
-                window.value,
-                output_in_db,
-                center_freq);
-            _window.configureColorScale(autoscale, z_min, z_max);
-            syncInputPortConstraints();
+    void applySettings(Settings& s, const Settings& old) {
+        // processBulk() splits the input into frames of fft_size samples; a frame holds one sample at least
+        if (s.fft_size == 0U) {
+            s.fft_size = 1U;
         }
 
-        if (new_settings.contains("transport") || new_settings.contains("endpoint")) {
-            startTransport();
+        if ((s.transport.changed() || s.endpoint.changed()) && lifecycle::isActive(this->state())) {
+            try {
+                startTransport();
+            } catch (...) {
+                s.transport = old.transport;
+                s.endpoint  = old.endpoint;
+                try {
+                    startTransport();
+                } catch (...) {
+                }
+                throw;
+            }
+        }
+
+        if (s.fft_size.changed() || s.num_averages.changed() || s.time_span.changed() || s.window.changed() || s.sample_rate.changed() || s.center_freq.changed() || s.output_in_db.changed() || s.autoscale.changed() || s.z_min.changed() || s.z_max.changed()) {
+            _window.configure(
+                static_cast<std::size_t>(s.fft_size),
+                static_cast<std::size_t>(s.num_averages),
+                s.time_span,
+                s.sample_rate,
+                s.window.value,
+                s.output_in_db,
+                s.center_freq);
+            _window.configureColorScale(s.autoscale, s.z_min, s.z_max);
+            syncInputPortConstraints();
         }
     }
 
     void processSamples(std::span<const T> input) {
-        if (input.size() < static_cast<std::size_t>(fft_size)) {
+        if (input.size() < static_cast<std::size_t>(settings.fft_size)) {
             return;
         }
 
         try {
-            _window.processFrame(input.first(static_cast<std::size_t>(fft_size)));
+            _window.processFrame(input.first(static_cast<std::size_t>(settings.fft_size)));
             publishWebSocketFrame();
         } catch (const std::exception& error) {
-            if (detail::isWebSocketTransport(transport.value)) {
+            if (detail::isWebSocketTransport(settings.transport.value)) {
                 std::fprintf(stderr, "StudioWaterfallSink websocket processSamples failed: %s\n", error.what());
                 std::fflush(stderr);
                 return;
             }
             throw;
         } catch (...) {
-            if (detail::isWebSocketTransport(transport.value)) {
+            if (detail::isWebSocketTransport(settings.transport.value)) {
                 std::fprintf(stderr, "StudioWaterfallSink websocket processSamples failed: unknown exception\n");
                 std::fflush(stderr);
                 return;
@@ -713,7 +698,7 @@ struct StudioWaterfallSink : Block<StudioWaterfallSink<T>> {
     [[nodiscard]] work::Status processBulk(InputSpanLike auto& input) noexcept {
         if (!input.empty()) {
             const std::size_t available = input.size();
-            const std::size_t frameSize  = static_cast<std::size_t>(fft_size);
+            const std::size_t frameSize  = static_cast<std::size_t>(settings.fft_size);
             const std::size_t frames     = available / frameSize;
 
             try {
@@ -725,14 +710,14 @@ struct StudioWaterfallSink : Block<StudioWaterfallSink<T>> {
 
                 std::ignore = input.consume(available);
             } catch (const std::exception& error) {
-                if (detail::isWebSocketTransport(transport.value)) {
+                if (detail::isWebSocketTransport(settings.transport.value)) {
                     std::fprintf(stderr, "StudioWaterfallSink websocket processBulk failed: %s\n", error.what());
                     std::fflush(stderr);
                     return work::Status::OK;
                 }
                 throw;
             } catch (...) {
-                if (detail::isWebSocketTransport(transport.value)) {
+                if (detail::isWebSocketTransport(settings.transport.value)) {
                     std::fprintf(stderr, "StudioWaterfallSink websocket processBulk failed: unknown exception\n");
                     std::fflush(stderr);
                     return work::Status::OK;
@@ -746,18 +731,18 @@ struct StudioWaterfallSink : Block<StudioWaterfallSink<T>> {
 
     [[nodiscard]] std::string snapshotJson() const { return _window.snapshotJson(); }
 
-    private:
+private:
     void startTransport() {
         _http.stop();
         _websocket.stop();
         _lastWebSocketPublishAt = std::chrono::steady_clock::time_point{};
 
-        if (detail::isWebSocketTransport(transport.value)) {
-            const auto parsed = detail::parseHttpEndpoint(endpoint.value);
+        if (detail::isWebSocketTransport(settings.transport.value)) {
+            const auto parsed = detail::parseHttpEndpoint(settings.endpoint.value);
             if (!_websocket.start(parsed.host, parsed.port, parsed.path)) {
                 std::ostringstream message;
                 message << "StudioWaterfallSink failed to start websocket transport endpoint at ";
-                message << endpoint.value << " (parsed host=" << parsed.host << ", port=" << parsed.port << ", path=" << parsed.path << ")";
+                message << settings.endpoint.value << " (parsed host=" << parsed.host << ", port=" << parsed.port << ", path=" << parsed.path << ")";
                 const auto reason = _websocket.lastErrorMessage();
                 if (!reason.empty()) {
                     message << ": " << reason;
@@ -768,11 +753,11 @@ struct StudioWaterfallSink : Block<StudioWaterfallSink<T>> {
             return;
         }
 
-        if (!detail::isHttpTransport(transport.value)) {
+        if (!detail::isHttpTransport(settings.transport.value)) {
             throw gr::exception("StudioWaterfallSink currently supports only http_snapshot, http_poll, and websocket transports.");
         }
 
-        const auto parsed = detail::parseHttpEndpoint(endpoint.value);
+        const auto parsed = detail::parseHttpEndpoint(settings.endpoint.value);
         if (!_http.start(parsed, [this]() { return _window.snapshotJson(); })) {
             throw gr::exception("StudioWaterfallSink failed to start HTTP transport endpoint.");
         }
@@ -784,8 +769,7 @@ struct StudioWaterfallSink : Block<StudioWaterfallSink<T>> {
     std::chrono::steady_clock::time_point _lastWebSocketPublishAt{};
 
     void syncInputPortConstraints() {
-        const auto chunkSize = std::max<std::size_t>(1UZ, static_cast<std::size_t>(fft_size));
-        fft_size = chunkSize;
+        const auto chunkSize = std::max<std::size_t>(1UZ, static_cast<std::size_t>(settings.fft_size));
         in.min_samples = chunkSize;
         in.max_samples = chunkSize;
     }
@@ -796,7 +780,7 @@ struct StudioWaterfallSink : Block<StudioWaterfallSink<T>> {
         }
 
         const auto now = std::chrono::steady_clock::now();
-        const auto interval = std::chrono::milliseconds(std::max<std::uint32_t>(1U, update_ms));
+        const auto interval = std::chrono::milliseconds(std::max<std::uint32_t>(1U, settings.update_ms));
         if (_lastWebSocketPublishAt != std::chrono::steady_clock::time_point{} &&
             now - _lastWebSocketPublishAt < interval) {
             return;

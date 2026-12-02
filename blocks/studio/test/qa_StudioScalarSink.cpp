@@ -11,10 +11,10 @@ namespace {
 void testDefaultTransportAndCadence() {
     gr::studio::StudioScalarSink<float> scalar{};
     gr::studio::StudioStatusSink<float> status{};
-    assert(scalar.transport.value == gr::studio::detail::ScalarStatusTransport::websocket);
-    assert(status.transport.value == gr::studio::detail::ScalarStatusTransport::websocket);
-    assert(scalar.update_ms == 50U);
-    assert(status.update_ms == 50U);
+    assert(scalar.settings.transport.value == gr::studio::detail::ScalarStatusTransport::websocket);
+    assert(status.settings.transport.value == gr::studio::detail::ScalarStatusTransport::websocket);
+    assert(scalar.settings.update_ms == 50U);
+    assert(status.settings.update_ms == 50U);
 }
 
 void testScalarSnapshotJson() {

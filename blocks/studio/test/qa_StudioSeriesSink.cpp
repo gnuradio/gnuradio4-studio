@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cmath>
 #include <complex>
+#include <cstdint>
 #include <limits>
 #include <string>
 #include <thread>
@@ -55,18 +56,20 @@ void testSeriesRegistered() {
 
 void testDefaultTransportAndCadence() {
     gr::studio::StudioSeriesSink<float> block{};
-    assert(block.transport.value == gr::studio::detail::SeriesTransport::websocket);
-    assert(block.window_mode.value == gr::studio::detail::SeriesWindowMode::rolling);
-    assert(block.update_ms == 50U);
-    assert(block.n_inputs == 1UZ);
+    assert(block.settings.transport.value == gr::studio::detail::SeriesTransport::websocket);
+    assert(block.settings.window_mode.value == gr::studio::detail::SeriesWindowMode::rolling);
+    assert(block.settings.update_ms == 50U);
+    assert(block.settings.n_inputs == 1UZ);
     assert(block.in.size() == 1UZ);
 }
 
 void testWebSocketTransportLifecycle() {
-    gr::studio::StudioSeriesSink<float> block{};
-    block.transport = gr::studio::detail::SeriesTransport::websocket;
-    block.endpoint = "http://127.0.0.1:0/snapshot";
-    block.update_ms = 10U;
+    gr::studio::StudioSeriesSink<float> block(gr::property_map{
+        {"transport", std::string("websocket")},
+        {"endpoint", std::string("http://127.0.0.1:0/snapshot")},
+        {"update_ms", std::uint32_t{10U}},
+    });
+    block.init(block.progress);
 
     block.start();
     const std::string json = block.snapshotJson();
@@ -114,7 +117,7 @@ void testSnapshotJsonSanitizesNonFiniteComplexSamples() {
 void testSeriesSinkSerializesInputTags() {
     gr::Graph graph;
     auto& source = graph.emplaceBlock<gr::blocks::testing::TagSource<float, gr::blocks::testing::ProcessFunction::USE_PROCESS_BULK>>({
-        {"n_samples_max", gr::Size_t{40UZ}},
+        {"n_samples_max", gr::Size_t{40U}},
         {"mark_tag", false},
     });
     source._tags.push_back(gr::Tag{
@@ -129,10 +132,11 @@ void testSeriesSinkSerializesInputTags() {
         },
     });
 
-    auto& sink = graph.emplaceBlock<gr::studio::StudioSeriesSink<float>>();
-    sink.transport = gr::studio::detail::SeriesTransport::http_poll;
-    sink.endpoint = "http://127.0.0.1:0/snapshot";
-    sink.window_size = 64UZ;
+    auto& sink = graph.emplaceBlock<gr::studio::StudioSeriesSink<float>>({
+        {"transport", std::string("http_poll")},
+        {"endpoint", std::string("http://127.0.0.1:0/snapshot")},
+        {"window_size", gr::Size_t{64U}},
+    });
 
     assert(graph.connect(source, "out", sink, "in#0").has_value());
     gr::scheduler::Simple sched;
@@ -153,7 +157,7 @@ void testSeriesSinkSerializesInputTags() {
 void testSeriesSinkTagOffsetsFollowSlidingWindow() {
     gr::Graph graph;
     auto& source = graph.emplaceBlock<gr::blocks::testing::TagSource<float, gr::blocks::testing::ProcessFunction::USE_PROCESS_BULK>>({
-        {"n_samples_max", gr::Size_t{300UZ}},
+        {"n_samples_max", gr::Size_t{300U}},
         {"mark_tag", false},
     });
     for (const std::size_t offset : {25UZ, 148UZ, 271UZ}) {
@@ -168,10 +172,11 @@ void testSeriesSinkTagOffsetsFollowSlidingWindow() {
         });
     }
 
-    auto& sink = graph.emplaceBlock<gr::studio::StudioSeriesSink<float>>();
-    sink.transport = gr::studio::detail::SeriesTransport::http_poll;
-    sink.endpoint = "http://127.0.0.1:0/snapshot";
-    sink.window_size = 123UZ;
+    auto& sink = graph.emplaceBlock<gr::studio::StudioSeriesSink<float>>({
+        {"transport", std::string("http_poll")},
+        {"endpoint", std::string("http://127.0.0.1:0/snapshot")},
+        {"window_size", gr::Size_t{123U}},
+    });
 
     assert(graph.connect(source, "out", sink, "in#0").has_value());
     gr::scheduler::Simple sched;
@@ -190,11 +195,11 @@ void testSeriesSinkPublishesOneSeriesPerInputPort() {
     gr::Graph graph;
     auto& first = graph.emplaceBlock<gr::blocks::testing::CountingSource<float>>({
         {"default_value", 0.0F},
-        {"n_samples_max", gr::Size_t{4UZ}},
+        {"n_samples_max", std::uint64_t{4U}},
     });
     auto& second = graph.emplaceBlock<gr::blocks::testing::CountingSource<float>>({
         {"default_value", 100.0F},
-        {"n_samples_max", gr::Size_t{4UZ}},
+        {"n_samples_max", std::uint64_t{4U}},
     });
     auto& sink = graph.emplaceBlock<gr::studio::StudioSeriesSink<float>>({
         {"n_inputs", gr::Size_t{2UZ}},
