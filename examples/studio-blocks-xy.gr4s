@@ -222,7 +222,7 @@
           },
           "signal_type": {
             "kind": "literal",
-            "value": "Sin"
+            "value": "sin"
           },
           "tone_frequency": {
             "kind": "literal",
@@ -267,7 +267,7 @@
           },
           "signal_type": {
             "kind": "literal",
-            "value": "Sin"
+            "value": "sin"
           },
           "tone_frequency": {
             "kind": "literal",
