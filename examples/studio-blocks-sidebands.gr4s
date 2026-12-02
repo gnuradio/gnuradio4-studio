@@ -222,7 +222,7 @@
           },
           "signal_type": {
             "kind": "literal",
-            "value": "Cos"
+            "value": "cos"
           },
           "tone_frequency": {
             "kind": "literal",
@@ -267,7 +267,7 @@
           },
           "signal_type": {
             "kind": "literal",
-            "value": "Sin"
+            "value": "sin"
           },
           "tone_frequency": {
             "kind": "literal",
@@ -329,7 +329,7 @@
           },
           "signal_type": {
             "kind": "literal",
-            "value": "Cos"
+            "value": "cos"
           },
           "tone_frequency": {
             "kind": "literal",
@@ -374,7 +374,7 @@
           },
           "signal_type": {
             "kind": "literal",
-            "value": "Square"
+            "value": "square"
           },
           "tone_frequency": {
             "kind": "literal",
@@ -436,7 +436,7 @@
           },
           "signal_type": {
             "kind": "literal",
-            "value": "GaussianNoise"
+            "value": "gaussian_noise"
           },
           "tone_frequency": {
             "kind": "literal",
@@ -510,7 +510,7 @@
           },
           "window": {
             "kind": "literal",
-            "value": "Hann"
+            "value": "hann"
           },
           "output_in_db": {
             "kind": "literal",
@@ -579,7 +579,7 @@
           },
           "window": {
             "kind": "literal",
-            "value": "Hann"
+            "value": "hann"
           },
           "output_in_db": {
             "kind": "literal",

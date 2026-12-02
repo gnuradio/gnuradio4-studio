@@ -296,7 +296,7 @@
           },
           "window": {
             "kind": "literal",
-            "value": "BlackmanHarris"
+            "value": "blackman_harris"
           },
           "x_label": {
             "kind": "literal",
@@ -345,7 +345,7 @@
           },
           "frequency_shift": {
             "kind": "expression",
-            "expr": ""
+            "expr": "rotator_frequency_shift"
           },
           "initial_phase": {
             "kind": "literal",
@@ -362,10 +362,6 @@
           "output_chunk_size": {
             "kind": "literal",
             "value": "8192"
-          },
-          "phase_increment": {
-            "kind": "expression",
-            "expr": "2 * pi * rotator_frequency_shift / rf_sample_rate"
           },
           "sample_rate": {
             "kind": "expression",
@@ -875,7 +871,7 @@
           },
           "window": {
             "kind": "literal",
-            "value": "Kaiser"
+            "value": "kaiser"
           },
           "window_param": {
             "kind": "literal",
@@ -988,7 +984,7 @@
           },
           "window": {
             "kind": "literal",
-            "value": "BlackmanHarris"
+            "value": "blackman_harris"
           },
           "x_label": {
             "kind": "literal",
@@ -1218,7 +1214,7 @@
           },
           "window": {
             "kind": "literal",
-            "value": "BlackmanHarris"
+            "value": "blackman_harris"
           },
           "x_label": {
             "kind": "literal",
