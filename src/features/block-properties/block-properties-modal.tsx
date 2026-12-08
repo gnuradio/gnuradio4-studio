@@ -59,6 +59,24 @@ export function getBlockParameterEnumTypeLabel(parameter: BlockParameterMeta): s
   return parameter.enumType?.trim() || '';
 }
 
+function ParameterTypeBadge({ parameter }: { parameter: BlockParameterMeta }) {
+  const typeLabel = getBlockParameterTypeLabel(parameter);
+  const enumTypeLabel = getBlockParameterEnumTypeLabel(parameter);
+  const badgeClassName = 'rounded border border-slate-600 bg-slate-800 px-1 py-1 font-mono text-xs text-slate-300';
+
+  return (
+    <span className="group relative min-w-0 max-w-full justify-self-end">
+      <span className={`block truncate ${badgeClassName}`}>{typeLabel}</span>
+      <span
+        role="tooltip"
+        className={`pointer-events-none absolute right-0 top-0 z-10 hidden w-max max-w-[24rem] shadow-lg [overflow-wrap:anywhere] group-hover:block ${badgeClassName}`}
+      >
+        {enumTypeLabel ? `enum_type: ${enumTypeLabel}` : typeLabel}
+      </span>
+    </span>
+  );
+}
+
 export function isBooleanBlockParameter(parameter: BlockParameterMeta): boolean {
   const normalized = parameter.valueType?.trim().toLowerCase();
   return normalized === 'bool' || normalized === 'boolean';
@@ -612,7 +630,6 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
               ) : (
                 editableParameters.map((parameter, index) => {
                   const binding = findControlWidgetBinding(parameter.name);
-                  const enumTypeLabel = getBlockParameterEnumTypeLabel(parameter);
 
                   const group = studioPropertyGroup(block.blockTypeId, parameter.name);
                   const previousGroup = index > 0 ? studioPropertyGroup(block.blockTypeId, editableParameters[index - 1].name) : '';
@@ -643,12 +660,7 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
                           <div className="min-w-0">
                             {renderParameterValueInput(parameter, false)}
                           </div>
-                          <span
-                            title={enumTypeLabel ? `enum_type: ${enumTypeLabel}` : getBlockParameterTypeLabel(parameter)}
-                            className="min-w-0 max-w-full truncate justify-self-end rounded border border-slate-600 bg-slate-800 px-1 py-1 font-mono text-xs text-slate-300"
-                          >
-                            {getBlockParameterTypeLabel(parameter)}
-                          </span>
+                          <ParameterTypeBadge parameter={parameter} />
                           <button
                             type="button"
                             onClick={() => handleControlAction(parameter)}
@@ -678,8 +690,6 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
                 <p className="text-base text-slate-400">This block has no read-only parameters.</p>
               ) : (
                 readOnlyParameters.map((parameter) => {
-                  const enumTypeLabel = getBlockParameterEnumTypeLabel(parameter);
-
                   return (
                     <div
                       key={parameter.name}
@@ -694,12 +704,7 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
                         </label>
                         <div className="min-w-0" aria-hidden="true" />
                         <div className="min-w-0">{renderParameterValueInput(parameter, true)}</div>
-                        <span
-                          title={enumTypeLabel ? `enum_type: ${enumTypeLabel}` : getBlockParameterTypeLabel(parameter)}
-                          className="min-w-0 max-w-full truncate justify-self-end rounded border border-slate-600 bg-slate-800 px-1 py-1 font-mono text-xs text-slate-300"
-                        >
-                          {getBlockParameterTypeLabel(parameter)}
-                        </span>
+                        <ParameterTypeBadge parameter={parameter} />
                         <div aria-hidden="true" />
                       </div>
                     </div>
@@ -718,7 +723,6 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
               ) : (
                 advancedParameters.map((parameter) => {
                   const isEditable = !parameter.readOnly && parameter.mutable;
-                  const enumTypeLabel = getBlockParameterEnumTypeLabel(parameter);
 
                   return (
                     <div
@@ -745,12 +749,7 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
                         <div className="min-w-0">
                           {renderParameterValueInput(parameter, !isEditable)}
                         </div>
-                        <span
-                          title={enumTypeLabel ? `enum_type: ${enumTypeLabel}` : getBlockParameterTypeLabel(parameter)}
-                          className="min-w-0 max-w-full truncate justify-self-end rounded border border-slate-600 bg-slate-800 px-1 py-1 font-mono text-xs text-slate-300"
-                        >
-                          {getBlockParameterTypeLabel(parameter)}
-                        </span>
+                        <ParameterTypeBadge parameter={parameter} />
                         <div aria-hidden="true" />
                       </div>
                     </div>
