@@ -41,7 +41,7 @@ type DraftValue = {
 
 type DraftMap = Record<string, DraftValue>;
 const EMPTY_STUDIO_PANELS: readonly StudioPanelSpec[] = [];
-const PARAMETER_ROW_GRID = 'grid grid-cols-[minmax(0,9.5rem)_6rem_minmax(0,1fr)_4rem_1.75rem] items-center gap-1.5';
+const PARAMETER_ROW_GRID = 'grid grid-cols-[minmax(0,9.5rem)_6rem_minmax(0,1fr)_6rem_1.75rem] items-center gap-1.5';
 
 function isAdvancedParameterMeta(parameter: BlockParameterMeta): boolean {
   return isAdvancedParameterName(parameter.name) || isAdvancedUiHint(parameter.uiHint);
@@ -623,7 +623,7 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
                           </div>
                           <span
                             title={enumTypeLabel ? `enum_type: ${enumTypeLabel}` : getBlockParameterTypeLabel(parameter)}
-                            className="min-w-0 max-w-full truncate justify-self-end rounded border border-slate-600 bg-slate-800 px-1 py-1 font-mono text-xs text-slate-300"
+                            className="min-w-0 max-w-full [overflow-wrap:anywhere] justify-self-end rounded border border-slate-600 bg-slate-800 px-1 py-1 font-mono text-xs text-slate-300"
                           >
                             {getBlockParameterTypeLabel(parameter)}
                           </span>
@@ -674,7 +674,7 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
                         <div className="min-w-0">{renderParameterValueInput(parameter, true)}</div>
                         <span
                           title={enumTypeLabel ? `enum_type: ${enumTypeLabel}` : getBlockParameterTypeLabel(parameter)}
-                          className="min-w-0 max-w-full truncate justify-self-end rounded border border-slate-600 bg-slate-800 px-1 py-1 font-mono text-xs text-slate-300"
+                          className="min-w-0 max-w-full [overflow-wrap:anywhere] justify-self-end rounded border border-slate-600 bg-slate-800 px-1 py-1 font-mono text-xs text-slate-300"
                         >
                           {getBlockParameterTypeLabel(parameter)}
                         </span>
@@ -725,7 +725,7 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
                         </div>
                         <span
                           title={enumTypeLabel ? `enum_type: ${enumTypeLabel}` : getBlockParameterTypeLabel(parameter)}
-                          className="min-w-0 max-w-full truncate justify-self-end rounded border border-slate-600 bg-slate-800 px-1 py-1 font-mono text-xs text-slate-300"
+                          className="min-w-0 max-w-full [overflow-wrap:anywhere] justify-self-end rounded border border-slate-600 bg-slate-800 px-1 py-1 font-mono text-xs text-slate-300"
                         >
                           {getBlockParameterTypeLabel(parameter)}
                         </span>
