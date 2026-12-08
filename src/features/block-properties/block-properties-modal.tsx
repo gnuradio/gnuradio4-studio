@@ -378,7 +378,7 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
     if (isBoolean && isLiteral) {
       const checked = coerceBlockPropertyLiteralValue(currentValue) === true;
       return (
-        <label className="inline-flex min-w-0 items-center gap-2">
+        <label className="flex w-fit min-w-0 items-center gap-2">
           <input
             type="checkbox"
             checked={checked}
