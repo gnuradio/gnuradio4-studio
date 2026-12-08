@@ -454,6 +454,28 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
     onClose();
   };
 
+  // Enter accepts the dialog
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Enter' || event.defaultPrevented || event.repeat || event.isComposing) {
+        return;
+      }
+      // Cases when we don't want Enter to close the dialog
+      if (event.target instanceof Element && event.target.closest('button, a, textarea, summary')) {
+        return;
+      }
+      if (pendingControlParameter || !canCommit) {
+        return;
+      }
+
+      event.preventDefault();
+      handleOk();
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
   const handleBackdropClick = (event: MouseEvent<HTMLDivElement>) => {
     if (event.target === event.currentTarget) {
       onClose();
