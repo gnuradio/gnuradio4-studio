@@ -21,3 +21,12 @@ describe('Canvas node reconciliation', () => {
     expect(merged.map((entry) => entry.selected)).toEqual([true, true, false]);
   });
 });
+
+describe('mergeFlowNodes selection when a block is added', () => {
+  const node = (id: string, selected = false) => ({ id, selected, position: { x: 0, y: 0 }, data: {} });
+
+  it('selects only the new block', () => {
+    const merged = mergeFlowNodes([node('a', true)], [node('a'), node('b')], 'b');
+    expect(merged.map((entry) => entry.selected)).toEqual([false, true]);
+  });
+});

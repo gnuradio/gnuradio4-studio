@@ -1,7 +1,7 @@
 import { executeStudioCommand, isTextEditingTarget, type StudioCommands } from '../../lib/commands/studio-commands';
 import { useStudioCommands } from '../../lib/commands/use-studio-commands';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useQueries } from '@tanstack/react-query';
+import { useQueries, useQueryClient } from '@tanstack/react-query';
 import {
   applyNodeChanges,
   Background,
@@ -19,13 +19,21 @@ import {
 import '@xyflow/react/dist/style.css';
 import { getBlockDetails, type BlockDetails } from '../../lib/api/block-details';
 import { useBlockCatalogQuery } from '../block-catalog/hooks/use-block-catalog-query';
-import { normalizeTypeName } from '../ports/model/typeColors';
 import { resolveRenderedPorts } from '../ports/model/resolveRenderedPorts';
 import type { RenderedPort, SchemaPort } from '../ports/model/types';
 import type { EditorCatalogBlock, EditorGraphEdge, EditorGraphNode, FlowNodeData } from './model/types';
-import { CATALOG_BLOCK_DRAG_MIME } from './model/catalog-drag';
+import { CATALOG_BLOCK_DRAG_MIME, catalogDrag } from './model/catalog-drag';
+import { editorNodeIdentity } from './model/types';
 import { getNodeExecutionMode, isLinearBypassableBlock } from './model/node-execution';
 import { contextSelection, createSelectionCommands } from './model/selection-commands';
+import {
+  arePortTypesMismatched,
+  clearOfBlocks,
+  findInputForOutput,
+  nearestPort,
+  positionBesidePort,
+  type PortSide,
+} from './model/port-drop';
 import { mergeFlowNodes } from './model/flow-node-reconciliation';
 import { GraphContextMenu } from './graph-context-menu';
 import {
@@ -146,6 +154,11 @@ function GraphCanvasControls({ getRoot }: { getRoot: () => HTMLElement | null })
     </div>
     </>
   );
+}
+
+function loadBlockDetails(blockTypeId: string): Promise<BlockDetails> {
+  const virtualDetails = getVirtualRoutingBlockDetails(blockTypeId);
+  return virtualDetails ? Promise.resolve(virtualDetails) : getBlockDetails(blockTypeId);
 }
 
 function toSchemaPorts(details: BlockDetails): SchemaPort[] {
@@ -294,21 +307,6 @@ function buildNodePortTypeMap(nodes: Node<FlowNodeData>[]): Map<string, NodePort
   );
 }
 
-function arePortTypesMismatched(sourceType?: string, targetType?: string): boolean {
-  const source = normalizeTypeName(sourceType);
-  const target = normalizeTypeName(targetType);
-
-  if (!source || !target) {
-    return false;
-  }
-
-  if (source === 'wildcard' || target === 'wildcard') {
-    return false;
-  }
-
-  return source !== target;
-}
-
 function toStyledFlowEdge(
   edge: EditorGraphEdge,
   nodePortTypeMap: Map<string, NodePortTypeMap>,
@@ -428,6 +426,34 @@ function buildRenderedNodeSignature(nodes: FlowGraphNode[]): string {
   );
 }
 
+/** The closest output port of another block within reach of the pointer. */
+function findOutputHandleNear(root: HTMLElement, x: number, y: number, draggedNodeId?: string): HTMLElement | undefined {
+  const handles = Array.from(root.querySelectorAll<HTMLElement>('.react-flow__handle.source')).filter(
+    (handle) => handle.dataset.nodeid !== draggedNodeId,
+  );
+  return handles[nearestPort(x, y, handles.map((handle) => handle.getBoundingClientRect()))];
+}
+
+type DropHint = { left: number; top: number; width: number; height: number; label: string; accepted: boolean };
+
+function PortDropHint({ hint }: { hint: DropHint }) {
+  const tone = hint.accepted ? 'border-emerald-400 text-emerald-300' : 'border-amber-500 text-amber-300';
+  return (
+    <div className="pointer-events-none absolute z-30" style={{ left: hint.left, top: hint.top }}>
+      <div className={`rounded-full border-2 ${tone}`} style={{ width: hint.width, height: hint.height }} />
+      <div role="status" className={`absolute left-0 top-full mt-1 whitespace-nowrap rounded-md border bg-slate-950/95 px-2 py-0.5 text-xs shadow-xl ${tone}`}>
+        {hint.label}
+      </div>
+    </div>
+  );
+}
+
+function renderedInputs(details: BlockDetails): RenderedPort[] {
+  return resolveRenderedPorts({ schemaPorts: toSchemaPorts(details), parameterValues: {} }).inputs;
+}
+
+const NEW_NODE_SIZE = { width: 224, height: 120 };
+
 type GraphEditorPanelProps = {
   graphId: string;
   onOpenBlockProperties: (instanceId: string) => void;
@@ -478,13 +504,11 @@ export function GraphEditorPanel({
     () => Array.from(new Set(editorNodes.map((node) => node.blockTypeId))),
     [editorNodes],
   );
+  const queryClient = useQueryClient();
   const blockDetailQueries = useQueries({
     queries: uniqueBlockTypes.map((blockTypeId) => ({
       queryKey: ['block-details', blockTypeId],
-      queryFn: () => {
-        const virtualDetails = getVirtualRoutingBlockDetails(blockTypeId);
-        return virtualDetails ? Promise.resolve(virtualDetails) : getBlockDetails(blockTypeId);
-      },
+      queryFn: () => loadBlockDetails(blockTypeId),
       staleTime: 60_000,
     })),
   });
@@ -669,8 +693,86 @@ export function GraphEditorPanel({
     [applyFlowEdgeChanges],
   );
 
+  const resolvePortDrop = useCallback(
+    (x: number, y: number, size: { width: number; height: number }, draggedNodeId?: string) => {
+      const root = canvasRef.current;
+      const handle = root ? findOutputHandleNear(root, x, y, draggedNodeId) : undefined;
+      const sourceInstanceId = handle?.dataset.nodeid;
+      const ports = sourceInstanceId ? nodePortTypeMap.get(sourceInstanceId) : undefined;
+      const sourcePort = ports?.outputPortIdsByHandleId.get(handle?.dataset.handleid ?? '');
+      if (!handle || !sourceInstanceId || !sourcePort) return null;
+
+      const rect = handle.getBoundingClientRect();
+      const topLeft = reactFlow.screenToFlowPosition({ x: rect.left, y: rect.top }, { snapToGrid: false });
+      const bottomRight = reactFlow.screenToFlowPosition({ x: rect.right, y: rect.bottom }, { snapToGrid: false });
+      const side = handle.dataset.handlepos as PortSide;
+      const beside = positionBesidePort(
+        { left: topLeft.x, top: topLeft.y, right: bottomRight.x, bottom: bottomRight.y },
+        side,
+        size,
+      );
+      const otherBlocks = reactFlow
+        .getNodes()
+        .filter((node) => node.id !== draggedNodeId)
+        .map((node) => ({ ...node.position, ...NEW_NODE_SIZE, ...node.measured }));
+      return {
+        rect,
+        sourceInstanceId,
+        sourcePort,
+        sourceType: ports?.outputTypes.get(sourcePort),
+        position: clearOfBlocks(beside, side, size, otherBlocks),
+      };
+    },
+    [nodePortTypeMap, reactFlow],
+  );
+
+  const [dropHint, setDropHint] = useState<DropHint | null>(null);
+
+  /** Rings the port and says which input a drop would connect, or why it would not. */
+  const showDropHint = useCallback(
+    (drop: ReturnType<typeof resolvePortDrop>, instanceId: string, inputs: RenderedPort[] | undefined) => {
+      const bounds = canvasRef.current?.getBoundingClientRect();
+      if (!drop || !bounds) {
+        setDropHint(null);
+        return;
+      }
+      const targetPort = inputs && findInputForOutput(drop.sourceType, instanceId, inputs, editorEdges);
+      setDropHint({
+        left: drop.rect.left - bounds.left,
+        top: drop.rect.top - bounds.top,
+        width: drop.rect.width,
+        height: drop.rect.height,
+        accepted: !inputs || Boolean(targetPort),
+        label: !inputs ? 'Connect' : targetPort ? `Connect to ${targetPort}` : `No free ${drop.sourceType ?? 'compatible'} input`,
+      });
+    },
+    [editorEdges],
+  );
+
+  const onNodeDrag = useCallback<OnNodeDrag<FlowGraphNode>>(
+    (event, node, draggedNodes) => {
+      if (commandsDisabled || isBlockPropertiesOpen || draggedNodes.length !== 1 || !('clientX' in event)) return;
+      const drop = resolvePortDrop(event.clientX, event.clientY, NEW_NODE_SIZE, node.id);
+      showDropHint(drop, node.id, node.data.renderedInputPorts);
+    },
+    [commandsDisabled, isBlockPropertiesOpen, resolvePortDrop, showDropHint],
+  );
+
   const onNodeDragStop = useCallback<OnNodeDrag<FlowGraphNode>>(
-    (_event, node) => {
+    (event, node, draggedNodes) => {
+      setDropHint(null);
+      if (!commandsDisabled && !isBlockPropertiesOpen && draggedNodes.length === 1 && 'clientX' in event) {
+        const size = { ...NEW_NODE_SIZE, ...node.measured };
+        const drop = resolvePortDrop(event.clientX, event.clientY, size, node.id);
+        const targetPort = drop && findInputForOutput(drop.sourceType, node.id, node.data.renderedInputPorts, editorEdges);
+        if (drop && targetPort) {
+          addEdge({ sourceInstanceId: drop.sourceInstanceId, sourcePort: drop.sourcePort, targetInstanceId: node.id, targetPort });
+          setFlowNodes((current) => current.map((entry) => (entry.id === node.id ? { ...entry, position: drop.position } : entry)));
+          setNodePosition(node.id, drop.position);
+          return;
+        }
+      }
+
       const idsToPersist = selectedFlowNodeIds.length > 0 ? selectedFlowNodeIds : [node.id];
       const currentNodesById = new Map(latestFlowNodesRef.current.map((entry) => [entry.id, entry]));
 
@@ -681,7 +783,7 @@ export function GraphEditorPanel({
         }
       });
     },
-    [selectedFlowNodeIds, setNodePosition],
+    [addEdge, commandsDisabled, editorEdges, isBlockPropertiesOpen, resolvePortDrop, selectedFlowNodeIds, setNodePosition],
   );
 
   const onDragOver = useCallback((event: React.DragEvent) => {
@@ -690,6 +792,21 @@ export function GraphEditorPanel({
     }
     event.preventDefault();
     event.dataTransfer.dropEffect = 'copy';
+
+    const { blockTypeId } = catalogDrag;
+    const drop = resolvePortDrop(event.clientX, event.clientY, NEW_NODE_SIZE);
+    let inputs: RenderedPort[] | undefined;
+    if (drop && blockTypeId) {
+      const queryKey = ['block-details', blockTypeId];
+      const details = queryClient.getQueryData<BlockDetails>(queryKey);
+      if (details) inputs = renderedInputs(details);
+      else void queryClient.prefetchQuery({ queryKey, queryFn: () => loadBlockDetails(blockTypeId), staleTime: 60_000 });
+    }
+    showDropHint(drop, '', inputs);
+  }, [queryClient, resolvePortDrop, showDropHint]);
+
+  const onDragLeave = useCallback((event: React.DragEvent) => {
+    if (!event.currentTarget.contains(event.relatedTarget as globalThis.Node | null)) setDropHint(null);
   }, []);
 
   const onDrop = useCallback(
@@ -708,10 +825,39 @@ export function GraphEditorPanel({
       if (typeof block.blockTypeId !== 'string') {
         return;
       }
-      const position = reactFlow.screenToFlowPosition({ x: event.clientX, y: event.clientY });
+      setDropHint(null);
+      let drop = resolvePortDrop(event.clientX, event.clientY, NEW_NODE_SIZE);
+      // A block known not to fit is dropped where the pointer is.
+      const known = queryClient.getQueryData<BlockDetails>(['block-details', block.blockTypeId]);
+      if (drop && known && !findInputForOutput(drop.sourceType, '', renderedInputs(known), [])) drop = null;
+      const position = drop?.position ?? reactFlow.screenToFlowPosition({ x: event.clientX, y: event.clientY });
       addNodeFromCatalogItem(block, position);
+      if (!drop) return;
+      const source = drop;
+
+      // The new block's ports are only known once its details have loaded.
+      const { nodes: nodesAfterAdd } = useEditorStore.getState();
+      const added = nodesAfterAdd[nodesAfterAdd.length - 1];
+      if (!added) return;
+      void queryClient
+        .fetchQuery({
+          queryKey: ['block-details', added.blockTypeId],
+          queryFn: () => loadBlockDetails(added.blockTypeId),
+          staleTime: 60_000,
+        })
+        .then((details) => {
+          const { nodes: currentNodes, edges } = useEditorStore.getState();
+          // Either block may be gone by now (deleted, or another graph tab opened).
+          if (!currentNodes.some((node) => node[editorNodeIdentity] === added[editorNodeIdentity])) return;
+          if (!currentNodes.some((node) => node.instanceId === source.sourceInstanceId)) return;
+          const targetPort = findInputForOutput(source.sourceType, added.instanceId, renderedInputs(details), edges);
+          if (targetPort) {
+            addEdge({ sourceInstanceId: source.sourceInstanceId, sourcePort: source.sourcePort, targetInstanceId: added.instanceId, targetPort });
+          }
+        })
+        .catch((error) => console.warn('Could not connect the dropped block:', error));
     },
-    [addNodeFromCatalogItem, reactFlow],
+    [addEdge, addNodeFromCatalogItem, queryClient, reactFlow, resolvePortDrop],
   );
 
   useEffect(() => {
@@ -880,8 +1026,10 @@ export function GraphEditorPanel({
           );
           selectNode(null);
         }}
+        onNodeDrag={onNodeDrag}
         onNodeDragStop={onNodeDragStop}
         onDragOver={onDragOver}
+        onDragLeave={onDragLeave}
         onDrop={onDrop}
         onNodeDoubleClick={(_, node) => {
           selectNode(node.id);
@@ -897,6 +1045,7 @@ export function GraphEditorPanel({
         <Background gap={16} size={1} color="var(--theme-canvas-grid)" />
         <GraphCanvasControls getRoot={() => canvasRef.current} />
       </ReactFlow>
+      {dropHint && <PortDropHint hint={dropHint} />}
       {contextMenu && canEdit && <GraphContextMenu
         x={contextMenu.x} y={contextMenu.y} block={Boolean(contextMenu.nodeId)} commands={graphCommands}
         bypassReason={targetNodeIds.every(isBypassableNodeId) ? undefined : 'Every selected block must have exactly one input and one output to bypass.'}
