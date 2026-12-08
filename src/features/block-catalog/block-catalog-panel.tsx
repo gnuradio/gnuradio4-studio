@@ -71,7 +71,7 @@ function BlockFamilyCard({ name, variants }: { name: string; variants: BlockCata
           return (
             <button
               key={block.blockTypeId}
-              className="inline-flex overflow-hidden rounded border border-slate-600 bg-slate-900 text-sm text-slate-200 hover:border-accent transition"
+              className="inline-flex max-w-full overflow-hidden rounded border border-slate-600 bg-slate-900 text-sm text-slate-200 hover:border-accent transition"
               onClick={() => addNodeFromCatalogItem(toEditorCatalogBlock(block))}
               title={block.blockTypeId}
               type="button"
@@ -283,7 +283,7 @@ export function BlockCatalogPanel({ onCollapse }: { onCollapse?: () => void }) {
         </div>
       </PanelHeader>
 
-      <div className="min-h-0 flex-1 p-3 overflow-y-auto space-y-2">
+      <div className="min-h-0 flex-1 p-3 overflow-y-auto space-y-2 [overflow-wrap:anywhere]">
         <div className="sticky top-0 z-10 -mx-3 px-3 pb-2 bg-panel">
           <input
             type="text"
