@@ -211,7 +211,8 @@ jobs:
         run: >
           printf '::notice title="Artifact URL"::%s\n' "${COMPILED_URL}"
       - name: Insert or update PR comment containing URL
-        if: ${{ steps.checksetup.outputs.hasthings == 'true' }}
+        # a push has no pull request to comment on
+        if: ${{ steps.checksetup.outputs.hasthings == 'true' && github.event_name == 'pull_request' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
