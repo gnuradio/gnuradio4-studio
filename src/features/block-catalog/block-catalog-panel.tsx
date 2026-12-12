@@ -10,6 +10,7 @@ import {
   abbreviateTypeExpr,
   buildCategoryTree,
   collectCategoryPaths,
+  collectSingleKindCategoryPaths,
   countCategoryNode,
   normalizeCategoryPath,
   parseTypeId,
@@ -224,6 +225,12 @@ export function BlockCatalogPanel({ onCollapse }: { onCollapse?: () => void }) {
   const initializedOpenStateRef = useRef(false);
   const allExpanded = allCategoryPaths.length > 0 && openCategoryPaths.size === allCategoryPaths.length;
 
+  const hasSearchQuery = searchQuery.trim().length > 0;
+  const singleKindCategoryPaths = useMemo(
+    () => (hasSearchQuery ? collectSingleKindCategoryPaths(categoryTree) : []),
+    [categoryTree, hasSearchQuery],
+  );
+
   useEffect(() => {
     setOpenCategoryPaths((current) => {
       const next = new Set<string>();
@@ -231,6 +238,10 @@ export function BlockCatalogPanel({ onCollapse }: { onCollapse?: () => void }) {
         if (current.has(path)) {
           next.add(path);
         }
+      }
+      // Categories holding only one block kind (one family, any types) are expanded so matches are visible
+      for (const path of singleKindCategoryPaths) {
+        next.add(path);
       }
 
       if (next.size > 0 || allCategoryPaths.length === 0 || initializedOpenStateRef.current) {
@@ -240,7 +251,7 @@ export function BlockCatalogPanel({ onCollapse }: { onCollapse?: () => void }) {
       initializedOpenStateRef.current = true;
       return new Set(allCategoryPaths.filter((path) => !path.includes('/')));
     });
-  }, [allCategoryPaths]);
+  }, [allCategoryPaths, singleKindCategoryPaths]);
 
   function handleToggleCategoryPath(pathKey: string, open: boolean) {
     setOpenCategoryPaths((current) => {

@@ -165,6 +165,35 @@ export function collectCategoryPaths(
   return result;
 }
 
+function collectFamilyNames(node: CategoryTreeNode, names: Set<string> = new Set()): Set<string> {
+  for (const familyName of node.types.keys()) {
+    names.add(familyName);
+  }
+  for (const child of node.children.values()) {
+    collectFamilyNames(child, names);
+  }
+  return names;
+}
+
+/**
+ * Paths of categories whose blocks (including nested ones) are all the same block kind,
+ * i.e. a single block or several type variants of one family.
+ */
+export function collectSingleKindCategoryPaths(
+  node: CategoryTreeNode,
+  path: string[] = [],
+  result: string[] = [],
+): string[] {
+  for (const [name, child] of node.children.entries()) {
+    const childPath = [...path, name];
+    if (countCategoryNode(child) > 0 && collectFamilyNames(child).size === 1) {
+      result.push(childPath.join('/'));
+    }
+    collectSingleKindCategoryPaths(child, childPath, result);
+  }
+  return result;
+}
+
 export function buildCategoryTree(blocks: BlockCatalogItem[]): CategoryTreeNode {
   const root = createCategoryTreeNode();
 
