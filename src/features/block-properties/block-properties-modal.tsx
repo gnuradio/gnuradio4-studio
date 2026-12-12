@@ -542,7 +542,7 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
           ))}
         </div>
 
-        <div className="max-h-[60vh] overflow-y-auto p-4 space-y-3">
+        <div className="h-[60vh] overflow-y-auto p-4 space-y-3">
           {pendingControlParameter && (
             <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/70 p-4">
               <div className="w-full max-w-md rounded-lg border border-slate-700 bg-slate-900 shadow-2xl">
