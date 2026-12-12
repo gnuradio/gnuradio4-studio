@@ -182,7 +182,23 @@ function CategoryTreeView({
   );
 }
 
-export function BlockCatalogPanel({ onCollapse }: { onCollapse?: () => void }) {
+export function BlockCatalogPanel({
+  onCollapse,
+  searchFocusToken = 0,
+}: {
+  onCollapse?: () => void;
+  /** Increment to focus and select the search input. */
+  searchFocusToken?: number;
+}) {
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (searchFocusToken > 0) {
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    }
+  }, [searchFocusToken]);
+
   const { data, isPending, isError, error } = useBlockCatalogQuery();
   const [searchQuery, setSearchQuery] = useState('');
   const catalogBlocks = useMemo(
@@ -297,6 +313,7 @@ export function BlockCatalogPanel({ onCollapse }: { onCollapse?: () => void }) {
       <div className="min-h-0 flex-1 p-3 overflow-y-auto space-y-2 [overflow-wrap:anywhere]">
         <div className="sticky top-0 z-10 -mx-3 px-3 pb-2 bg-panel">
           <input
+            ref={searchInputRef}
             type="text"
             value={searchQuery}
             onChange={(event) => setSearchQuery(event.target.value)}
