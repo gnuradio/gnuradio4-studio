@@ -50,15 +50,28 @@ jobs:
           cmake --build build-studio-blocks --parallel 4
           cmake --install build-studio-blocks
 
+      # nlohmann-json is the only third-party dependency of the WASM module. It is header-only, so the host compiler
+      # builds and installs it.
+      - name: Build control-plane dependencies
+        id: deps
+        uses: gnuradio/gnuradio4-deps@fa668fc3955e7b5647827027b714aa73ab1f7d2d
+        with:
+          target-gr-core: OFF
+          enable-httplib: OFF
+          c-compiler: gcc
+          cxx-compiler: g++
+          cmake-args: -DENABLE_NLOHMANN_JSON=ON
+
       - name: Configure control-plane (Emscripten)
         shell: bash
         run: |
           system_node="$(command -v node)"
+          # the Emscripten toolchain file confines package searches to CMAKE_FIND_ROOT_PATH
+          deps_prefix="${{ steps.deps.outputs.install-prefix }}"
           emcmake cmake -S gnuradio4-control-plane -B build-control-plane \
             -DCMAKE_COLOR_DIAGNOSTICS=ON \
-            -DCMAKE_PREFIX_PATH=/opt/gnuradio4 \
-            -DCMAKE_FIND_ROOT_PATH=/opt/gnuradio4 \
-            -DGR4CP_GNURADIO4_PREFIX=/opt/gnuradio4 \
+            "-DCMAKE_PREFIX_PATH=/opt/gnuradio4;${deps_prefix}" \
+            "-DCMAKE_FIND_ROOT_PATH=/opt/gnuradio4;${deps_prefix}" \
             -DCMAKE_CROSSCOMPILING_EMULATOR="${system_node}" \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
