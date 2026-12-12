@@ -77,6 +77,18 @@ function BlockFamilyCard({ name, variants }: { name: string; variants: BlockCata
             <button
               key={block.blockTypeId}
               className="inline-flex overflow-hidden rounded border border-slate-600 bg-slate-900 text-sm text-slate-200 hover:border-accent transition"
+              draggable
+              onDragStart={(event) => {
+                event.dataTransfer.setData(
+                  CATALOG_BLOCK_DRAG_MIME,
+                  JSON.stringify(toEditorCatalogBlock(block)),
+                );
+                event.dataTransfer.effectAllowed = 'copy';
+                catalogDrag.blockTypeId = block.blockTypeId;
+              }}
+              onDragEnd={() => {
+                catalogDrag.blockTypeId = null;
+              }}
               onClick={() => addNodeFromCatalogItem(toEditorCatalogBlock(block))}
               title={block.blockTypeId}
               type="button"
