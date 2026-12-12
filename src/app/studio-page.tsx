@@ -225,6 +225,24 @@ export function StudioPage() {
   const [centerViewByTabId, setCenterViewByTabId] = useState<Record<string, CenterViewMode>>({});
   const [isSessionsDrawerOpen, setIsSessionsDrawerOpen] = useState(false);
   const [isLeftPanelCollapsed, setIsLeftPanelCollapsed] = useState(false);
+  const [catalogSearchFocusToken, setCatalogSearchFocusToken] = useState(0);
+
+  useEffect(() => {
+    function handleFindShortcut(event: KeyboardEvent) {
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.shiftKey &&
+        !event.altKey &&
+        event.key.toLowerCase() === 'f'
+      ) {
+        event.preventDefault();
+        setIsLeftPanelCollapsed(false);
+        setCatalogSearchFocusToken((value) => value + 1);
+      }
+    }
+    window.addEventListener('keydown', handleFindShortcut);
+    return () => window.removeEventListener('keydown', handleFindShortcut);
+  }, []);
   const [isRightPanelCollapsed, setIsRightPanelCollapsed] = useState(false);
   const [plotStyleEditorPanelId, setPlotStyleEditorPanelId] = useState<string | null>(null);
   const [pendingDestructiveAction, setPendingDestructiveAction] = useState<PendingDestructiveAction>(null);
@@ -1574,7 +1592,10 @@ export function StudioPage() {
       >
         <aside className="min-h-0 overflow-hidden border-r border-border bg-panel">
           <div className={isLeftPanelCollapsed ? 'hidden' : 'h-full'}>
-            <BlockCatalogPanel onCollapse={() => setIsLeftPanelCollapsed(true)} />
+            <BlockCatalogPanel
+              onCollapse={() => setIsLeftPanelCollapsed(true)}
+              searchFocusToken={catalogSearchFocusToken}
+            />
           </div>
           {isLeftPanelCollapsed ? (
             <div className="flex h-full justify-center pt-2">
