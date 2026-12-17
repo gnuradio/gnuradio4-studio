@@ -97,8 +97,7 @@ public:
         _windowName = std::string(magic_enum::enum_name(window));
         _outputInDb = output_in_db;
 
-        _window.assign(_fftSize, value_type{});
-        gr::algorithm::window::create(_window, _windowType);
+        rebuildWindowLocked();
 
         _fftInput.assign(_fftSize, T{});
         _fftOutput.assign(_fftSize, complex_type{});
@@ -128,8 +127,7 @@ public:
             _fftInput.assign(_fftSize, T{});
         }
         if (_window.size() != _fftSize) {
-            _window.assign(_fftSize, value_type{});
-            gr::algorithm::window::create(_window, _windowType);
+            rebuildWindowLocked();
         }
 
         std::copy_n(input.begin(), static_cast<std::ptrdiff_t>(_fftSize), _fftInput.begin());
@@ -145,14 +143,15 @@ public:
         _fftOutput = _fftImpl.compute(_fftInput);
 
         const bool computeFullSpectrum = gr::meta::complex_like<T>;
-        _currentSpectrum = gr::algorithm::fft::computeMagnitudeSpectrum(
+        // fills _currentSpectrum in place; it refuses only an empty input, and _fftSize is 1 at least
+        static_cast<void>(gr::algorithm::fft::computeMagnitudeSpectrum(
             _fftOutput,
-            {},
+            _currentSpectrum,
             gr::algorithm::fft::ConfigMagnitude{
                 .computeHalfSpectrum = !computeFullSpectrum,
                 .outputInDb = false,
                 .shiftSpectrum = computeFullSpectrum,
-            });
+            }));
 
         const value_type normalization = static_cast<value_type>(1.0F);
         std::ranges::transform(_currentSpectrum, _currentSpectrum.begin(), [normalization](const value_type magnitude) {
@@ -321,6 +320,12 @@ public:
 private:
     [[nodiscard]] std::size_t _spectrumSize() const noexcept {
         return gr::meta::complex_like<T> ? _fftSize : std::max<std::size_t>(1UZ, _fftSize / 2UZ);
+    }
+
+    void rebuildWindowLocked() {
+        // create() refuses a Kaiser window of one sample: it throws, or it returns an error and leaves the window of ones
+        _window.assign(_fftSize, value_type{1});
+        static_cast<void>(gr::algorithm::window::create(_window, _windowType));
     }
 
     void rebuildFrequencyAxisLocked() {
