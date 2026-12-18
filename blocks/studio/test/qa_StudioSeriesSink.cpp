@@ -321,6 +321,11 @@ void testHttpTransportHelpers() {
     assert(parsedWebSocket.port == 48055U);
     assert(parsedWebSocket.path == "/stream");
 
+    const auto defaults = gr::studio::detail::parseHttpEndpoint("example.org");
+    assert(defaults.host == "example.org");
+    assert(defaults.port == 8080U);
+    assert(defaults.path == "/snapshot");
+
     assert(gr::studio::detail::isHttpTransport(gr::studio::detail::SeriesTransport::http_poll));
     assert(gr::studio::detail::isHttpTransport(gr::studio::detail::SeriesTransport::http_snapshot));
     assert(gr::studio::detail::isWebSocketTransport(gr::studio::detail::SeriesTransport::websocket));

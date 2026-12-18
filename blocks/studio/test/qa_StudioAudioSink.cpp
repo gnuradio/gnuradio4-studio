@@ -38,6 +38,11 @@ void testEndpointParsing() {
 
     const auto defaultPath = gr::studio::audio_sink_detail::parseEndpoint("127.0.0.1:19084");
     assert(defaultPath.path == "/audio");
+
+    const auto defaultPort = gr::studio::audio_sink_detail::parseEndpoint("example.org/live");
+    assert(defaultPort.host == "example.org");
+    assert(defaultPort.port == 18084U);
+    assert(defaultPort.path == "/live");
 }
 
 void testAudioFrameLayoutAndSanitization() {
