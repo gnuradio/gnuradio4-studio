@@ -12,10 +12,11 @@
 #include <httplib.h>
 #endif
 
+#include <gnuradio-4.0/studio/StudioEndpoint.hpp>
+
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <limits>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -57,63 +58,9 @@ inline bool isHttpTransport(const std::string& transport) {
     return transport == "http_snapshot" || transport == "http_poll";
 }
 
-struct ParsedHttpEndpoint {
-    std::string   host;
-    std::uint16_t port;
-    std::string   path;
-};
+using ParsedHttpEndpoint = ParsedEndpoint;
 
-inline std::string normalizeSnapshotPath(const std::string& rawPath) {
-    if (rawPath.empty()) {
-        return "/snapshot";
-    }
-    if (rawPath.starts_with('/')) {
-        return rawPath;
-    }
-    return "/" + rawPath;
-}
-
-inline ParsedHttpEndpoint parseHttpEndpoint(const std::string& endpoint) {
-    std::string remaining = endpoint;
-    for (const std::string_view prefix : {"http://", "https://", "ws://", "wss://"}) {
-        if (remaining.starts_with(prefix)) {
-            remaining.erase(0UZ, prefix.size());
-            break;
-        }
-    }
-
-    const std::size_t slash    = remaining.find('/');
-    const std::string hostPort = slash == std::string::npos ? remaining : remaining.substr(0UZ, slash);
-    const std::string path     = slash == std::string::npos ? "/snapshot" : normalizeSnapshotPath(remaining.substr(slash));
-
-    std::string   host = "127.0.0.1";
-    std::uint16_t port = 8080U;
-    if (!hostPort.empty()) {
-        const std::size_t colon = hostPort.rfind(':');
-        if (colon == std::string::npos) {
-            host = hostPort;
-        } else {
-            host                       = hostPort.substr(0UZ, colon);
-            const std::string portText = hostPort.substr(colon + 1UZ);
-            if (!portText.empty()) {
-                const int parsed = std::stoi(portText);
-                if (parsed >= 0 && parsed <= static_cast<int>(std::numeric_limits<std::uint16_t>::max())) {
-                    port = static_cast<std::uint16_t>(parsed);
-                }
-            }
-        }
-    }
-
-    if (host.empty()) {
-        host = "127.0.0.1";
-    }
-
-    return ParsedHttpEndpoint{
-        .host = host,
-        .port = port,
-        .path = path,
-    };
-}
+inline ParsedHttpEndpoint parseHttpEndpoint(const std::string& endpoint) { return parseEndpoint(endpoint, "/snapshot", 8080U); }
 
 #if defined(__EMSCRIPTEN__)
 using SnapshotHttpService = wasm_bridge::InProcessSnapshotHttpService;
