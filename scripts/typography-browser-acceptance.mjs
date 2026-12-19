@@ -57,7 +57,7 @@ try {
       {id:'gr::blocks::basic::SignalGenerator<float32>',name:'SignalGenerator',category:'blocks/basic',outputs:[{name:'out',type:'float32'}],parameters:[{name:'sample_rate',type:'float32',default:48000},{name:'frequency',type:'float32',default:1000},{name:'amplitude',type:'float32',default:0.5}]},
       {id:'gr::blocks::math::Multiply<float32>',name:'Multiply',category:'blocks/math',inputs:[{name:'in',type:'float32'}],outputs:[{name:'out',type:'float32'}],parameters:[{name:'gain',type:'float32',default:2}]},
       {id:'gr::studio::StudioSeriesSink<float32>',name:'StudioSeriesSink',category:'studio',inputs:[{name:'in',type:'float32'}],parameters:[{name:'transport',type:'string',default:'http_poll'},{name:'window_size',type:'int32',default:1024}]},
-      {id:'example::VeryLongGeneratedBlockName<std::complex<float32>>',name:'VeryLongGeneratedBlockName',category:'cst',inputs:[{name:'in',type:'std::complex<float32>',cardinality_kind:'dynamic',render_port_count:4}],outputs:[{name:'out',type:'float32'}],parameters:[]}
+      {id:'example::VeryLongGeneratedBlockName<std::complex<float32>>',name:'VeryLongGeneratedBlockName',category:'cst',inputs:[{name:'in',type:'std::complex<float32>',cardinality_kind:'dynamic',count_source:'snapshot',current_port_count:4}],outputs:[{name:'out',type:'float32'}],parameters:[]}
     ];
     const realFetch=window.fetch;
     window.fetch=(input,init)=>{

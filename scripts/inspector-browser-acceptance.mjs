@@ -46,8 +46,8 @@ try {
           {name:'mode',type:'string',default:'fast',enum_choices:['fast','precise']},
           {name:'unique_name',type:'string',default:'runtime-block',ui_hint:'advanced'}] },
       { id:'example::DynamicRouter<std::complex<float>>',name:'DynamicRouter',
-        inputs:[{name:'in',type:'std::complex<float>',cardinality_kind:'dynamic',render_port_count:3}],
-        outputs:[{name:'out',cardinality_kind:'dynamic'}],
+        inputs:[{name:'in',type:'std::complex<float>',cardinality_kind:'dynamic',count_source:'snapshot',current_port_count:3}],
+        outputs:[{name:'out',cardinality_kind:'dynamic',count_source:'unknown'}],
         parameters:Array.from({length:12},(_,i)=>({name:'setting_'+i,type:'float32',default:i})) },
       { id:'gr::studio::StudioSeriesSink<float32>',name:'StudioSeriesSink',
         inputs:[{name:'in',type:'float32'}],parameters:[{name:'transport',type:'string',default:'http_poll'}] },
@@ -130,7 +130,7 @@ try {
   await evaluate(`window.inspectorTest.themeManager.select('builtin.dark')`);
   const longId = 'generated-instance-' + '1234567890'.repeat(14);
   await choose(longId,2);
-  check('Multiple and variadic ports retained', (await text()).includes('in[2]') && (await text()).includes('out[*]'));
+  check('Multiple and variadic ports retained', (await text()).includes('in#2') && (await text()).includes('out[*]'));
   check('No manufactured scalar signature on dynamic block', !(await text()).includes(' → '));
   await evaluate(`(() => { const input = document.querySelector('input[aria-label="Filter parameters"]');
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'setting_11');
