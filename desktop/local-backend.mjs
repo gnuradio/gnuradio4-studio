@@ -53,7 +53,9 @@ function environmentKey(environment, name, platform) {
   if (platform !== 'win32') {
     return name;
   }
-  return Object.keys(environment).filter((key) => key.toUpperCase() === name).sort()[0] ?? name;
+  // code-unit order, as Node sorts the keys (lib/child_process.js); localeCompare would put "Path" before "PATH"
+  const codeUnitOrder = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  return Object.keys(environment).filter((key) => key.toUpperCase() === name).sort(codeUnitOrder)[0] ?? name;
 }
 
 function prependEnvironmentPath(environment, name, entries, platform) {
