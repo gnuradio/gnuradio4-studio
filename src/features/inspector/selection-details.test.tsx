@@ -76,11 +76,11 @@ describe('Inspector selection presentation', () => {
 
   it('preserves resolved dynamic and variadic port labels without presenting inference as user-facing type information', () => {
     const ports = resolveRenderedPorts({ schemaPorts: [
-      { name: 'in', direction: 'input', cardinalityKind: 'dynamic', isExplicitDynamicCollection: true, renderPortCount: 3, typeName: 'std::complex<float>' },
-      { name: 'out', direction: 'output', cardinalityKind: 'dynamic', isExplicitDynamicCollection: true },
+      { name: 'in', direction: 'input', cardinalityKind: 'dynamic', countSource: 'snapshot', currentPortCount: 3, typeName: 'std::complex<float>' },
+      { name: 'out', direction: 'output', cardinalityKind: 'dynamic', countSource: 'unknown' },
     ], parameterValues: {} });
     const html = renderToStaticMarkup(<SelectionPorts ports={ports} />);
-    expect(html).toContain('in[2]');
+    expect(html).toContain('in#2');
     expect(html).toContain('out[*]');
     expect(html).toContain('std::complex&lt;float&gt; · dynamic');
     expect(html).toContain('Type unspecified · dynamic');

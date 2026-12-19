@@ -1,7 +1,6 @@
 import { executeStudioCommand, isTextEditingTarget, type StudioCommands } from '../../lib/commands/studio-commands';
 import { useStudioCommands } from '../../lib/commands/use-studio-commands';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useQueries } from '@tanstack/react-query';
 import {
   applyNodeChanges,
   Background,
@@ -17,11 +16,10 @@ import {
   type OnNodeDrag,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { getBlockDetails, type BlockDetails } from '../../lib/api/block-details';
+import type { BlockDetails } from '../../lib/api/block-details';
 import { useBlockCatalogQuery } from '../block-catalog/hooks/use-block-catalog-query';
 import { normalizeTypeName } from '../ports/model/typeColors';
-import { resolveRenderedPorts } from '../ports/model/resolveRenderedPorts';
-import type { RenderedPort, SchemaPort } from '../ports/model/types';
+import type { RenderedPort, ResolveRenderedPortsResult } from '../ports/model/types';
 import type { EditorCatalogBlock, EditorGraphEdge, EditorGraphNode, FlowNodeData } from './model/types';
 import { CATALOG_BLOCK_DRAG_MIME } from './model/catalog-drag';
 import { getNodeExecutionMode, isLinearBypassableBlock } from './model/node-execution';
@@ -29,7 +27,6 @@ import { contextSelection, createSelectionCommands } from './model/selection-com
 import { mergeFlowNodes } from './model/flow-node-reconciliation';
 import { GraphContextMenu } from './graph-context-menu';
 import {
-  getVirtualRoutingBlockDetails,
   getVirtualRoutingCatalogBlocks,
   isNoteBlockType,
   isVirtualRoutingBlockType,
@@ -148,33 +145,13 @@ function GraphCanvasControls({ getRoot }: { getRoot: () => HTMLElement | null })
   );
 }
 
-function toSchemaPorts(details: BlockDetails): SchemaPort[] {
-  return [...details.inputPorts, ...details.outputPorts]
-    .filter((port) => port.direction === 'input' || port.direction === 'output')
-    .map((port) => ({
-      name: port.name,
-      direction: port.direction as 'input' | 'output',
-      cardinalityKind: port.cardinalityKind,
-      isExplicitDynamicCollection: port.isExplicitDynamicCollection,
-      currentPortCount: port.currentPortCount,
-      renderPortCount: port.renderPortCount,
-      minPortCount: port.minPortCount,
-      maxPortCount: port.maxPortCount,
-      sizeParameter: port.sizeParameter,
-      handleNameTemplate: port.handleNameTemplate,
-      typeName: port.valueType,
-      isOptional: port.isOptional,
-      description: port.description,
-    }));
-}
-
 function toFlowNodeData(
   node: EditorGraphNode,
   openRuntimeVisualizationId: string | null,
   onOpenRuntimeVisualization: (instanceId: string) => void,
   onCloseRuntimeVisualization: () => void,
   missingFromCatalog: boolean,
-  fallbackRenderedPorts: { inputs: RenderedPort[]; outputs: RenderedPort[] },
+  resolvedPorts: ResolveRenderedPortsResult,
   blockDetails?: BlockDetails,
   shortDisplayNameOverride?: string,
 ): FlowGraphNode {
@@ -186,12 +163,6 @@ function toFlowNodeData(
     {},
   );
 
-  const resolvedPorts = blockDetails
-    ? resolveRenderedPorts({
-        schemaPorts: toSchemaPorts(blockDetails),
-        parameterValues,
-      })
-    : fallbackRenderedPorts;
   const cardSummary = buildBlockCardSummary(node, blockDetails);
   const supportsRuntimeVisualization = isHttpTimeSeriesSink(node.blockTypeId);
   const executionMode = getNodeExecutionMode(node.executionMode);
@@ -238,56 +209,36 @@ function toFlowEdge(edge: EditorGraphEdge): Edge {
 }
 
 type NodePortTypeMap = {
-  inputTypes: Map<string, string | undefined>;
-  outputTypes: Map<string, string | undefined>;
-  inputHandleIdsByPortId: Map<string, string>;
-  outputHandleIdsByPortId: Map<string, string>;
-  inputPortIdsByHandleId: Map<string, string>;
-  outputPortIdsByHandleId: Map<string, string>;
+  inputs: Map<string, RenderedPort>;
+  outputs: Map<string, RenderedPort>;
+  inputsByHandleId: Map<string, RenderedPort>;
+  outputsByHandleId: Map<string, RenderedPort>;
 };
-
-function toReactFlowHandleId(portId: string): string {
-  const safeToken = Array.from(portId)
-    .map((char) => (/^[A-Za-z0-9_-]$/.test(char) ? char : `_${char.codePointAt(0)?.toString(16)}_`))
-    .join('');
-
-  return `handle_${safeToken}`;
-}
 
 function buildNodePortTypeMap(nodes: Node<FlowNodeData>[]): Map<string, NodePortTypeMap> {
   return new Map(
     nodes.map((node) => [
       node.id,
       {
-        inputTypes: new Map(
+        inputs: new Map(
           node.data.renderedInputPorts
             .filter((port) => typeof port.portId === 'string')
-            .map((port) => [port.portId as string, port.typeName]),
+            .map((port) => [port.portId as string, port]),
         ),
-        inputHandleIdsByPortId: new Map(
+        inputsByHandleId: new Map(
           node.data.renderedInputPorts
             .filter((port) => typeof port.portId === 'string')
-            .map((port) => [port.portId as string, port.handleId ?? port.portId ?? '']),
+            .map((port) => [port.handleId ?? port.portId ?? '', port]),
         ),
-        inputPortIdsByHandleId: new Map(
-          node.data.renderedInputPorts
-            .filter((port) => typeof port.portId === 'string')
-            .map((port) => [port.handleId ?? port.portId ?? '', port.portId as string]),
-        ),
-        outputTypes: new Map(
+        outputs: new Map(
           node.data.renderedOutputPorts
             .filter((port) => typeof port.portId === 'string')
-            .map((port) => [port.portId as string, port.typeName]),
+            .map((port) => [port.portId as string, port]),
         ),
-        outputHandleIdsByPortId: new Map(
+        outputsByHandleId: new Map(
           node.data.renderedOutputPorts
             .filter((port) => typeof port.portId === 'string')
-            .map((port) => [port.portId as string, port.handleId ?? port.portId ?? '']),
-        ),
-        outputPortIdsByHandleId: new Map(
-          node.data.renderedOutputPorts
-            .filter((port) => typeof port.portId === 'string')
-            .map((port) => [port.handleId ?? port.portId ?? '', port.portId as string]),
+            .map((port) => [port.handleId ?? port.portId ?? '', port]),
         ),
       },
     ]),
@@ -315,72 +266,26 @@ function toStyledFlowEdge(
 ): Edge {
   const sourceNodePorts = nodePortTypeMap.get(edge.sourceInstanceId);
   const targetNodePorts = nodePortTypeMap.get(edge.targetInstanceId);
-  const sourceType = edge.sourcePort ? sourceNodePorts?.outputTypes.get(edge.sourcePort) : undefined;
-  const targetType = edge.targetPort ? targetNodePorts?.inputTypes.get(edge.targetPort) : undefined;
-  const sourceHandle = edge.sourcePort ? sourceNodePorts?.outputHandleIdsByPortId.get(edge.sourcePort) : undefined;
-  const targetHandle = edge.targetPort ? targetNodePorts?.inputHandleIdsByPortId.get(edge.targetPort) : undefined;
-  const isMismatched = arePortTypesMismatched(sourceType, targetType);
+  const sourcePort = edge.sourcePort ? sourceNodePorts?.outputs.get(edge.sourcePort) : undefined;
+  const targetPort = edge.targetPort ? targetNodePorts?.inputs.get(edge.targetPort) : undefined;
+  const isInvalid = sourcePort?.inference === 'invalid' || targetPort?.inference === 'invalid' ||
+    arePortTypesMismatched(sourcePort?.typeName, targetPort?.typeName);
 
   return {
     ...toFlowEdge({
       ...edge,
-      sourcePort: sourceHandle ?? edge.sourcePort,
-      targetPort: targetHandle ?? edge.targetPort,
+      sourcePort: sourcePort?.handleId ?? edge.sourcePort,
+      targetPort: targetPort?.handleId ?? edge.targetPort,
     }),
-    style: isMismatched
+    style: isInvalid
       ? {
           stroke: 'var(--theme-connection-invalid)',
           strokeWidth: 3,
         }
       : undefined,
-    className: isMismatched ? 'theme-invalid' : undefined,
-    animated: isMismatched,
+    className: isInvalid ? 'theme-invalid' : undefined,
+    animated: isInvalid,
   };
-}
-
-function buildFallbackRenderedPort(portId: string, direction: 'input' | 'output'): RenderedPort {
-  return {
-    key: `${direction}:${portId}:fallback`,
-    direction,
-    displayLabel: portId,
-    portId,
-    handleId: toReactFlowHandleId(portId),
-    sourceSchemaName: portId,
-    cardinalityKind: 'fixed',
-    inference: 'inferred',
-    connectable: true,
-  };
-}
-
-function buildFallbackPortMap(edges: EditorGraphEdge[]): Map<string, { inputs: RenderedPort[]; outputs: RenderedPort[] }> {
-  const inputIdsByNode = new Map<string, Set<string>>();
-  const outputIdsByNode = new Map<string, Set<string>>();
-
-  edges.forEach((edge) => {
-    if (edge.targetPort) {
-      if (!inputIdsByNode.has(edge.targetInstanceId)) {
-        inputIdsByNode.set(edge.targetInstanceId, new Set());
-      }
-      inputIdsByNode.get(edge.targetInstanceId)?.add(edge.targetPort);
-    }
-    if (edge.sourcePort) {
-      if (!outputIdsByNode.has(edge.sourceInstanceId)) {
-        outputIdsByNode.set(edge.sourceInstanceId, new Set());
-      }
-      outputIdsByNode.get(edge.sourceInstanceId)?.add(edge.sourcePort);
-    }
-  });
-
-  const nodeIds = new Set([...inputIdsByNode.keys(), ...outputIdsByNode.keys()]);
-  return new Map(
-    Array.from(nodeIds).map((nodeId) => [
-      nodeId,
-      {
-        inputs: Array.from(inputIdsByNode.get(nodeId) ?? []).map((portId) => buildFallbackRenderedPort(portId, 'input')),
-        outputs: Array.from(outputIdsByNode.get(nodeId) ?? []).map((portId) => buildFallbackRenderedPort(portId, 'output')),
-      },
-    ]),
-  );
 }
 
 function buildStoreNodeSignature(nodes: EditorGraphNode[]): string {
@@ -407,6 +312,7 @@ function buildRenderedNodeSignature(nodes: FlowGraphNode[]): string {
       missingFromCatalog: node.data.missingFromCatalog,
       inputPorts: node.data.renderedInputPorts.map((port) => ({
         key: port.key,
+        displayLabel: port.displayLabel,
         portId: port.portId ?? null,
         handleId: port.handleId ?? null,
         typeName: port.typeName ?? null,
@@ -414,6 +320,7 @@ function buildRenderedNodeSignature(nodes: FlowGraphNode[]): string {
       })),
       outputPorts: node.data.renderedOutputPorts.map((port) => ({
         key: port.key,
+        displayLabel: port.displayLabel,
         portId: port.portId ?? null,
         handleId: port.handleId ?? null,
         typeName: port.typeName ?? null,
@@ -429,6 +336,8 @@ function buildRenderedNodeSignature(nodes: FlowGraphNode[]): string {
 }
 
 type GraphEditorPanelProps = {
+  portsByNode: ReadonlyMap<string, ResolveRenderedPortsResult>;
+  blockDetailsByType: ReadonlyMap<string, BlockDetails>;
   graphId: string;
   onOpenBlockProperties: (instanceId: string) => void;
   isBlockPropertiesOpen: boolean;
@@ -436,6 +345,8 @@ type GraphEditorPanelProps = {
 };
 
 export function GraphEditorPanel({
+  portsByNode,
+  blockDetailsByType,
   graphId,
   onOpenBlockProperties,
   isBlockPropertiesOpen,
@@ -474,30 +385,6 @@ export function GraphEditorPanel({
     setOpenRuntimeVisualizationId(null);
   }, []);
 
-  const uniqueBlockTypes = useMemo(
-    () => Array.from(new Set(editorNodes.map((node) => node.blockTypeId))),
-    [editorNodes],
-  );
-  const blockDetailQueries = useQueries({
-    queries: uniqueBlockTypes.map((blockTypeId) => ({
-      queryKey: ['block-details', blockTypeId],
-      queryFn: () => {
-        const virtualDetails = getVirtualRoutingBlockDetails(blockTypeId);
-        return virtualDetails ? Promise.resolve(virtualDetails) : getBlockDetails(blockTypeId);
-      },
-      staleTime: 60_000,
-    })),
-  });
-  const blockDetailsByType = useMemo(() => {
-    const map = new Map<string, BlockDetails>();
-    uniqueBlockTypes.forEach((blockTypeId, index) => {
-      const query = blockDetailQueries[index];
-      if (query?.data) {
-        map.set(blockTypeId, query.data);
-      }
-    });
-    return map;
-  }, [blockDetailQueries, uniqueBlockTypes]);
   const catalogBlockTypeIds = useMemo(() => {
     return new Set([
       ...getVirtualRoutingCatalogBlocks().map((block) => block.blockTypeId),
@@ -505,7 +392,6 @@ export function GraphEditorPanel({
     ]);
   }, [blockCatalogQuery.data]);
   const hasResolvedCatalog = blockCatalogQuery.isSuccess;
-  const fallbackPortsByNodeId = useMemo(() => buildFallbackPortMap(editorEdges), [editorEdges]);
 
   const nodes = useMemo(
     () => {
@@ -516,7 +402,7 @@ export function GraphEditorPanel({
           onOpenRuntimeVisualization,
           onCloseRuntimeVisualization,
           hasResolvedCatalog && !catalogBlockTypeIds.has(block.blockTypeId),
-          fallbackPortsByNodeId.get(block.instanceId) ?? { inputs: [], outputs: [] },
+          portsByNode.get(block.instanceId) ?? { inputs: [], outputs: [] },
           blockDetailsByType.get(block.blockTypeId),
           toShortBlockName(block.displayName, block.blockTypeId),
         );
@@ -526,7 +412,7 @@ export function GraphEditorPanel({
       blockDetailsByType,
       catalogBlockTypeIds,
       editorNodes,
-      fallbackPortsByNodeId,
+      portsByNode,
       hasResolvedCatalog,
       onCloseRuntimeVisualization,
       onOpenRuntimeVisualization,
@@ -616,7 +502,9 @@ export function GraphEditorPanel({
     (nodeId: string) => {
       const flowNode = latestFlowNodesRef.current.find((entry) => entry.id === nodeId);
       if (flowNode) {
-        return flowNode.data.renderedInputPorts.length === 1 && flowNode.data.renderedOutputPorts.length === 1;
+        const { renderedInputPorts, renderedOutputPorts } = flowNode.data;
+        return renderedInputPorts.length === 1 && renderedInputPorts[0].connectable &&
+          renderedOutputPorts.length === 1 && renderedOutputPorts[0].connectable;
       }
 
       const node = editorNodes.find((entry) => entry.instanceId === nodeId);
@@ -627,26 +515,20 @@ export function GraphEditorPanel({
 
   const onConnect = useCallback(
     (connection: Connection) => {
-      if (!connection.source || !connection.target) {
+      if (!connection.sourceHandle || !connection.targetHandle) {
         return;
       }
 
-      const sourceNodePorts = nodePortTypeMap.get(connection.source);
-      const targetNodePorts = nodePortTypeMap.get(connection.target);
-      const sourcePort =
-        (connection.sourceHandle && sourceNodePorts?.outputPortIdsByHandleId.get(connection.sourceHandle)) ||
-        connection.sourceHandle ||
-        undefined;
-      const targetPort =
-        (connection.targetHandle && targetNodePorts?.inputPortIdsByHandleId.get(connection.targetHandle)) ||
-        connection.targetHandle ||
-        undefined;
+      // The count can change between starting a gesture and completing it.
+      const source = nodePortTypeMap.get(connection.source)?.outputsByHandleId.get(connection.sourceHandle);
+      const target = nodePortTypeMap.get(connection.target)?.inputsByHandleId.get(connection.targetHandle);
+      if (!source?.connectable || !target?.connectable) return;
 
       addEdge({
         sourceInstanceId: connection.source,
         targetInstanceId: connection.target,
-        sourcePort,
-        targetPort,
+        sourcePort: source.portId,
+        targetPort: target.portId,
       });
     },
     [addEdge, nodePortTypeMap],
