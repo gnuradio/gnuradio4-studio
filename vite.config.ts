@@ -1,4 +1,7 @@
-import { createReadStream, statSync } from 'node:fs';
+import { runtimeContentType } from './desktop/runtime-content-type.mjs';
+import { serveExtensionAsset } from './desktop/extension-assets.mjs';
+import { createRequire } from 'node:module';
+import { createReadStream, readFileSync, statSync } from 'node:fs';
 import { extname, join, normalize, resolve as resolvePath, sep } from 'node:path';
 
 import { defineConfig, loadEnv } from 'vite';
@@ -45,6 +48,33 @@ export default defineConfig(({ mode, command }) => {
     base: mode === 'desktop' || command === 'build' ? './' : '/',
     plugins: [
       react(),
+      {
+        name: 'gr4studio-license-notices',
+        generateBundle() {
+          const require = createRequire(import.meta.url);
+          const notices = [
+            ['Studio Visualization SDK', 'sdk/LICENSE'],
+            ['uPlot', require.resolve('uplot/LICENSE')],
+          ];
+          if (useWasmControlPlane) notices.push(['Studio blocks', 'blocks/LICENSE']);
+          this.emitFile({ type: 'asset', fileName: 'LICENSE.txt', source: readFileSync('LICENSE') });
+          this.emitFile({
+            type: 'asset', fileName: 'visualization-notices.txt',
+            source: notices.map(([name, path]) => name + '\n\n' + readFileSync(path, 'utf8')).join('\n'),
+          });
+        },
+      },
+      {
+        name: 'gr4studio-declarative-extensions',
+        configureServer(server) {
+          const extensionRoot = env.GR4_STUDIO_EXTENSION_DIR;
+          server.middlewares.use((req, res, next) => {
+            void serveExtensionAsset(req, res, extensionRoot).then(handled => {
+              if (!handled) next();
+            }, next);
+          });
+        },
+      },
       {
         name: 'gr4studio-wasm-assets',
         configureServer(server) {
@@ -113,7 +143,9 @@ export default defineConfig(({ mode, command }) => {
 
               const payload = await upstream.text();
               res.statusCode = upstream.status;
-              res.setHeader('content-type', upstream.headers.get('content-type') ?? 'application/json');
+              res.setHeader('content-type', runtimeContentType(upstream.headers.get('content-type')));
+              res.setHeader('x-content-type-options', 'nosniff');
+              res.setHeader('content-security-policy', "default-src 'none'; sandbox");
               res.end(payload);
             } catch (error) {
               res.statusCode = 502;
@@ -143,6 +175,11 @@ export default defineConfig(({ mode, command }) => {
               ws: true,
               rewrite: stripAppApiPrefix,
               configure(proxy) {
+                proxy.on('proxyRes', response => {
+                  response.headers['content-type'] = runtimeContentType(response.headers['content-type']);
+                  response.headers['x-content-type-options'] = 'nosniff';
+                  response.headers['content-security-policy'] = "default-src 'none'; sandbox";
+                });
                 // Vite's default handler turns ECONNREFUSED into an empty 500.
                 // Report an unreachable backend as 502 with the canonical error envelope.
                 proxy.on('error', (err: NodeJS.ErrnoException, _req, res) => {
