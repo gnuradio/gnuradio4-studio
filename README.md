@@ -97,6 +97,27 @@ The control-plane base URL defaults to `http://localhost:8080`. Override it with
 VITE_CONTROL_PLANE_BASE_URL=http://localhost:8080
 ```
 
+### WASM web build
+
+Build Studio blocks and the control plane with the same Emscripten SDK as
+the [WASM workflow](.github/workflows/wasm-build.yml). From a Studio checkout
+after `npm ci`, stage the matching `gr4cp_wasm.mjs` and `gr4cp_wasm.wasm` pair
+from the control-plane build directory. This replaces any previously staged pair.
+
+```sh
+npm run sync:wasm -- /path/to/build-control-plane
+VITE_CONTROL_PLANE_TRANSPORT=wasm npm run build:web
+cp scripts/serve.py dist/
+python3 dist/serve.py
+```
+
+Open `http://127.0.0.1:8000`. For development, run `npm run dev:wasm` after
+staging the files. The embedded catalog must include the producer used by
+each visualization. Select `websocket` for the in-process snapshot bridge.
+Managed HTTP streams require a native control plane.
+See [extension deployment](docs/custom-visualization-extensions.md#deployment)
+for the static hosting requirements.
+
 ### Desktop Launcher
 
 1. `npm install`
@@ -272,27 +293,23 @@ Docker development uses `VITE_CONTROL_PLANE_BASE_URL=http://host.docker.internal
 
 ## Example Flowgraphs
 
-Example flowgraphs live in `examples`, including an FM Radio demodulator.  More to come as more blocks are supported in `gnuradio4`.
+Run any of the [six signal processing examples](examples/README.md) without
+hardware. The FM radio example requires an SDR.
 
-## Current Status
+## Graph Edits and Running Sessions
 
-Studio is an active prototype. The graph editor, runtime session workflow, application layout surface, live plots, audio playback path, and runtime controls are functional, but the control-plane contract is intentionally small and still evolving.
-
-Some behavior is deliberately runtime-local:
-
-- Graph edits are local until Run submits a snapshot.
-- Running sessions can drift from the current editor state after more graph edits.
-- Live variable overrides apply to the running session and are cleared when that session is replaced or deleted.
-- Existing documents may contain older fields that are ignored by current live bindings.
+**Run** submits a snapshot of the graph. Later edits stay in the editor
+until you submit the graph again. Live variable overrides apply to the
+running session and clear when you replace or delete it.
 
 ## License And Copyright
 
-This project is licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later).
+The Studio application is licensed under the GNU General Public License v3.0 or later (`GPL-3.0-or-later`). See [LICENSE](LICENSE).
 
-Unless otherwise noted: SPDX-License-Identifier: GPL-3.0-or-later
+The `blocks/` and `sdk/` directories are licensed separately under MIT. See [blocks/LICENSE](blocks/LICENSE) and [sdk/LICENSE](sdk/LICENSE).
 
-The `blocks/` directory is licensed separately under the MIT License. See `blocks/LICENSE`.
+The web and desktop builds include `LICENSE.txt` and `visualization-notices.txt`.
+Keep these files with the distribution. The release web ZIP includes the
+embedded runtime. The separate MIT SDK 1.3.0 tarball targets Studio API 1.1.
 
 Copyright (C) Josh Morman, Altio Labs, LLC
-
-See `LICENSE` for the GPL-3.0-or-later license text and `blocks/LICENSE` for the MIT license text that applies to `blocks/`.

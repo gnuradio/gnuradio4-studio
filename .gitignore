@@ -11,3 +11,7 @@ build/
 /.evidence/
 # Guard against recreating the former artifact directory.
 /docs/evidence/
+
+# Local Emscripten build products staged by npm run sync:wasm.
+/public/wasm/gr4cp_wasm.mjs
+/public/wasm/gr4cp_wasm.wasm
