@@ -18,6 +18,9 @@ export type SessionRecord = {
   createdAt: string;
   updatedAt: string;
   lastError: string | null;
+  serverInstanceId?: string;
+  executionId?: string;
+  completionReason?: string;
   schedulerId?: string;
   streams?: SessionStreamRecord[];
 };
@@ -63,6 +66,9 @@ function mapSession(dto: SessionDto): SessionRecord {
     createdAt: dto.created_at,
     updatedAt: dto.updated_at,
     lastError: dto.last_error ?? null,
+    serverInstanceId: dto.server_instance_id,
+    executionId: dto.execution_id ?? undefined,
+    completionReason: dto.completion_reason ?? undefined,
     schedulerId: dto.scheduler_id,
     streams: dto.streams?.map(mapSessionStream),
   };
@@ -113,10 +119,11 @@ export async function listSessions(): Promise<SessionRecord[]> {
   return sessions.map(mapSession);
 }
 
-export async function getSession(sessionId: string): Promise<SessionRecord> {
+export async function getSession(sessionId: string, signal?: AbortSignal): Promise<SessionRecord> {
   const payload = await jsonRequest<unknown>({
     path: `/sessions/${encodeURIComponent(sessionId)}`,
     method: 'GET',
+    signal,
   });
 
   return unwrapSessionResponse(payload, 'get-session');
