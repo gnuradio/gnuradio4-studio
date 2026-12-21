@@ -39,9 +39,9 @@ try {
   await call('Page.addScriptToEvaluateOnNewDocument', { source: `
     const catalog = [
       { id:'gr::blocks::basic::Convert<float32, int16>',name:'Convert',
-        inputs:[{name:'in',type:'float32'}],outputs:[{name:'out',type:'int16'}],parameters:[] },
+        inputs:[{name:'in',type:'float32',cardinality_kind:'fixed'}],outputs:[{name:'out',type:'int16',cardinality_kind:'fixed'}],parameters:[] },
       { id:'gr::blocks::math::Multiply<float32>',name:'Multiply',
-        inputs:[{name:'in',type:'float32'}],outputs:[{name:'out',type:'float32'}],
+        inputs:[{name:'in',type:'float32',cardinality_kind:'fixed'}],outputs:[{name:'out',type:'float32',cardinality_kind:'fixed'}],
         parameters:[{name:'gain',type:'float32',default:2},{name:'enabled',type:'bool',default:true},
           {name:'mode',type:'string',default:'fast',enum_choices:['fast','precise']},
           {name:'unique_name',type:'string',default:'runtime-block'}] },
@@ -50,8 +50,8 @@ try {
         outputs:[{name:'out',cardinality_kind:'dynamic',count_source:'unknown'}],
         parameters:Array.from({length:12},(_,i)=>({name:'setting_'+i,type:'float32',default:i})) },
       { id:'gr::studio::StudioSeriesSink<float32>',name:'StudioSeriesSink',
-        inputs:[{name:'in',type:'float32'}],parameters:[{name:'transport',type:'string',default:'http_poll'}] },
-      { id:'gr::blocks::basic::MessageSink',name:'MessageSink',inputs:[{name:'in',type:'message'}] }
+        inputs:[{name:'in',type:'float32',cardinality_kind:'fixed'}],parameters:[{name:'transport',type:'string',default:'http_poll'}] },
+      { id:'gr::blocks::basic::MessageSink',name:'MessageSink',inputs:[{name:'in',type:'message',cardinality_kind:'fixed'}] }
     ];
     window.acceptanceCatalog = catalog;
     window.settingsPatches = [];

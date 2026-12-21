@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveRenderedPorts } from './resolveRenderedPorts';
+import { resolveRenderedPorts, toReactFlowHandleId } from './resolveRenderedPorts';
 import type { SchemaPort } from './types';
 
 function resolveSingle(schemaPort: SchemaPort, parameterValues: Record<string, string> = {}) {
@@ -47,6 +47,13 @@ describe('resolveRenderedPorts', () => {
       'handle_banana_23_8',
     ]);
     expect(result.inputs.every((port) => port.connectable)).toBe(true);
+  });
+
+  it('keeps escaped characters distinct from literal escape sequences in handle IDs', () => {
+    const ids = ['bank#0', 'bank_23_0', 'bank_5f_23_5f_0', 'a/b', 'a_2f_b', '🛰', '_1f6f0_'];
+    const handles = ids.map(toReactFlowHandleId);
+    expect(new Set(handles).size).toBe(ids.length);
+    for (const handle of handles) expect(handle).toMatch(/^handle_[A-Za-z0-9_-]+$/);
   });
 
   it('keeps fixed ports fixed', () => {

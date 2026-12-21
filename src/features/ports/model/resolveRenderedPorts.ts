@@ -24,8 +24,9 @@ function checkedCount(count: number | null | undefined, port: SchemaPort): numbe
 }
 
 export function toReactFlowHandleId(portId: string): string {
+  // Escape the delimiter itself so a literal "_23_" cannot alias an encoded "#".
   const safeToken = Array.from(portId)
-    .map((char) => (/^[A-Za-z0-9_-]$/.test(char) ? char : `_${char.codePointAt(0)?.toString(16)}_`))
+    .map((char) => (/^[A-Za-z0-9-]$/.test(char) ? char : `_${char.codePointAt(0)?.toString(16)}_`))
     .join('');
 
   return `handle_${safeToken}`;
@@ -49,7 +50,11 @@ function collectionCount(port: SchemaPort, values: Record<string, string>): numb
   }
 }
 
-function fixedRenderedPort(schemaPort: SchemaPort): RenderedPort {
+function attributes({ typeName, collectionKind, fixedExtent, portKind, isOptional, isSynchronous, description }: SchemaPort) {
+  return { typeName, collectionKind, fixedExtent, portKind, isOptional, isSynchronous, description };
+}
+
+function singleRenderedPort(schemaPort: SchemaPort): RenderedPort {
   const portId = schemaPort.name;
   return {
     key: `${schemaPort.direction}:${portId}`,
@@ -61,25 +66,21 @@ function fixedRenderedPort(schemaPort: SchemaPort): RenderedPort {
     cardinalityKind: 'fixed',
     inference: 'authoritative',
     connectable: true,
-    typeName: schemaPort.typeName,
-    isOptional: schemaPort.isOptional,
-    description: schemaPort.description,
+    ...attributes(schemaPort),
   };
 }
 
-function collapsedDynamicRenderedPort(schemaPort: SchemaPort): RenderedPort {
+function collectionPlaceholder(schemaPort: SchemaPort): RenderedPort {
   return {
     key: `${schemaPort.direction}:${schemaPort.name}:collapsed`,
     direction: schemaPort.direction,
     displayLabel: `${schemaPort.name}[*]`,
     portId: undefined,
     sourceSchemaName: schemaPort.name,
-    cardinalityKind: 'dynamic',
+    cardinalityKind: schemaPort.cardinalityKind,
     inference: 'collapsed',
     connectable: false,
-    typeName: schemaPort.typeName,
-    isOptional: schemaPort.isOptional,
-    description: schemaPort.description,
+    ...attributes(schemaPort),
   };
 }
 
@@ -88,11 +89,15 @@ function resolveOne(
   values: Record<string, string>,
   connected: ReadonlySet<string> | undefined,
 ): RenderedPort[] {
-  if (port.cardinalityKind === 'fixed') return [fixedRenderedPort(port)];
+  if (port.collectionKind === 'unknown') {
+    return [{ ...collectionPlaceholder(port), displayLabel: port.name + ' · unknown shape' }];
+  }
+  const fixedArray = port.collectionKind === 'fixed';
+  if (port.cardinalityKind === 'fixed' && !fixedArray) return [singleRenderedPort(port)];
 
-  const count = collectionCount(port, values);
-  if (count === null) {
-    const placeholder = collapsedDynamicRenderedPort(port);
+  const count = fixedArray ? port.fixedExtent : collectionCount(port, values);
+  if (count == null || !Number.isSafeInteger(count) || count < 0) {
+    const placeholder = collectionPlaceholder(port);
     placeholder.displayLabel = port.sizeParameter && port.countSource === 'setting'
       ? `${port.name}[*] · check ${port.sizeParameter}`
       : `${port.name}[*] · unknown count`;
@@ -119,18 +124,16 @@ function resolveOne(
       portId,
       handleId: toReactFlowHandleId(portId),
       sourceSchemaName: port.name,
-      cardinalityKind: 'dynamic',
+      cardinalityKind: port.cardinalityKind,
       semanticPortCount: count,
-      inference: port.countSource === 'snapshot' ? 'snapshot' : 'authoritative',
+      inference: !fixedArray && port.countSource === 'snapshot' ? 'snapshot' : 'authoritative',
       connectable: true,
-      typeName: port.typeName,
-      isOptional: port.isOptional,
-      description: port.description,
+      ...attributes(port),
     };
   });
   if (indices.size < count) {
     rendered.push({
-      ...collapsedDynamicRenderedPort(port),
+      ...collectionPlaceholder(port),
       semanticPortCount: count,
       displayLabel: `${port.name} (+${count - indices.size} of ${count})`,
     });

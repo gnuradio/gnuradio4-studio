@@ -18,7 +18,6 @@ import {
 import '@xyflow/react/dist/style.css';
 import type { BlockDetails } from '../../lib/api/block-details';
 import { useBlockCatalogQuery } from '../block-catalog/hooks/use-block-catalog-query';
-import { normalizeTypeName } from '../ports/model/typeColors';
 import type { RenderedPort, ResolveRenderedPortsResult } from '../ports/model/types';
 import type { EditorCatalogBlock, EditorGraphEdge, EditorGraphNode, FlowNodeData } from './model/types';
 import { CATALOG_BLOCK_DRAG_MIME } from './model/catalog-drag';
@@ -245,19 +244,12 @@ function buildNodePortTypeMap(nodes: Node<FlowNodeData>[]): Map<string, NodePort
   );
 }
 
-function arePortTypesMismatched(sourceType?: string, targetType?: string): boolean {
-  const source = normalizeTypeName(sourceType);
-  const target = normalizeTypeName(targetType);
-
-  if (!source || !target) {
-    return false;
-  }
-
-  if (source === 'wildcard' || target === 'wildcard') {
-    return false;
-  }
-
-  return source !== target;
+function arePortTypesMismatched(source?: RenderedPort, target?: RenderedPort): boolean {
+  if (source?.portKind && target?.portKind && source.portKind !== target.portKind) return true;
+  const from = source?.typeName;
+  const to = target?.typeName;
+  // Virtual routes accept any stream. Native type names include significant punctuation and case.
+  return Boolean(from && to && from !== 'wildcard' && to !== 'wildcard' && from !== to);
 }
 
 function toStyledFlowEdge(
@@ -269,7 +261,7 @@ function toStyledFlowEdge(
   const sourcePort = edge.sourcePort ? sourceNodePorts?.outputs.get(edge.sourcePort) : undefined;
   const targetPort = edge.targetPort ? targetNodePorts?.inputs.get(edge.targetPort) : undefined;
   const isInvalid = sourcePort?.inference === 'invalid' || targetPort?.inference === 'invalid' ||
-    arePortTypesMismatched(sourcePort?.typeName, targetPort?.typeName);
+    arePortTypesMismatched(sourcePort, targetPort);
 
   return {
     ...toFlowEdge({
@@ -499,18 +491,8 @@ export function GraphEditorPanel({
   const rotateNodes = useEditorStore((state) => state.rotateNodes);
 
   const isBypassableNodeId = useCallback(
-    (nodeId: string) => {
-      const flowNode = latestFlowNodesRef.current.find((entry) => entry.id === nodeId);
-      if (flowNode) {
-        const { renderedInputPorts, renderedOutputPorts } = flowNode.data;
-        return renderedInputPorts.length === 1 && renderedInputPorts[0].connectable &&
-          renderedOutputPorts.length === 1 && renderedOutputPorts[0].connectable;
-      }
-
-      const node = editorNodes.find((entry) => entry.instanceId === nodeId);
-      return isLinearBypassableBlock(blockDetailsByType.get(node?.blockTypeId ?? ''));
-    },
-    [blockDetailsByType, editorNodes],
+    (nodeId: string) => isLinearBypassableBlock(portsByNode.get(nodeId)),
+    [portsByNode],
   );
 
   const onConnect = useCallback(
@@ -522,7 +504,8 @@ export function GraphEditorPanel({
       // The count can change between starting a gesture and completing it.
       const source = nodePortTypeMap.get(connection.source)?.outputsByHandleId.get(connection.sourceHandle);
       const target = nodePortTypeMap.get(connection.target)?.inputsByHandleId.get(connection.targetHandle);
-      if (!source?.connectable || !target?.connectable) return;
+      if (!source?.connectable || !target?.connectable || !source.typeName || !target.typeName ||
+          arePortTypesMismatched(source, target)) return;
 
       addEdge({
         sourceInstanceId: connection.source,

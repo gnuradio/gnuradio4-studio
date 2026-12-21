@@ -34,6 +34,24 @@ describe('Inspector selection presentation', () => {
     expect(renderToStaticMarkup(<SelectionHeader block={block} />)).not.toContain(' → ');
   });
 
+  it('shows zero extents and declared attributes without giving an array a scalar signature', () => {
+    const input = { ...details.inputPorts[0], collectionKind: 'fixed' as const, fixedExtent: 0,
+      portKind: 'stream' as const, isOptional: false, isSynchronous: false };
+    const dynamic = { ...input, name: 'extra', collectionKind: 'dynamic' as const,
+      cardinalityKind: 'dynamic' as const, fixedExtent: undefined };
+    const metadata = { ...details, inputPorts: [input] };
+    expect(renderToStaticMarkup(<SelectionHeader block={block} details={metadata} />)).not.toContain(' → ');
+    const ports = resolveRenderedPorts({ schemaPorts: [
+      { name: 'events', direction: 'output', cardinalityKind: 'fixed', collectionKind: 'single',
+        typeName: 'gr::Message', portKind: 'message', isOptional: true, isSynchronous: true },
+    ], parameterValues: {} });
+    const html = renderToStaticMarkup(<SelectionPorts ports={ports} details={{ ...metadata, inputPorts: [input, dynamic] }} />);
+    expect(html).toContain('extra · empty');
+    expect(html).toContain('float32 · dynamic · stream · required · asynchronous');
+    expect(html).toContain('float32 · fixed [0] · stream · required · asynchronous');
+    expect(html).toContain('gr::Message · message · optional · declared synchronous');
+  });
+
   it('keeps template argument namespaces out of the block namespace and uses existing descriptions', () => {
     const html = renderToStaticMarkup(<SelectionHeader block={{ ...block, blockTypeId: 'gr::Convert<std::complex<float>>' }}
       details={{ ...details, inputPorts: [], description: '@brief Converts values.\n\nLonger documentation.' }} />);

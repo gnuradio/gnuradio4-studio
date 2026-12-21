@@ -125,3 +125,85 @@ describe('catalog to editor ports', () => {
     expect(render(graph).get('source')!.inputs).toEqual([]);
   });
 });
+
+describe('versioned port declarations', () => {
+  const fixed = {
+    name: 'in', type: 'uint32', schema_version: 1, cardinality_kind: 'fixed', collection_kind: 'fixed',
+    fixed_extent: 1, port_kind: 'stream', is_optional: false, is_synchronous: false,
+  };
+
+  function resolve(input: object) {
+    const block = mapBlockDetailsDto(blockDetailsDtoSchema.parse({ ...dto, inputs: [input] }));
+    return resolveGraphPorts(snapshot(32).nodes, [], new Map([[dto.id, block]]), {}).get('sink')!.inputs;
+  }
+
+  it.each(['input', 'output'] as const)('keeps a conflicting %s on its declared side and disables it', direction => {
+    const graph = snapshot(0);
+    const other = direction === 'input' ? 'output' : 'input';
+    const side = [
+      { ...fixed, direction: other },
+      { ...fixed, name: 'valid', direction },
+    ];
+    const block = mapBlockDetailsDto(blockDetailsDtoSchema.parse({
+      ...dto, inputs: direction === 'input' ? side : [], outputs: direction === 'output' ? side : [],
+    }));
+    const ports = resolveGraphPorts(graph.nodes, [], new Map([[dto.id, block]]), {}).get('sink')!;
+    expect(ports[direction === 'input' ? 'inputs' : 'outputs']).toMatchObject([
+      { direction, inference: 'collapsed', connectable: false },
+      { direction, portId: 'valid#0', connectable: true },
+    ]);
+    expect(ports[direction === 'input' ? 'outputs' : 'inputs']).toEqual([]);
+  });
+
+  it('keeps a single bare, indexes a fixed array of one, and renders no handles for zero', () => {
+    const single = { ...fixed, collection_kind: 'single', fixed_extent: undefined };
+    expect(resolve(single)).toMatchObject([{ portId: 'in', connectable: true }]);
+    expect(resolve(fixed)).toMatchObject([{
+      portId: 'in#0', handleId: 'handle_in_23_0', cardinalityKind: 'fixed', collectionKind: 'fixed',
+      fixedExtent: 1, isOptional: false, isSynchronous: false, portKind: 'stream', typeName: 'uint32',
+    }]);
+    const zero = { ...fixed, fixed_extent: 0 };
+    expect(blockListResponseDtoSchema.parse([{ ...dto, inputs: [zero] }])).toMatchObject([{ inputs: [zero] }]);
+    expect(resolve(zero)).toEqual([]);
+    expect(resolve({ ...fixed, fixed_extent: 3 }).map(p => p.portId))
+      .toEqual(['in#0', 'in#1', 'in#2']);
+  });
+
+  it('uses observed single ports and snapshot counts when no structural declaration is available', () => {
+    expect(resolve({ name: 'in' })).toMatchObject([{ connectable: false }]);
+    expect(resolve({ name: 'in', cardinality_kind: 'fixed' })).toMatchObject([{ portId: 'in' }]);
+    expect(resolve({ ...collection, count_source: 'snapshot', current_port_count: 1 }))
+      .toMatchObject([{ portId: 'in#0', inference: 'snapshot' }]);
+  });
+
+  it.each([
+    { schema_version: 2 }, { schema_version: undefined }, { schema_version: '1' },
+    { fixed_extent: undefined }, { fixed_extent: null }, { fixed_extent: -1 }, { fixed_extent: 0.5 }, { fixed_extent: '0' },
+    { fixed_extent: Number.MAX_SAFE_INTEGER + 1 }, { collection_kind: 'single' }, { collection_kind: 'other' },
+    { cardinality_kind: 'dynamic' }, { is_optional: 'false' }, { port_kind: 'unknown' },
+    { is_synchronous: undefined },
+  ])('keeps an unsupported or malformed declaration nonconnectable (%j)', (override) => {
+    const ports = resolve({ ...fixed, ...override });
+    expect(ports).toMatchObject([{ connectable: false, inference: 'collapsed' }]);
+    expect(ports[0].portId).toBeUndefined();
+  });
+
+  it('preserves indexed connections, overflow and invalid endpoints independently of settings', () => {
+    const graph = snapshot(0);
+    const saved = serializeEditorSnapshot(graph).content;
+    const reopened = editorGraphFromDocument(deserializeDocumentText(saved).document);
+    for (const extent of [32, 1, 0, 32]) {
+      const port = { ...fixed, fixed_extent: extent };
+      const block = mapBlockDetailsDto(blockDetailsDtoSchema.parse({ ...dto, inputs: [port], outputs: [port] }));
+      const ports = resolveGraphPorts(reopened.nodes, reopened.edges, new Map([[dto.id, block]]), {});
+      for (const side of [ports.get('source')!.outputs, ports.get('sink')!.inputs]) {
+        expect(side.find(p => p.portId === 'in#23')).toMatchObject({
+          connectable: extent === 32, inference: extent === 32 ? 'authoritative' : 'invalid',
+        });
+        expect(side.filter(p => p.connectable)).toHaveLength(extent === 32 ? 17 : extent);
+        if (extent === 32) expect(side[side.length - 1].displayLabel).toBe('in (+15 of 32)');
+      }
+      expect(reopened.edges).toEqual(graph.edges);
+    }
+  });
+});

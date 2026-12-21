@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import type { BlockDetails } from '../../lib/api/block-details';
+import type { BlockDetails, BlockPortMeta } from '../../lib/api/block-details';
 import { isAdvancedParameterName } from '../../lib/utils/parameter-groups';
 import { BlockPropertiesModal } from '../block-properties/block-properties-modal';
 import type { EditorGraphNode } from '../graph-editor/model/types';
@@ -12,6 +12,10 @@ import { InspectorCopyButton } from './inspector-components';
 import { useEditorStore } from '../graph-editor/store/editorStore';
 import { extractDoxygenBrief } from '../documentation/model/doxygen';
 
+function isSingle(port: BlockPortMeta | undefined) {
+  return port?.cardinalityKind === 'fixed' && (port.collectionKind === 'single' || port.collectionKind === undefined);
+}
+
 export function SelectionHeader({ block, details }: { block: EditorGraphNode; details?: BlockDetails }) {
   // Namespace is structural identity; template arguments may contain other namespaces.
   const baseType = block.blockTypeId.split('<')[0];
@@ -20,7 +24,7 @@ export function SelectionHeader({ block, details }: { block: EditorGraphNode; de
   const input = details?.inputPorts[0];
   const output = details?.outputPorts[0];
   const signature = details?.inputPorts.length === 1 && details.outputPorts.length === 1 &&
-    input?.cardinalityKind === 'fixed' && output?.cardinalityKind === 'fixed' && input.valueType && output.valueType
+    isSingle(input) && isSingle(output) && input?.valueType && output?.valueType
     ? `${input.valueType} → ${output.valueType}` : undefined;
   const description = extractDoxygenBrief(details?.description);
 
@@ -92,15 +96,27 @@ export function SelectionParameters({ block, details }: { block: EditorGraphNode
   );
 }
 
-export function SelectionPorts({ ports }: { ports: ResolveRenderedPortsResult }) {
+export function SelectionPorts({ ports, details }: { ports: ResolveRenderedPortsResult; details?: BlockDetails }) {
+  // Empty collections still have a type and attributes to inspect.
+  const groups = [
+    ['Input', ports.inputs, details?.inputPorts],
+    ['Output', ports.outputs, details?.outputPorts],
+  ] as const;
+  const sections = groups.map(([direction, entries, declarations]) => {
+    const visible = new Set(entries.filter(port => port.inference !== 'invalid').map(port => port.sourceSchemaName));
+    const empty = declarations?.filter(port => port.fixedExtent === 0 ||
+      (port.collectionKind === 'dynamic' && !visible.has(port.name))) ?? [];
+    return { direction, entries, empty };
+  });
   return (
     <>
-      {ports.inputs.length === 0 && ports.outputs.length === 0 && <p className="text-xs text-slate-400">No ports.</p>}
-      {([['Input', ports.inputs], ['Output', ports.outputs]] as const).map(([direction, entries]) => entries.length > 0 && (
+      {sections.every(({ entries, empty }) => !entries.length && !empty.length) && <p className="text-xs text-slate-400">No ports.</p>}
+      {sections.map(({ direction, entries, empty }) => (entries.length > 0 || empty.length > 0) && (
         <div key={direction}>
           <h4 className="mb-1 text-xs font-medium text-slate-400">{direction}</h4>
           <ul className="space-y-1">
             {entries.map((port) => <PortRow key={port.key} port={port} />)}
+            {empty.map((port) => <PortRow key={port.name} port={{ ...port, displayLabel: port.name + ' · empty', typeName: port.valueType }} />)}
           </ul>
         </div>
       ))}
@@ -108,7 +124,19 @@ export function SelectionPorts({ ports }: { ports: ResolveRenderedPortsResult })
   );
 }
 
-function PortRow({ port }: { port: RenderedPort }) {
+type PortSummary = Pick<RenderedPort, 'displayLabel' | 'typeName' | 'description' | 'cardinalityKind' |
+  'fixedExtent' | 'portKind' | 'isOptional' | 'isSynchronous'>;
+
+function PortRow({ port }: { port: PortSummary }) {
+  const labels = [port.typeName || 'Type unspecified'];
+  if (port.fixedExtent !== undefined) labels.push(`fixed [${port.fixedExtent}]`);
+  else if (port.cardinalityKind === 'dynamic') labels.push('dynamic');
+  if (port.portKind) labels.push(port.portKind);
+  if (port.isOptional !== undefined) labels.push(port.isOptional ? 'optional' : 'required');
+  if (port.isSynchronous !== undefined) {
+    const flag = port.isSynchronous ? 'synchronous' : 'asynchronous';
+    labels.push(port.portKind === 'message' ? `declared ${flag}` : flag);
+  }
   const color = port.typeName ? getPortTypeColor(port.typeName) : undefined;
   return (
     <li className="flex min-w-0 items-baseline gap-2 text-xs leading-5" title={port.description}>
@@ -116,7 +144,7 @@ function PortRow({ port }: { port: RenderedPort }) {
         style={color ? { backgroundColor: color.background, borderColor: color.border } : undefined} />
       <span className="min-w-0 flex-1 text-slate-100 [overflow-wrap:anywhere]">{port.displayLabel}</span>
       <span className="min-w-0 max-w-[55%] text-right text-slate-400 [overflow-wrap:anywhere]">
-        {port.typeName || 'Type unspecified'}{port.cardinalityKind === 'dynamic' && ' · dynamic'}{port.isOptional && ' · optional'}
+        {labels.join(' · ')}
       </span>
     </li>
   );

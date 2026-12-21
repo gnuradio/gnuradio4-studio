@@ -2,12 +2,13 @@ import type { BlockPortMeta } from '../../../lib/api/block-details';
 
 export type PortDirection = 'input' | 'output';
 
-export type SchemaPort = {
+type PortAttributes = Pick<BlockPortMeta, 'collectionKind' | 'fixedExtent' | 'portKind' | 'isSynchronous' | 'isOptional' | 'description'> & {
+  typeName?: string;
+};
+
+export type SchemaPort = PortAttributes & {
   name: string;
   direction: PortDirection;
-  typeName?: string;
-  isOptional?: boolean;
-  description?: string;
   cardinalityKind: 'fixed' | 'dynamic';
   currentPortCount?: number;
   expectedPortCount?: number;
@@ -19,7 +20,7 @@ export type SchemaPort = {
 
 export type RenderedPortInference = 'authoritative' | 'pending' | 'snapshot' | 'collapsed' | 'invalid';
 
-export type RenderedPort = {
+export type RenderedPort = PortAttributes & {
   key: string;
   direction: PortDirection;
   displayLabel: string;
@@ -30,9 +31,6 @@ export type RenderedPort = {
   inference: RenderedPortInference;
   connectable: boolean;
   semanticPortCount?: number;
-  typeName?: string;
-  isOptional?: boolean;
-  description?: string;
 };
 
 export type ResolveRenderedPortsInput = {

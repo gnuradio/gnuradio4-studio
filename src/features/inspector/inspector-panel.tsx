@@ -541,7 +541,7 @@ function SelectionTab({
         <h3 className="inspector-heading">Ports</h3>
         {blockDetailsQuery.isPending && <p className="text-xs text-slate-400">Loading ports…</p>}
         {blockDetailsQuery.isError && <p className="text-xs text-slate-400">Ports unavailable.</p>}
-        {blockDetailsQuery.data && <SelectionPorts ports={renderedPorts} />}
+        {blockDetailsQuery.data && <SelectionPorts ports={renderedPorts} details={blockDetailsQuery.data} />}
       </InspectorSection>
 
       {isVirtualRouting || isNote ? (

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { countSourceSchema } from './block-details';
+import { countSourceSchema, portDeclarationFields } from './block-details';
 
 const jsonLikeValueSchema: z.ZodType<unknown> = z.lazy(() =>
   z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(jsonLikeValueSchema), z.record(z.string(), jsonLikeValueSchema)]),
@@ -12,6 +12,7 @@ export const blockPortSchema = z
     name: z.string(),
     type: optionalStringSchema,
     count_source: countSourceSchema,
+    ...portDeclarationFields,
   })
   .passthrough();
 
