@@ -222,13 +222,13 @@ struct StudioScalarSink : Block<StudioScalarSink<T>> {
     PortIn<T> in;
 
     struct Settings {
-        Annotated<detail::ScalarStatusTransport, Doc<"Connection method">, Visible> transport = detail::ScalarStatusTransport::websocket;
+        Annotated<detail::ScalarStatusTransport, Doc<"Connection method">> transport = detail::ScalarStatusTransport::websocket;
         Annotated<std::string, Doc<"Runtime-managed stream endpoint URL/path">> endpoint = "http://127.0.0.1:18080/scalars";
-        Annotated<std::uint32_t, Doc<"Display update interval in milliseconds; independent of the input sample rate">, Visible> update_ms = 50U;
-        Annotated<gr::Size_t, Doc<"Interleaved input channel count">, Visible> channels = 1UZ;
-        Annotated<std::string, Doc<"Channel labels in interleaved input order, separated by commas">, Visible> labels = "";
-        Annotated<std::string, Doc<"Units in interleaved input order, separated by commas">, Visible> units = "";
-        Annotated<std::string, Doc<"Panel title">, Visible> title = "";
+        Annotated<std::uint32_t, Doc<"Display update interval in milliseconds; independent of the input sample rate">> update_ms = 50U;
+        Annotated<gr::Size_t, Doc<"Interleaved input channel count">> channels = 1UZ;
+        Annotated<std::string, Doc<"Channel labels in interleaved input order, separated by commas">> labels = "";
+        Annotated<std::string, Doc<"Units in interleaved input order, separated by commas">> units = "";
+        Annotated<std::string, Doc<"Panel title">> title = "";
         Annotated<std::string, Doc<"Reserved topic setting">> topic = "";
 
         GR_MAKE_REFLECTABLE(Settings, transport, endpoint, update_ms, channels, labels, units, title, topic);
@@ -332,13 +332,13 @@ struct StudioStatusSink : Block<StudioStatusSink<T>> {
     PortIn<T> in;
 
     struct Settings {
-        Annotated<detail::ScalarStatusTransport, Doc<"Connection method">, Visible> transport = detail::ScalarStatusTransport::websocket;
+        Annotated<detail::ScalarStatusTransport, Doc<"Connection method">> transport = detail::ScalarStatusTransport::websocket;
         Annotated<std::string, Doc<"Runtime-managed stream endpoint URL/path">> endpoint = "http://127.0.0.1:18080/status";
-        Annotated<std::uint32_t, Doc<"Display update interval in milliseconds; independent of the input sample rate">, Visible> update_ms = 50U;
-        Annotated<gr::Size_t, Doc<"Interleaved input channel count">, Visible> channels = 1UZ;
-        Annotated<std::string, Doc<"Channel labels in interleaved input order, separated by commas">, Visible> labels = "";
-        Annotated<std::string, Doc<"Units in interleaved input order, separated by commas">, Visible> units = "";
-        Annotated<std::string, Doc<"Panel title">, Visible> title = "";
+        Annotated<std::uint32_t, Doc<"Display update interval in milliseconds; independent of the input sample rate">> update_ms = 50U;
+        Annotated<gr::Size_t, Doc<"Interleaved input channel count">> channels = 1UZ;
+        Annotated<std::string, Doc<"Channel labels in interleaved input order, separated by commas">> labels = "";
+        Annotated<std::string, Doc<"Units in interleaved input order, separated by commas">> units = "";
+        Annotated<std::string, Doc<"Panel title">> title = "";
         Annotated<std::string, Doc<"Reserved topic setting">> topic = "";
 
         GR_MAKE_REFLECTABLE(Settings, transport, endpoint, update_ms, channels, labels, units, title, topic);
