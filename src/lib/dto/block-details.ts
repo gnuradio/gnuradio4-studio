@@ -2,6 +2,8 @@ import { z } from 'zod';
 
 const scalarSchema = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 
+export const countSourceSchema = z.enum(['setting', 'snapshot', 'unknown']).catch('unknown').optional();
+
 export const blockPortDtoSchema = z
   .object({
     name: z.string(),
@@ -12,6 +14,7 @@ export const blockPortDtoSchema = z
     current_port_count: z.number().optional(),
     min_port_count: z.number().optional(),
     max_port_count: z.number().optional(),
+    count_source: countSourceSchema,
     size_parameter: z.string().optional(),
     is_optional: z.boolean().optional(),
   })

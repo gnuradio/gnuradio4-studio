@@ -31,10 +31,10 @@ export type BlockPortMeta = {
   name: string;
   direction: 'input' | 'output' | 'unknown';
   cardinalityKind: 'fixed' | 'dynamic';
-  isExplicitDynamicCollection?: boolean;
   currentPortCount?: number;
   minPortCount?: number;
   maxPortCount?: number;
+  countSource?: PortMetaDto['count_source'];
   sizeParameter?: string;
   domain?: string;
   valueType?: string;
@@ -81,23 +81,14 @@ function normalizePort(port: PortMetaDto, direction: 'input' | 'output'): BlockP
   const normalizedDirection =
     port.direction === 'input' || port.direction === 'output' ? port.direction : direction;
   const normalizedCardinality = port.cardinality_kind === 'dynamic' ? 'dynamic' : 'fixed';
-  const normalizedMaxPortCount =
-    port.max_port_count !== undefined && port.max_port_count >= 0 ? port.max_port_count : undefined;
-  const isExplicitDynamicCollection =
-    port.cardinality_kind !== undefined ||
-    port.current_port_count !== undefined ||
-    port.min_port_count !== undefined ||
-    port.max_port_count !== undefined ||
-    port.size_parameter !== undefined;
-
   return {
     name: port.name,
     direction: normalizedDirection,
     cardinalityKind: normalizedCardinality,
-    isExplicitDynamicCollection,
     currentPortCount: port.current_port_count,
     minPortCount: port.min_port_count,
-    maxPortCount: normalizedMaxPortCount,
+    maxPortCount: port.max_port_count,
+    countSource: port.count_source,
     sizeParameter: port.size_parameter,
     valueType: port.type,
     isOptional: port.is_optional,
@@ -106,7 +97,7 @@ function normalizePort(port: PortMetaDto, direction: 'input' | 'output'): BlockP
   };
 }
 
-function mapBlockDetailsDto(dto: BlockDetailsDto): BlockDetails {
+export function mapBlockDetailsDto(dto: BlockDetailsDto): BlockDetails {
   return {
     blockTypeId: dto.id,
     displayName: dto.name || dto.id,
