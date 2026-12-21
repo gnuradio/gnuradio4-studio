@@ -1,11 +1,7 @@
 import type { WorkspacePanelViewModel } from '../../../workspace/workspace-view';
-import { lookupStudioKnownBlockBinding } from '../../../graph-editor/runtime/known-block-bindings';
 import type { PhosphorSpectrumTuning, PlotPanelSpec } from './types';
 import { resolveStudioPlotStyle } from './plot-style';
 
-const plotSpecCache = new Map<string, PlotPanelSpec>();
-const X_RANGE_PARAMETER_KEYS = ['x_min', 'xmin', 'xMin', 'x_max', 'xmax', 'xMax'] as const;
-const Y_RANGE_PARAMETER_KEYS = ['y_min', 'ymin', 'yMin', 'y_max', 'ymax', 'yMax'] as const;
 type PlotParameterValue = string | number | boolean | null;
 type PlotParameterMap = Readonly<Record<string, PlotParameterValue>>;
 
@@ -55,13 +51,13 @@ function parseSeriesLabels(parameters: PlotParameterMap | undefined): string[] |
   return labels.length > 0 ? labels : undefined;
 }
 
-function parseSeriesCount(parameters: PlotParameterMap | undefined, isSeriesSink: boolean): number | undefined {
-  const raw = readParameterValue(parameters, isSeriesSink ? ['n_inputs'] : ['channels']);
+function parseSeriesCount(parameters: PlotParameterMap | undefined): number | undefined {
+  const raw = readParameterValue(parameters, ['n_inputs', 'channels']);
   if (raw === undefined) {
     return undefined;
   }
   const parsed = Number.parseInt(String(raw), 10);
-  if (!Number.isFinite(parsed) || parsed <= 0) {
+  if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 4096) {
     return undefined;
   }
   return parsed;
@@ -124,32 +120,6 @@ function parseOptionalNumber(parameters: PlotParameterMap | undefined, keys: rea
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
-function resolvePhosphorSpectrumTuning(
-  parameters: PlotParameterMap | undefined,
-): PhosphorSpectrumTuning | undefined {
-  const intensity = parseOptionalNumber(parameters, ['phosphor_intensity', 'histo_scale', 'phosphor_scale']);
-  const decayMs = parseOptionalNumber(parameters, ['phosphor_decay_ms', 'histo_t0d']);
-  const colorMap = readTextParameterValue(parameters, ['color_map', 'phosphor_color_map']);
-
-  if (
-    intensity === undefined &&
-    decayMs === undefined &&
-    colorMap === undefined
-  ) {
-    return {
-      intensity: 1.1,
-      decayMs: 1024,
-      colorMap: 'gqrx',
-    };
-  }
-
-  return {
-    intensity: intensity ?? 1.1,
-    decayMs: decayMs ?? 1024,
-    colorMap: colorMap ?? 'gqrx',
-  };
-}
-
 function hasValidManualRange(min: number | undefined, max: number | undefined): boolean {
   if (!Number.isFinite(min) || !Number.isFinite(max)) {
     return false;
@@ -171,90 +141,31 @@ function normalizeManualRange(
   };
 }
 
-function serializeParameters(parameters: PlotParameterMap | undefined, excludedKeys: readonly string[] = []): string {
-  if (!parameters) {
-    return '';
-  }
-
-  const excluded = new Set(excludedKeys);
-  return JSON.stringify(
-    Object.keys(parameters)
-      .filter((key) => !excluded.has(key))
-      .sort()
-      .reduce<Record<string, PlotParameterValue>>((acc, key) => {
-        acc[key] = parameters[key];
-        return acc;
-      }, {}),
-  );
-}
-
-function buildPlotSpecCacheKey(entry: WorkspacePanelViewModel, excludedParameterKeys: readonly string[] = []): string {
-  return JSON.stringify({
-    panel: {
-      id: entry.panel.id,
-      kind: entry.panel.kind,
-      title: entry.panel.title ?? '',
-      nodeId: entry.panel.nodeId,
-      visible: entry.panel.visible,
-      previewOnCanvas: entry.panel.previewOnCanvas,
-      plotStyle: entry.panel.plotStyle ?? null,
-    },
-    node: {
-      displayName: entry.nodeDisplayName ?? '',
-      blockTypeId: entry.nodeBlockTypeId ?? '',
-      parameters: serializeParameters(entry.nodeParameters, excludedParameterKeys),
-      palettes: entry.studioPlotPalettes ?? null,
-    },
-  });
-}
-
 export function derivePlotPanelSpec(entry: WorkspacePanelViewModel): PlotPanelSpec | null {
-  if (
-    entry.panel.kind !== 'series' &&
-    entry.panel.kind !== 'series2d' &&
-    entry.panel.kind !== 'histogram' &&
-    entry.panel.kind !== 'waterfall'
-  ) {
-    return null;
-  }
+  const { panel, nodeParameters } = entry;
+  if (panel.kind === 'control') return null;
+  const view = panel.visualizationId;
+  const isWaterfall = view === 'builtin.waterfall';
+  const isHistogram = view === 'builtin.phosphor';
+  const isPowerSpectrum = view === 'builtin.spectrum' || isHistogram;
+  const isSeries2D = view === 'builtin.xy' || view === 'builtin.dataset';
+  if (!isWaterfall && !isPowerSpectrum && !isSeries2D && view !== 'builtin.series') return null;
 
-  const binding = entry.nodeBlockTypeId ? lookupStudioKnownBlockBinding(entry.nodeBlockTypeId) : null;
-  const payloadFormat = binding?.payloadFormat;
-  const title =
-    readTextParameterValue(entry.nodeParameters, ['plot_title', 'title']) ??
-    entry.nodeDisplayName ??
-    entry.panel.title ??
-    entry.panel.nodeId;
-  const persistenceEnabled = parseBooleanValue(readParameterValue(entry.nodeParameters, ['persistence'])) ?? false;
-  const isPowerSpectrum =
-    Boolean(binding?.blockTypeId.startsWith('gr::studio::StudioPowerSpectrumSink'));
-  const isPersistentSpectrum =
-    persistenceEnabled &&
-    isPowerSpectrum;
-  const isHistogram = entry.panel.kind === 'histogram' || isPersistentSpectrum;
-  const isSeries2D =
-    !isHistogram &&
-    (entry.panel.kind === 'series2d' ||
-      payloadFormat === 'series2d-xy-json-v1' ||
-      payloadFormat === 'dataset-xy-json-v1');
-  const isWaterfall = entry.panel.kind === 'waterfall' || payloadFormat === 'waterfall-spectrum-json-v1';
-  const defaultXLabel = isWaterfall || isHistogram ? 'Frequency' : isSeries2D ? 'x' : 'sample';
-  const defaultYLabel = isWaterfall || isHistogram ? 'Power' : isSeries2D ? 'y' : 'value';
-  const xLabel = readTextParameterValue(entry.nodeParameters, ['x_label', 'xlabel']) ?? (payloadFormat === 'dataset-xy-json-v1' ? undefined : defaultXLabel);
-  const yLabel = readTextParameterValue(entry.nodeParameters, ['y_label', 'ylabel']) ?? (payloadFormat === 'dataset-xy-json-v1' ? undefined : defaultYLabel);
-  // Metadata precedence:
-  // 1) explicit graph/block params (series_labels/channel_labels)
-  // 2) payload-side metadata (handled at runtime for dataset/vector payloads)
-  // 3) stable defaults
-  const seriesLabels =
-    parseSeriesLabels(entry.nodeParameters) ??
-    (isSeries2D || isWaterfall || isHistogram
-      ? undefined
-      : buildDefaultSeriesLabels(
-          parseSeriesCount(entry.nodeParameters, Boolean(binding?.blockTypeId.startsWith('gr::studio::StudioSeriesSink<'))),
-        ));
-  const windowSize = parseWindowSize(entry.nodeParameters) ??
-    (binding?.blockTypeId.startsWith('gr::studio::StudioDataSetSink<') ? -1 : 1024);
+  const complexXY = view === 'builtin.xy' && /complex/.test(entry.nodeBlockTypeId ?? '');
+  const style = panel.plotStyle;
+  const title = panel.title?.trim() || readTextParameterValue(nodeParameters, ['plot_title', 'title']) ||
+    entry.nodeDisplayName || panel.nodeId;
+  const xLabel = style?.xLabel ?? readTextParameterValue(nodeParameters, ['x_label', 'xlabel']) ??
+    (view === 'builtin.series' ? 'sample' : complexXY ? 'Real (I)' : undefined);
+  // Legacy spectrum labels often included a hardcoded unit. Keep the
+  // quantity and let the received frame supply units when available.
+  const legacyY = readTextParameterValue(nodeParameters, ['y_label', 'ylabel']);
+  const yLabel = style?.yLabel ?? (isPowerSpectrum ? legacyY?.replace(/\s*\((dB|power)\)$/i, '') : legacyY) ??
+    (view === 'builtin.series' ? 'value' : isPowerSpectrum ? 'Power' : complexXY ? 'Imaginary (Q)' : undefined);
+  const seriesLabels = parseSeriesLabels(nodeParameters) ??
+    (view === 'builtin.series' ? buildDefaultSeriesLabels(parseSeriesCount(nodeParameters)) : complexXY ? [title] : undefined);
+  const windowSize = parseWindowSize(nodeParameters) ??
+    (view === 'builtin.dataset' || isPowerSpectrum || panel.bindingId ? -1 : 1024);
   const maxLabels = parsePositiveInteger(entry.nodeParameters, ['max_labels', 'maxLabels']) ?? 100;
   const autoscale =
     parseBooleanValue(readParameterValue(entry.nodeParameters, ['autoscale', 'auto_scale'])) ?? true;
@@ -264,42 +175,19 @@ export function derivePlotPanelSpec(entry: WorkspacePanelViewModel): PlotPanelSp
   const yMax = parseOptionalNumber(entry.nodeParameters, ['y_max', 'ymax', 'yMax']);
   const manualXRange = normalizeManualRange(xMin, xMax);
   const manualYRange = normalizeManualRange(yMin, yMax);
-  const resolvedPayloadFormat =
-    payloadFormat === 'dataset-xy-json-v1'
-      ? 'dataset-xy-json-v1'
-      : payloadFormat === 'series2d-xy-json-v1'
-        ? 'series2d-xy-json-v1'
-        : payloadFormat === 'waterfall-spectrum-json-v1'
-          ? 'waterfall-spectrum-json-v1'
-        : isHistogram
-          ? 'dataset-xy-json-v1'
-        : isWaterfall
-          ? 'waterfall-spectrum-json-v1'
-        : isSeries2D
-            ? 'series2d-xy-json-v1'
-            : 'series-window-json-v1';
   const resolvedPlotStyle = resolveStudioPlotStyle({
     panelOverride: entry.panel.plotStyle,
     studioPalettes: entry.studioPlotPalettes,
   });
-  const phosphorTuning = isHistogram ? resolvePhosphorSpectrumTuning(entry.nodeParameters) : undefined;
-  const ignoredRangeKeys = isWaterfall
-    ? [...X_RANGE_PARAMETER_KEYS, ...Y_RANGE_PARAMETER_KEYS]
-    : isPowerSpectrum
-      ? X_RANGE_PARAMETER_KEYS
-      : isSeries2D || isHistogram
-      ? []
-      : X_RANGE_PARAMETER_KEYS;
-  const cacheKey = buildPlotSpecCacheKey(entry, ignoredRangeKeys);
-  const cached = plotSpecCache.get(cacheKey);
-  if (cached) {
-    return cached;
-  }
-
+  const phosphorTuning: PhosphorSpectrumTuning | undefined = isHistogram ? {
+    intensity: style?.intensity ?? parseOptionalNumber(nodeParameters, ['phosphor_intensity', 'histo_scale', 'phosphor_scale']) ?? 1.1,
+    decayMs: style?.decayMs ?? parseOptionalNumber(nodeParameters, ['phosphor_decay_ms', 'histo_t0d']) ?? 1024,
+    colorMap: style?.colorMap ?? readTextParameterValue(nodeParameters, ['color_map', 'phosphor_color_map']) ?? 'turbo',
+  } : undefined;
   const rangeSpec = isWaterfall
     ? {}
     : {
-        xRange: isSeries2D || isHistogram
+        xRange: isSeries2D || isPowerSpectrum
           ? !isPowerSpectrum && !autoscale && manualXRange
             ? {
                 auto: false,
@@ -319,19 +207,16 @@ export function derivePlotPanelSpec(entry: WorkspacePanelViewModel): PlotPanelSp
         },
       };
 
-  const spec: PlotPanelSpec = {
+  const kind = isWaterfall ? 'waterfall' : isHistogram ? 'histogram' : 'timeseries';
+  return {
     panelId: entry.panel.id,
-    kind: isWaterfall ? 'waterfall' : isHistogram ? 'histogram' : 'timeseries',
-    source: {
-      sinkId: entry.panel.nodeId,
-      channel: 'all',
-      field: isWaterfall ? 'image' : 'y',
-      payloadFormat: resolvedPayloadFormat,
-    },
+    kind,
     view: {
-      kind: isWaterfall ? 'waterfall' : isHistogram ? 'histogram' : 'timeseries',
+      kind,
       title,
-      xMode: isSeries2D || isWaterfall || isHistogram ? 'frequency' : 'sample-index',
+      equalAspect: style?.equalAspect ?? complexXY,
+      ...(isWaterfall && style?.colorMap ? { colorMap: style.colorMap } : {}),
+      xMode: isSeries2D ? 'xy' : isPowerSpectrum || isWaterfall ? 'frequency' : 'sample-index',
       streaming: true,
       legend: !isWaterfall,
       windowSize,
@@ -345,7 +230,4 @@ export function derivePlotPanelSpec(entry: WorkspacePanelViewModel): PlotPanelSp
       maxLabels,
     },
   };
-
-  plotSpecCache.set(cacheKey, spec);
-  return spec;
 }

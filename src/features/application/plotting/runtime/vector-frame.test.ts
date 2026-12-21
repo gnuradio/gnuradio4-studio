@@ -14,19 +14,14 @@ describe('vector frame parsing', () => {
       ],
     });
 
-    expect(parsed.layout).toBe('pairs_xy');
-    expect(parsed.points).toBe(3);
+    expect([...parsed.x]).toEqual([0, 1, 2]);
+    expect([...parsed.y]).toEqual([1, 3, 5]);
     expect(parsed.renderMode).toBe('line');
-    expect(parsed.data).toEqual([
-      [0, 1],
-      [1, 3],
-      [2, 5],
-    ]);
   });
 
   it('maps vector payload to one renderable series with x/y arrays', () => {
     const mapped = mapSnapshotToVectorPlotSeriesFrames(
-      {
+      parseHttpVectorSnapshot({
         layout: 'pairs_xy',
         points: 3,
         renderMode: 'line',
@@ -35,7 +30,7 @@ describe('vector frame parsing', () => {
           [20, 2],
           [30, 3],
         ],
-      },
+      }),
       'spectrum',
     );
 
@@ -43,8 +38,8 @@ describe('vector frame parsing', () => {
       {
         id: 'vector',
         label: 'spectrum',
-        x: [10, 20, 30],
-        y: [1, 2, 3],
+        x: Float64Array.of(10, 20, 30),
+        y: Float64Array.of(1, 2, 3),
       },
     ]);
   });
@@ -80,7 +75,7 @@ describe('vector frame parsing', () => {
         points: 1,
         data: [[0, 0]],
       }),
-    ).toThrow('Dataset payload format must be dataset-xy-json-v1.');
+    ).toThrow('Expected dataset-xy-json-v1.');
   });
 
   it('fails explicitly for malformed vector payload shape', () => {

@@ -32,7 +32,7 @@ describe('derivePlotPanelSpec', () => {
       }),
     );
 
-    expect(spec?.view.title).toBe('Semantic Plot');
+    expect(spec?.view.title).toBe('Panel Title');
     expect(spec?.view.xLabel).toBe('time (s)');
     expect(spec?.view.yLabel).toBe('amplitude');
     expect(spec?.view.seriesLabels).toEqual(['left', 'right']);
@@ -47,7 +47,7 @@ describe('derivePlotPanelSpec', () => {
       }),
     );
 
-    expect(spec?.view.title).toBe('Node Display');
+    expect(spec?.view.title).toBe('Panel Title');
     expect(spec?.view.xLabel).toBe('sample');
     expect(spec?.view.yLabel).toBe('value');
     expect(spec?.view.seriesLabels).toEqual(['ch0', 'ch1']);
@@ -152,7 +152,7 @@ describe('derivePlotPanelSpec', () => {
     expect(derivePlotPanelSpec(entry)).toBeNull();
   });
 
-  it('reuses cached plot specs when semantic inputs are unchanged', () => {
+  it('returns equivalent plot specs when semantic inputs are unchanged', () => {
     const first = derivePlotPanelSpec(
       makeSeriesEntry({
         nodeParameters: {
@@ -168,7 +168,7 @@ describe('derivePlotPanelSpec', () => {
       }),
     );
 
-    expect(first).toBe(second);
+    expect(first).toEqual(second);
   });
 
   it('derives vector sink plotting spec from series2d panels', () => {
@@ -194,8 +194,7 @@ describe('derivePlotPanelSpec', () => {
     );
 
     expect(spec?.kind).toBe('timeseries');
-    expect(spec?.source.payloadFormat).toBe('series2d-xy-json-v1');
-    expect(spec?.view.xMode).toBe('frequency');
+    expect(spec?.view.xMode).toBe('xy');
     expect(spec?.view.windowSize).toBe(512);
     expect(spec?.view.seriesLabels).toEqual(['spectrum']);
     expect(spec?.view.xLabel).toBe('bin');
@@ -217,9 +216,8 @@ describe('derivePlotPanelSpec', () => {
       }),
     );
 
-    expect(spec?.source.payloadFormat).toBe('series2d-xy-json-v1');
-    expect(spec?.view.xLabel).toBe('x');
-    expect(spec?.view.yLabel).toBe('y');
+    expect(spec?.view.xLabel).toBeUndefined();
+    expect(spec?.view.yLabel).toBeUndefined();
     expect(spec?.view.seriesLabels).toBeUndefined();
   });
 
@@ -256,7 +254,6 @@ describe('derivePlotPanelSpec', () => {
       }),
     );
 
-    expect(spec?.source.payloadFormat).toBe('series2d-xy-json-v1');
     expect(spec?.view.xLabel).toBe('Horizontal position');
     expect(spec?.view.yLabel).toBe('Vertical position');
     expect(spec?.view.seriesLabels).toEqual(['Observed point']);
@@ -273,9 +270,17 @@ describe('derivePlotPanelSpec', () => {
     expect(spec?.view.plotColors).toEqual(['#22c55e', '#0ea5e9']);
   });
 
+  it('keeps the complete snapshot for external bindings without a window limit', () => {
+    const entry = makeSeriesEntry();
+    if (entry.panel.kind !== 'series') throw Error('Expected a series fixture');
+    entry.panel.bindingId = 'org.example.series/trace';
+    expect(derivePlotPanelSpec(entry)?.view.windowSize).toBe(-1);
+  });
+
   it('defaults DataSet plots to all bins and preserves explicit window limits', () => {
     for (const [value, expected] of [[undefined, -1], ['-1', -1], ['4096', 4096]] as const) {
       const spec = derivePlotPanelSpec(makeSeriesEntry({
+        panel: { id: 'a', nodeId: 'a', visible: true, previewOnCanvas: false, kind: 'series2d', visualizationId: 'builtin.dataset' },
         nodeBlockTypeId: 'gr::studio::StudioDataSetSink<float64>',
         nodeParameters: value === undefined ? {} : { window_size: value },
       }));
@@ -299,8 +304,7 @@ describe('derivePlotPanelSpec', () => {
       }),
     );
 
-    expect(spec?.source.payloadFormat).toBe('dataset-xy-json-v1');
-    expect(spec?.view.xMode).toBe('frequency');
+    expect(spec?.view.xMode).toBe('xy');
     expect(spec?.view.xLabel).toBeUndefined();
     expect(spec?.view.yLabel).toBeUndefined();
   });
@@ -321,18 +325,18 @@ describe('derivePlotPanelSpec', () => {
       }),
     );
 
+    expect(spec?.view.windowSize).toBe(-1);
     expect(spec?.kind).toBe('timeseries');
-    expect(spec?.source.payloadFormat).toBe('dataset-xy-json-v1');
     expect(spec?.view.xMode).toBe('frequency');
   });
 
-  it('derives phosphor panel kind from StudioPowerSpectrumSink persistence mode', () => {
+  it('derives phosphor panel kind from the selected view', () => {
     const spec = derivePlotPanelSpec(
       makeSeriesEntry({
         panel: {
           id: 'studio-panel:node-history',
           nodeId: 'node-history',
-          kind: 'series2d',
+          kind: 'histogram',
           visualizationId: 'builtin.phosphor',
           title: 'Phosphor Spectrum',
           visible: true,
@@ -349,15 +353,15 @@ describe('derivePlotPanelSpec', () => {
       }),
     );
 
+    expect(spec?.view.windowSize).toBe(-1);
     expect(spec?.kind).toBe('histogram');
-    expect(spec?.source.payloadFormat).toBe('dataset-xy-json-v1');
     expect(spec?.view.kind).toBe('histogram');
     expect(spec?.view.xMode).toBe('frequency');
     expect(spec?.view.legend).toBe(true);
     expect(spec?.view.phosphor).toEqual({
       intensity: 1.1,
       decayMs: 1024,
-      colorMap: 'gqrx',
+      colorMap: 'turbo',
     });
   });
 
@@ -387,8 +391,7 @@ describe('derivePlotPanelSpec', () => {
     );
 
     expect(spec?.kind).toBe('waterfall');
-    expect(spec?.source.payloadFormat).toBe('waterfall-spectrum-json-v1');
-    expect(spec?.view.title).toBe('Spectrum Waterfall');
+    expect(spec?.view.title).toBe('Waterfall');
     expect(spec?.view.xMode).toBe('frequency');
     expect(spec?.view.legend).toBe(false);
     expect(spec?.view.xRange).toBeUndefined();

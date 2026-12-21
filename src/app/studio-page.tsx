@@ -1806,6 +1806,12 @@ export function StudioPage() {
                   panelEntries={renderedWorkspacePanelEntries}
                   layout={workspaceLayout}
                   executionState={runtimeView?.executionState}
+                  onSaveConfig={(id, configVersion, config) => {
+                    useEditorStore.setState(state => ({
+                      studioPanels: state.studioPanels.map(panel =>
+                        panel.kind !== 'control' && panel.id === id ? { ...panel, configVersion, config } : panel),
+                    }));
+                  }}
                   onUpdateVariableValue={updateVariableValueByName}
                 />
               </OwnedDisplay>

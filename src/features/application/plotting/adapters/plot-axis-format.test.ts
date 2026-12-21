@@ -40,11 +40,11 @@ describe('DataSet frequency axes', () => {
         data: [[2.76e9, -100], [3.01e9, -90]] },
     });
     if (parsed.kind !== 'series') throw new Error('Expected a spectrum series');
-    const controller = createPlotFrameController({ panelId: 'rf', kind: 'timeseries', source: { sinkId: 'dataset' }, view });
-    controller.ingestSeries(parsed.series, 0, 'replace', { axisMetadata: parsed.axisMetadata });
+    const controller = createPlotFrameController({ kind: 'timeseries', view });
+    controller.ingestSeries(parsed.series, 0, { axisMetadata: parsed.axisMetadata });
     expect(controller.getFrame().meta?.axisMetadata).toEqual({
       axisName: 'frequency', axisUnit: 'Hz', signalName: 'spectrum', signalUnit: 'dBm',
     });
-    expect(controller.getFrame().series?.[0].x).toEqual([2.76e9, 3.01e9]);
+    expect(controller.getFrame().series?.[0].x).toEqual(Float64Array.of(2.76e9, 3.01e9));
   });
 });

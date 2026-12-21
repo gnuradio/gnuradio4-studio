@@ -18,7 +18,11 @@
     await loadUiFont();
     await themeManager.initialize();
     document.documentElement.dataset.themeReady = 'true';
-    useGraphTabsStore.getState().initializeFromSnapshot({metadata:{name:'Inspector acceptance'},nodes:[],edges:[]});
+    useGraphTabsStore.getState().initializeFromSnapshot({
+      metadata: { name: 'Inspector acceptance', studioPanels: [], studioVariables: [] },
+      nodes: [],
+      edges: [],
+    });
     const tabId = useGraphTabsStore.getState().activeTabId;
     useRuntimeSessionStore.getState().ensureTabContext(tabId);
     window.inspectorTest = {useEditorStore, useRuntimeSessionStore, themeManager, tabId};

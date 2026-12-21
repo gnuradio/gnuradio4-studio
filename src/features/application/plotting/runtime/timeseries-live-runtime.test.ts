@@ -1,25 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { PlotDataFrame } from '../model/types';
 import { WATERFALL_NORMAL_FIXTURE } from './fixtures/waterfall-contract-fixtures';
 import {
   deriveWebSocketIngressFps,
   inactiveExecutionStateMessage,
   parseLiveFrameFromPayload,
   resolveLiveTransportMode,
-  shouldRetainPreviousLiveFrame,
-  shouldTreatBindingFailureAsInactiveState,
 } from './timeseries-live-runtime';
-
-function frame(state: NonNullable<PlotDataFrame['meta']>['state'], points: number[]): PlotDataFrame {
-  return {
-    kind: 'timeseries',
-    series: [{ id: 'ch0', label: 'ch0', y: points }],
-    meta: {
-      state,
-      domain: 'time',
-    },
-  };
-}
 
 describe('timeseries live runtime retention', () => {
   it('derives websocket ingress fps from arrival cadence', () => {
@@ -38,62 +24,6 @@ describe('timeseries live runtime retention', () => {
         nowMs: 1000,
       }),
     ).toBe(1);
-  });
-
-  it('keeps the previous live frame during transient loading/no-data transitions', () => {
-    expect(
-      shouldRetainPreviousLiveFrame({
-        currentFrame: frame('ready', [1, 2, 3]),
-        nextFrame: frame('loading', []),
-      }),
-    ).toBe(true);
-
-    expect(
-      shouldRetainPreviousLiveFrame({
-        currentFrame: frame('ready', [1, 2, 3]),
-        nextFrame: frame('no-data', []),
-      }),
-    ).toBe(true);
-  });
-
-  it('does not retain when there is no prior live frame', () => {
-    expect(
-      shouldRetainPreviousLiveFrame({
-        currentFrame: frame('no-data', []),
-        nextFrame: frame('no-data', []),
-      }),
-    ).toBe(false);
-  });
-
-  it('retains prior waterfall frames during transient loading/no-data transitions', () => {
-    expect(
-      shouldRetainPreviousLiveFrame({
-        currentFrame: {
-          kind: 'waterfall',
-          image: {
-            width: 2,
-            height: 2,
-            values: [1, 2, 3, 4],
-          },
-          meta: {
-            state: 'ready',
-            domain: 'frequency',
-          },
-        },
-        nextFrame: {
-          kind: 'waterfall',
-          image: {
-            width: 0,
-            height: 0,
-            values: [],
-          },
-          meta: {
-            state: 'loading',
-            domain: 'frequency',
-          },
-        },
-      }),
-    ).toBe(true);
   });
 
   it('parses series websocket payloads through the scalar timeseries route', () => {
@@ -157,8 +87,8 @@ describe('timeseries live runtime retention', () => {
     expect(parsed.xyRenderMode).toBe('line');
     expect(parsed.series).toHaveLength(1);
     expect(parsed.series[0]?.label).toBe('Spectrum');
-    expect(parsed.series[0]?.x).toEqual([10, 20, 30]);
-    expect(parsed.series[0]?.y).toEqual([-20, -15, -10]);
+    expect(parsed.series[0]?.x).toEqual(new Float64Array([10, 20, 30]));
+    expect(parsed.series[0]?.y).toEqual(new Float64Array([-20, -15, -10]));
   });
 
   it('parses 2D series payloads through the XY live route unchanged', () => {
@@ -195,8 +125,8 @@ describe('timeseries live runtime retention', () => {
     expect(parsed.xyRenderMode).toBe('scatter');
     expect(parsed.series).toHaveLength(1);
     expect(parsed.series[0]?.label).toBe('Constellation');
-    expect(parsed.series[0]?.x).toEqual([-1, 0, 1]);
-    expect(parsed.series[0]?.y).toEqual([1, 0, -1]);
+    expect(parsed.series[0]?.x).toEqual(new Float64Array([-1, 0, 1]));
+    expect(parsed.series[0]?.y).toEqual(new Float64Array([1, 0, -1]));
     expect(parsed.tags).toEqual([
       {
         x: 1,
@@ -249,22 +179,6 @@ describe('timeseries live runtime retention', () => {
   });
 
   it('treats stopped-session managed binding failures as inactive lifecycle state instead of hard errors', () => {
-    expect(
-      shouldTreatBindingFailureAsInactiveState({
-        executionState: 'stopped',
-        status: 'invalid',
-        reason: 'Linked session is not running.',
-      }),
-    ).toBe(true);
-
-    expect(
-      shouldTreatBindingFailureAsInactiveState({
-        executionState: 'stopped',
-        status: 'invalid',
-        reason: 'Runtime stream "spectrum0" advertised unsupported transport "zmq_sub" for gr::studio::StudioPowerSpectrumSink<float32>.',
-      }),
-    ).toBe(false);
-
     expect(inactiveExecutionStateMessage('stopped')).toBe(
       'Linked session is stopped. Start or rerun the session to resume this plot.',
     );

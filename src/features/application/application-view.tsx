@@ -1,25 +1,23 @@
+import type { Values } from '../../../sdk/index';
 import { LayoutSplitGroup } from '../workspace/layout-split-group';
-import { useMemo, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { Panel, Separator } from 'react-resizable-panels';
 import type { StudioLayoutSpec } from '../graph-document/model/studio-workspace';
 import type { StudioLayoutNode } from '../graph-document/model/studio-workspace';
-import { PlotPanel } from './plotting/components/plot-panel';
-import { derivePlotPanelSpec } from './plotting/model/panel-spec';
-import { WorkspacePanelRenderer } from '../workspace/renderers/panel-renderers';
-import type { WorkspaceLiveRendererContext } from '../workspace/renderers/live-renderer-contract';
+import { PanelHost } from './panel-host';
+import { planPanel } from './panel-plan';
 import type { WorkspacePanelViewModel } from '../workspace/workspace-view';
-import { ControlPanelView } from '../control-panels/control-panel-view';
 import type { ExpressionBinding } from '../variables/model/types';
-import { readExplicitPlotPanelTitle } from './application-view-model';
 
 type ApplicationViewProps = {
   panelEntries: readonly WorkspacePanelViewModel[];
   layout: StudioLayoutSpec;
   executionState?: 'idle' | 'ready' | 'running' | 'stopped' | 'error';
+  onSaveConfig?: (id: string, version: number, values: Values) => void;
   onUpdateVariableValue?: (variableName: string, binding: ExpressionBinding) => void;
 };
 
-const MIN_APPLICATION_PANEL_HEIGHT_PX = 220;
+const MIN_APPLICATION_PANEL_HEIGHT_PX = 260;
 const MIN_APPLICATION_LAYOUT_HEIGHT_PX = 384;
 
 function countVisibleLayoutRows(
@@ -43,104 +41,11 @@ function countVisibleLayoutRows(
     : Math.max(...childRows);
 }
 
-function ApplicationPanelShell({
-  entry,
-  executionState,
-  onUpdateVariableValue,
-}: {
-  entry: WorkspacePanelViewModel;
-  executionState?: 'idle' | 'ready' | 'running' | 'stopped' | 'error';
-  onUpdateVariableValue?: (variableName: string, binding: ExpressionBinding) => void;
-}) {
-  const { panel } = entry;
-  const plotSpec = useMemo(() => derivePlotPanelSpec(entry), [entry]);
-  if (panel.kind === 'control') {
-    const shellTitle = entry.nodePanelTitle ?? panel.title ?? entry.nodeDisplayName ?? panel.id;
-    return (
-      <article className="h-full rounded-lg bg-slate-950/35 overflow-hidden flex flex-col min-h-0">
-        <header className="px-3 py-2 border-b border-slate-800/80 bg-slate-900/55">
-          <h3 className="text-base font-semibold text-slate-100 truncate" title={shellTitle}>
-            {shellTitle}
-          </h3>
-        </header>
-        <div className="p-2 flex-1 min-h-0">
-          <div className="h-full rounded border border-slate-700 bg-slate-950/50 p-3">
-            <ControlPanelView
-              widgets={entry.controlWidgets ?? []}
-              widgetLayout={panel.widgetLayout}
-              onUpdateVariableValue={onUpdateVariableValue}
-            />
-          </div>
-        </div>
-      </article>
-    );
-  }
-
-  const explicitPlotTitle = readExplicitPlotPanelTitle(entry.nodeParameters);
-  const shellTitle =
-    explicitPlotTitle ?? plotSpec?.view.title ?? entry.nodePanelTitle ?? panel.title ?? entry.nodeDisplayName ?? panel.nodeId;
-  const showShellHeader = !plotSpec || explicitPlotTitle !== undefined;
-  const liveContext: WorkspaceLiveRendererContext = {
-    panel: {
-      panelId: panel.id,
-      nodeId: panel.nodeId,
-      kind: panel.kind,
-      title: shellTitle,
-    },
-    binding: {
-      status: entry.bindingStatus ?? 'unsupported',
-      transport: entry.bindingTransport,
-      endpoint: entry.bindingEndpoint,
-      showEndpointInUi: entry.bindingShowEndpointInUi,
-      updateMs: entry.bindingUpdateMs,
-      sampleRate: entry.bindingSampleRate,
-      channels: entry.bindingChannels,
-      bufferMs: entry.bindingBufferMs,
-      reason: entry.bindingReason,
-    },
-    dataState:
-      entry.bindingStatus === 'invalid'
-        ? { kind: 'error', message: 'Binding is invalid for runtime rendering.' }
-        : entry.bindingStatus === 'configured'
-          ? { kind: 'no-data', reason: 'Live data is not available yet.' }
-          : { kind: 'no-data', reason: 'Configure binding to enable runtime rendering.' },
-    sessionId: entry.bindingSessionId,
-    executionState,
-  };
-  return (
-    <article className="h-full rounded-lg bg-slate-950/35 overflow-hidden flex flex-col min-h-0">
-      {showShellHeader ? (
-        <header className="px-3 py-2 border-b border-slate-800/80 bg-slate-900/55">
-          <h3 className="text-base font-semibold text-slate-100 truncate" title={shellTitle}>
-            {shellTitle}
-          </h3>
-        </header>
-      ) : null}
-      <div className={`${showShellHeader ? 'p-2' : ''} flex-1 min-h-0`}>
-        {plotSpec ? (
-          <PlotPanel
-            spec={plotSpec}
-            binding={{
-              status: liveContext.binding.status,
-              transport: liveContext.binding.transport,
-              endpoint: liveContext.binding.endpoint,
-              showEndpointInUi: liveContext.binding.showEndpointInUi,
-              updateMs: liveContext.binding.updateMs,
-              reason: liveContext.binding.reason,
-            }}
-            executionState={executionState}
-          />
-        ) : (
-          <WorkspacePanelRenderer kind={panel.kind} liveContext={liveContext} />
-        )}
-      </div>
-    </article>
-  );
-}
-
-export function ApplicationView({ panelEntries, layout, executionState, onUpdateVariableValue }: ApplicationViewProps) {
+export function ApplicationView({ panelEntries, layout, executionState, onUpdateVariableValue, onSaveConfig }: ApplicationViewProps) {
   const visibleEntries = panelEntries.filter((entry) => entry.panel.visible);
   const visibleEntryByPanelId = new Map(visibleEntries.map((entry) => [entry.panel.id, entry]));
+  // Ordered audio uses its existing playback owner. Snapshots share the hub.
+  const audioOwners = new Set<string>();
   const renderedPanelIds = new Set<string>();
 
   const renderLayoutNode = (node: StudioLayoutNode, nodePath: readonly number[] = []): ReactNode => {
@@ -153,7 +58,8 @@ export function ApplicationView({ panelEntries, layout, executionState, onUpdate
         return null;
       }
       renderedPanelIds.add(entry.panel.id);
-      return <ApplicationPanelShell entry={entry} executionState={executionState} onUpdateVariableValue={onUpdateVariableValue} />;
+      const plan = planPanel(entry, audioOwners);
+      return <PanelHost entry={entry} plan={plan} executionState={executionState} onSaveConfig={onSaveConfig} onUpdateVariableValue={onUpdateVariableValue} />;
     }
 
     const children: Array<{ key: string; index: number; node: ReactNode }> = node.children

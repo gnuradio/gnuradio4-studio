@@ -3,37 +3,39 @@ import { useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { StatusPill } from '../../components/status-pill';
 import { getSession } from '../../lib/api/sessionsApi';
-import type { ExecutionState } from '../runtime-session/store/runtimeSessionStore';
+import { sessionKey, executionKey } from '../runtime-session/model/stream-identity';
+import { DetachedSettings } from '../inspector/hooks/use-runtime-block-settings';
+import { rebindDisplay } from './runtime/rebind-display';
+import { OwnedDisplay } from './runtime/owned-display';
 import { ApplicationView } from './application-view';
 import {
   publishDisplayApplicationVariableUpdate,
   readDisplayApplicationLaunchSnapshot,
+  retainDisplayLaunch,
   type DisplayApplicationLaunchSnapshot,
 } from './runtime/display-application-launch';
 import type { ExpressionBinding } from '../variables/model/types';
 
-function executionStateFromSession(state: string | undefined, fallback: ExecutionState): ExecutionState {
-  if (state === 'running' || state === 'stopped' || state === 'error') {
-    return state;
-  }
-  return fallback;
-}
-
 function DisplayApplicationRuntime({ snapshot }: { snapshot: DisplayApplicationLaunchSnapshot }) {
   const sessionQuery = useQuery({
-    queryKey: ['display-application-session', snapshot.sessionId],
-    queryFn: () => getSession(snapshot.sessionId),
-    refetchInterval: 1000,
-    retry: false,
+    queryKey: ['display-application-session', snapshot.launchId],
+    queryFn: ({ signal }) => getSession(snapshot.sessionId, AbortSignal.any([signal, AbortSignal.timeout(5000)])),
+    refetchInterval: 1000, refetchIntervalInBackground: true,
+    retry: false, gcTime: 0, networkMode: 'always',
   });
-  const executionState = executionStateFromSession(sessionQuery.data?.state, snapshot.executionState);
+  const observed = sessionQuery.data;
+  const session = sessionQuery.isSuccess && sessionQuery.isFetchedAfterMount && observed &&
+    sessionKey(observed) === snapshot.sessionKey ? observed : undefined;
+  const execution = session?.state === 'running' ? executionKey(session) : undefined;
+  const entries = useMemo(() => session ? rebindDisplay(snapshot.panelEntries, session) : [], [session, snapshot]);
   const title = snapshot.title.trim() || 'Application';
-  const statusText = sessionQuery.isError
-    ? 'Session unavailable'
-    : sessionQuery.data?.lastError ?? `Session ${snapshot.sessionId}`;
+  const statusText = sessionQuery.isPending ? 'Checking session…' : !session
+    ? 'Session unavailable or replaced'
+    : session.lastError ?? session.completionReason ?? `Session ${snapshot.sessionId}`;
   const updateVariableValue = (variableName: string, binding: ExpressionBinding) => {
+    if (!execution) return;
     publishDisplayApplicationVariableUpdate({
-      launchId: snapshot.launchId,
+      launchId: snapshot.launchId, execution,
       sourceTabId: snapshot.sourceTabId,
       variableName,
       binding,
@@ -51,15 +53,15 @@ function DisplayApplicationRuntime({ snapshot }: { snapshot: DisplayApplicationL
           <h1 className="truncate text-base font-semibold text-slate-100">{title}</h1>
           <p className="truncate text-xs text-slate-500">{statusText}</p>
         </div>
-        <StatusPill status={sessionQuery.isError ? 'error' : executionState} />
+        <StatusPill status={session?.state ?? 'error'} />
       </header>
       <main className="min-h-0 flex-1 overflow-hidden">
-        <ApplicationView
-          panelEntries={snapshot.panelEntries}
-          layout={snapshot.layout}
-          executionState={sessionQuery.isError ? 'error' : executionState}
-          onUpdateVariableValue={updateVariableValue}
-        />
+        {session && (
+          <DetachedSettings.Provider value={{ execution, submitted: snapshot.submitted ?? {} }}>
+            <ApplicationView key={execution ?? session.state} panelEntries={entries} layout={snapshot.layout}
+              executionState={session.state} onUpdateVariableValue={updateVariableValue} />
+          </DetachedSettings.Provider>
+        )}
       </main>
     </div>
   );
@@ -69,7 +71,7 @@ export function DisplayApplicationPage() {
   const { launchId } = useParams();
   const [snapshot, setSnapshot] = useState<DisplayApplicationLaunchSnapshot | null>(() =>
     launchId && typeof window !== 'undefined'
-      ? readDisplayApplicationLaunchSnapshot(launchId, window.localStorage)
+      ? readDisplayApplicationLaunchSnapshot(launchId, window.sessionStorage) ?? readDisplayApplicationLaunchSnapshot(launchId)
       : null,
   );
   const [snapshotLoaded, setSnapshotLoaded] = useState(Boolean(snapshot));
@@ -80,6 +82,7 @@ export function DisplayApplicationPage() {
   }, [title]);
 
   useEffect(() => {
+    if (snapshot) retainDisplayLaunch(snapshot);
     if (!launchId || snapshot) {
       setSnapshotLoaded(true);
       return;
@@ -129,5 +132,10 @@ export function DisplayApplicationPage() {
     );
   }
 
-  return <DisplayApplicationRuntime snapshot={snapshot} />;
+  if (!snapshot.sessionKey) return <p>Reopen this display from Studio to verify its session.</p>;
+  return (
+    <OwnedDisplay key={snapshot.sessionKey} ownerKey={snapshot.sessionKey}>
+      <DisplayApplicationRuntime snapshot={snapshot} />
+    </OwnedDisplay>
+  );
 }
