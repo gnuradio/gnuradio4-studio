@@ -2,7 +2,7 @@
 
 `gr4-studio` is a browser and desktop Studio environment for GNU Radio 4. It is focused on building flowgraphs, running them through the GR4 control plane, and turning those running graphs into live applications.
 
-Studio is currently built around three main workflows:
+Studio supports three main workflows.
 
 - Design a GR4 flowgraph visually.
 - Arrange live plots, controls, and displays into an application workspace.
@@ -15,12 +15,33 @@ DCO signoff.
 
 - Browse reflected GR4 blocks and place them on a graph canvas.
 - Edit block parameters, graph variables, notes, and virtual routing blocks.
-- Save and open `.gr4s` Studio documents.
+- Open and save `.gr4s` documents in the `gr4-studio.graph` version 2 format.
 - Run, stop, restart, link, and delete runtime sessions.
 - Build application layouts with live panels and control widgets.
 - Open application views in-app, in a new tab, or in a popout window.
-- Use live visualization panels for time series, XY data, power spectra, phosphor spectra, waterfall plots, images, and audio.
+- Use live visualization panels for time series, XY data, power spectra, phosphor spectra, waterfall plots, and audio.
 - Adjust running block parameters and variable-backed controls while keeping saved graph defaults intact.
+
+## Upgrading saved graphs
+
+Studio opens and saves version 2 `.gr4s` files. Version 1 inferred panels
+from sink types. Version 2 records producer contracts on nodes and view IDs
+on panels so that several views can share a producer or a graph can run
+without panels. Changing the version number alone loses those associations.
+
+From a source checkout with Node.js 22, convert a version 1 graph offline.
+
+```sh
+npm ci
+npm run migrate:graph -- old.gr4s converted.gr4s
+```
+
+The converter requires a new output path. It restores implicit built-in
+panels, preserves authored panels and controls, and validates the result
+before writing. Keep the original for older Studio releases. If a panel has
+no matching built-in for its exact block type and kind, repair or remove
+that panel in the old version first. Recreate that view in Studio after
+conversion. The converter never loads extensions or submits a graph.
 
 ## Included Studio Blocks
 

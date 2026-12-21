@@ -4,8 +4,7 @@ import type { GrcExport } from './types';
 import { resolveGraphVariables } from '../../variables/model/resolveGraphVariables';
 import type { JsonPrimitive } from '../../variables/model/types';
 import { createEdgeId } from '../../graph-editor/model/nodeFactory';
-import { lookupStudioKnownBlockBinding } from '../../graph-editor/runtime/known-block-bindings';
-import { isDescriptorBindingHiddenParameter } from '../../graph-editor/runtime/studio-managed-runtime-authoring';
+import { hidesProducerParameter, producerKind, supportedContracts } from '../../graph-editor/runtime/producer-contracts';
 import {
   isVirtualRoutingBlockType,
   isVirtualSinkBlockType,
@@ -410,13 +409,13 @@ function shouldOmitParameter(name: string, rawValue: JsonPrimitive | undefined):
 }
 
 function shouldOmitParameterForBlock(blockTypeId: string, name: string, rawValue: JsonPrimitive | undefined): boolean {
-  if (isDescriptorBindingHiddenParameter(blockTypeId, name)) {
+  if (hidesProducerParameter(blockTypeId, name)) {
     return true;
   }
 
   if (
-    (blockTypeId.startsWith('gr::studio::StudioSeriesSink<') ||
-      blockTypeId.startsWith('gr::studio::StudioPowerSpectrumSink<')) &&
+    (producerKind(blockTypeId) === 'series' ||
+      producerKind(blockTypeId) === 'spectrum') &&
     (name === 'x_min' || name === 'x_max')
   ) {
     return true;
@@ -478,15 +477,42 @@ function serializeGraphDocumentToInlineGrc(
         });
       }
 
-      const studioBinding = lookupStudioKnownBlockBinding(node.blockType);
-      if (studioBinding && !parameterEntries.has('payload_format')) {
-        // The control plane now requires authored stream metadata on Studio blocks.
-        // Export the compatibility payload format explicitly so legacy graphs and
-        // graph documents without block-details hydration still prepare cleanly.
-        parameterEntries.set('payload_format', {
-          kind: 'literal',
-          value: studioBinding.payloadFormat,
-        });
+      const { stream } = node;
+      const studioProducer = producerKind(node.blockType);
+      if (!stream && studioProducer) {
+        throw new Error(`No saved stream declaration for ${node.id}. Select a stream contract in Layout Editor.`);
+      }
+      if (stream) {
+        const explicitFormat = node.parameters.payload_format;
+        const draft = parameterEntries.get('transport');
+        const transport = resolved.parametersByNodeId[node.id]?.transport?.value ??
+          (draft?.kind === 'literal' ? draft.value : undefined);
+        const selected = stream.contracts.find(contract => contract.transport === transport);
+        if (!selected) {
+          throw new Error(`No saved stream contract for ${node.id} with transport ${transport ?? 'unset'}.`);
+        }
+        const format = selected.payloadFormat;
+        if (studioProducer && !supportedContracts(studioProducer).some(contract =>
+          contract.transport === selected.transport && contract.wire === selected.wire && contract.payloadFormat === format)) {
+          throw new Error(`Saved stream contract for ${node.id} does not match ${node.blockType} on ${selected.transport}.`);
+        }
+        if (explicitFormat) {
+          const authored = resolved.parametersByNodeId[node.id]?.payload_format?.value ??
+            (explicitFormat.kind === 'literal' ? explicitFormat.value : undefined);
+          if (authored !== format) {
+            throw new Error(`Explicit payload_format conflicts with the saved stream contract for ${node.id}.`);
+          }
+        }
+        if (studioProducer === 'waterfall') {
+          if (selected.wire === 'binary') {
+            if (blockDetails && !blockDetails.parameters.some(p => p.name === 'binary_snapshot'))
+              throw Error('Binary waterfall requires updated Studio blocks. Select JSON in Layout Editor.');
+            parameterEntries.set('binary_snapshot', { kind: 'literal', value: true });
+          } else {
+            parameterEntries.delete('binary_snapshot');
+          }
+        }
+        parameterEntries.set('payload_format', { kind: 'literal', value: format });
       }
 
       const sortedParameterEntries = [...parameterEntries.entries()].sort(([left], [right]) => left.localeCompare(right));
@@ -496,6 +522,11 @@ function serializeGraphDocumentToInlineGrc(
             return;
           }
 
+          // Only the saved tuple selects the WebSocket encoding.
+          if (studioProducer === 'waterfall' && name === 'binary_snapshot') {
+            lines.push(...indent(['    binary_snapshot: true']));
+            return;
+          }
           const resolvedParameter = resolved.parametersByNodeId[node.id]?.[name];
           const fallbackValue = parameter.kind === 'literal' ? parameter.value : undefined;
           const parameterValue = resolvedParameter?.state === 'resolved' ? resolvedParameter.value : fallbackValue;

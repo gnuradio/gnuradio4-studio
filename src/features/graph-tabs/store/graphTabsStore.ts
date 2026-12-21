@@ -3,15 +3,15 @@ import type { ApplicationSpec, StudioLayoutSpec, StudioPanelSpec, StudioPlotPale
 import type { EditorGraphEdge, EditorGraphNode } from '../../graph-editor/model/types';
 import { createUntitledDocumentIdentity, type DocumentIdentityState } from '../../document-file/document-persistence-service';
 import { detectDocumentPersistenceCapabilities } from '../../document-file/document-persistence-capabilities';
-import { serializeEditorSnapshot, STUDIO_UNTITLED_NAME } from '../../document-file/document-serialization';
+import { serializeEditorSnapshot, STUDIO_DOCUMENT_FORMAT, STUDIO_UNTITLED_NAME } from '../../document-file/document-serialization';
 
 export type EditorSnapshot = {
   metadata: {
     name: string;
     description?: string;
     schedulerId?: string;
-    studioPanels?: StudioPanelSpec[];
-    studioVariables?: StudioVariable[];
+    studioPanels: StudioPanelSpec[];
+    studioVariables: StudioVariable[];
     studioLayout?: StudioLayoutSpec;
     studioPlotPalettes?: StudioPlotPaletteSpec[];
     application?: ApplicationSpec;
@@ -36,7 +36,6 @@ type GraphTabsState = {
   restoreTabs: (tabs: Array<{ snapshot: EditorSnapshot; document: DocumentIdentityState }>, activeTabIndex: number) => void;
   initializeFromSnapshot: (snapshot: EditorSnapshot) => void;
   createTab: (input?: { snapshot?: EditorSnapshot; document?: DocumentIdentityState; activate?: boolean }) => GraphTab;
-  updateActiveSnapshot: (snapshot: EditorSnapshot, options?: { dirty?: boolean }) => void;
   updateTabSnapshot: (tabId: string, snapshot: EditorSnapshot, options?: { dirty?: boolean }) => void;
   setTabDocument: (tabId: string, document: DocumentIdentityState) => void;
   patchTabDocument: (tabId: string, updater: (current: DocumentIdentityState) => DocumentIdentityState) => void;
@@ -54,12 +53,12 @@ function createTabId(): string {
   return `tab-${tabCounter}`;
 }
 
-function createEmptySnapshot(index: number): EditorSnapshot {
-  const untitledName = index === 1 ? STUDIO_UNTITLED_NAME : `Untitled-${index}${STUDIO_UNTITLED_NAME.slice('Untitled'.length)}`;
+function createEmptySnapshot(): EditorSnapshot {
   return {
     metadata: {
-      name: untitledName,
+      name: STUDIO_UNTITLED_NAME,
       description: undefined,
+      studioPanels: [],
       studioVariables: [],
     },
     nodes: [],
@@ -99,7 +98,7 @@ function createTabFromSnapshot(id: string, snapshot: EditorSnapshot, document?: 
     displayName: baseDocument.displayName || normalizedSnapshot.metadata.name || STUDIO_UNTITLED_NAME,
     isDirty: baseDocument.isDirty ?? false,
     lastPersistedContentHash: baseDocument.lastPersistedContentHash ?? baselineHash,
-    documentFormat: baseDocument.documentFormat || 'gr4-studio.graph@1',
+    documentFormat: baseDocument.documentFormat || STUDIO_DOCUMENT_FORMAT,
   };
 
   return {
@@ -140,7 +139,7 @@ export const useGraphTabsStore = create<GraphTabsState>((set, get) => ({
 
   createTab: (input) => {
     const id = createTabId();
-    const snapshot = input?.snapshot ?? createEmptySnapshot(tabCounter);
+    const snapshot = input?.snapshot ?? createEmptySnapshot();
     const tab = createTabFromSnapshot(id, snapshot, input?.document);
 
     set((state) => ({
@@ -150,34 +149,6 @@ export const useGraphTabsStore = create<GraphTabsState>((set, get) => ({
     }));
 
     return tab;
-  },
-
-  updateActiveSnapshot: (snapshot, options) => {
-    const { activeTabId } = get();
-    if (!activeTabId) {
-      return;
-    }
-
-    set((state) => ({
-      tabs: state.tabs.map((tab) => {
-        if (tab.id !== activeTabId) {
-          return tab;
-        }
-
-        const nextDirty = options?.dirty ?? tab.document.isDirty;
-        const nextSnapshot = withDocumentMetadata(snapshot, tab.document);
-        return {
-          ...tab,
-          title: tab.document.displayName || nextSnapshot.metadata.name || tab.title,
-          isDirty: nextDirty,
-          snapshot: nextSnapshot,
-          document: {
-            ...tab.document,
-            isDirty: nextDirty,
-          },
-        };
-      }),
-    }));
   },
 
   updateTabSnapshot: (tabId, snapshot, options) => {

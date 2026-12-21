@@ -110,7 +110,8 @@ function RuntimeSettingsSection({
   });
   const sessionId = availability.state === 'ready' ? availability.sessionId : undefined;
   const uniqueName = availability.state === 'ready' ? availability.uniqueName : undefined;
-  const { query, mutation } = useRuntimeBlockSettings(sessionId, uniqueName, availability.state === 'ready');
+  const { query, mutation } = useRuntimeBlockSettings(sessionId, uniqueName, availability.state === 'ready',
+    selectedBlock?.blockTypeId, blockDetails?.parameters);
   const [draftValues, setDraftValues] = useState<Record<string, string | boolean>>({});
   const [saveError, setSaveError] = useState<string | null>(null);
   const [applyMessage, setApplyMessage] = useState<string | null>(null);
@@ -582,7 +583,7 @@ function SelectionTab({
         </InspectorSection>
       ) : (
         <RuntimeSettingsSection
-          key={`runtime:${selectedBlock.instanceId}`}
+          key={`runtime:${selectedBlock.instanceId}:${runtimeContext?.sessionId}:${runtimeContext?.session?.executionId}`}
           runtimeContext={runtimeContext}
           graphDriftState={graphDriftState}
           selectedBlock={selectedBlock}

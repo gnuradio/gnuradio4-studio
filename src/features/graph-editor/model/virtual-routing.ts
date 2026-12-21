@@ -5,22 +5,13 @@ import type { EditorGraphEdge, EditorGraphNode, EditorNodeParameterDrafts } from
 export const VIRTUAL_SINK_BLOCK_TYPE = 'studio::VirtualSink';
 export const VIRTUAL_SOURCE_BLOCK_TYPE = 'studio::VirtualSource';
 export const NOTE_BLOCK_TYPE = 'studio::Note';
-export const LEGACY_VIRTUAL_SINK_BLOCK_TYPE = 'gr4-studio::VirtualSink';
-export const LEGACY_VIRTUAL_SOURCE_BLOCK_TYPE = 'gr4-studio::VirtualSource';
-
-export const VIRTUAL_ROUTING_BLOCK_TYPES = [
-  VIRTUAL_SINK_BLOCK_TYPE,
-  VIRTUAL_SOURCE_BLOCK_TYPE,
-  LEGACY_VIRTUAL_SINK_BLOCK_TYPE,
-  LEGACY_VIRTUAL_SOURCE_BLOCK_TYPE,
-] as const;
 
 export function isVirtualSinkBlockType(blockTypeId: string): boolean {
-  return blockTypeId === VIRTUAL_SINK_BLOCK_TYPE || blockTypeId === LEGACY_VIRTUAL_SINK_BLOCK_TYPE;
+  return blockTypeId === VIRTUAL_SINK_BLOCK_TYPE;
 }
 
 export function isVirtualSourceBlockType(blockTypeId: string): boolean {
-  return blockTypeId === VIRTUAL_SOURCE_BLOCK_TYPE || blockTypeId === LEGACY_VIRTUAL_SOURCE_BLOCK_TYPE;
+  return blockTypeId === VIRTUAL_SOURCE_BLOCK_TYPE;
 }
 
 export function isVirtualRoutingBlockType(blockTypeId: string): boolean {
@@ -33,18 +24,6 @@ export function isNoteBlockType(blockTypeId: string): boolean {
 
 export function isStudioEditorOnlyBlockType(blockTypeId: string): boolean {
   return isVirtualRoutingBlockType(blockTypeId) || isNoteBlockType(blockTypeId);
-}
-
-export function normalizeVirtualRoutingBlockType(blockTypeId: string): string {
-  if (blockTypeId === LEGACY_VIRTUAL_SINK_BLOCK_TYPE) {
-    return VIRTUAL_SINK_BLOCK_TYPE;
-  }
-
-  if (blockTypeId === LEGACY_VIRTUAL_SOURCE_BLOCK_TYPE) {
-    return VIRTUAL_SOURCE_BLOCK_TYPE;
-  }
-
-  return blockTypeId;
 }
 
 export function getVirtualRoutingInitialParameters(): EditorNodeParameterDrafts {

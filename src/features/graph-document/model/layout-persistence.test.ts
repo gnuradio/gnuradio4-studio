@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { parseGraphDocument } from './schema';
 import { editorGraphFromDocument } from './toEditor';
 import { graphDocumentFromEditor } from './fromEditor';
-import { deriveDefaultStudioPanelsFromNodes } from '../../workspace/model/panel-derivation';
-import { mergeSavedAndDerivedStudioPanels } from '../../workspace/model/panel-merge';
+import { toGrctrlContentSubmission } from '../../runtime-submission/model/toGrctrlPayload';
+import { useEditorStore } from '../../graph-editor/store/editorStore';
 import { buildEffectiveRenderedStudioLayout } from '../../workspace/model/layout';
+import { resolveVisualization } from '../../workspace/model/visualization-registry';
 import type { StudioLayoutSpec } from './studio-workspace';
 import type { EditorSnapshot } from '../../graph-tabs/store/graphTabsStore';
 
-const examples = import.meta.glob<string>('../../../../examples/studio-blocks-*.gr4s', { query: '?raw', import: 'default', eager: true });
+const examples = import.meta.glob<string>(['../../../../examples/*.gr4s', '../../../../qualification/*/*.gr4s'], { query: '?raw', import: 'default', eager: true });
 
 const pane = (panelId: string) => ({ kind: 'pane' as const, panelId });
 const layout: StudioLayoutSpec = {
@@ -20,7 +21,10 @@ const layout: StudioLayoutSpec = {
   activePanelId: 'studio-panel:c',
 };
 const snapshot = (): EditorSnapshot => ({
-  metadata: { name: 'arranged', studioLayout: layout },
+  metadata: { name: 'arranged', studioVariables: [], studioLayout: layout, studioPanels: ['a', 'b', 'c', 'd'].map(nodeId => ({
+    id: 'studio-panel:' + nodeId, nodeId, kind: 'series', visualizationId: 'builtin.series',
+    visible: true, previewOnCanvas: false,
+  })) },
   nodes: ['a', 'b', 'c', 'd'].map((instanceId) => ({
     instanceId, blockTypeId: 'gr::studio::StudioSeriesSink<float32>', displayName: instanceId,
     position: { x: 0, y: 0 }, parameters: {},
@@ -29,42 +33,17 @@ const snapshot = (): EditorSnapshot => ({
 });
 function reopen(input: unknown) {
   const editor = editorGraphFromDocument(parseGraphDocument(input));
-  const panels = mergeSavedAndDerivedStudioPanels({
-    savedPanels: editor.metadata.studioPanels,
-    derivedPanels: deriveDefaultStudioPanelsFromNodes(editor.nodes.filter((node) => node.executionMode !== 'disabled')),
-  });
+  const panels = editor.metadata.studioPanels ?? [];
   return { editor, panels, layout: buildEffectiveRenderedStudioLayout(editor.metadata.studioLayout, panels) };
 }
 
 describe('layout save and reopen', () => {
-  it('saves derived panels with their layout and reopens the complete arrangement', () => {
+  it('saves explicit panels with their layout and reopens the complete arrangement', () => {
     const document = graphDocumentFromEditor(snapshot());
     expect(document.metadata.studio?.panels.map((panel) => panel.id)).toEqual([
       'studio-panel:a', 'studio-panel:b', 'studio-panel:c', 'studio-panel:d',
     ]);
     expect(reopen(document).layout).toEqual(layout);
-  });
-
-  it('recovers generated panels before validating older files with an empty panel list', () => {
-    const document = graphDocumentFromEditor(snapshot());
-    document.metadata.studio!.panels = [];
-    expect(reopen(document).layout).toEqual(layout);
-  });
-
-  it('preserves authored identities and styles, and repairs generated layout references', () => {
-    const document = graphDocumentFromEditor(snapshot());
-    const first = document.metadata.studio!.panels[0];
-    first.id = 'authored-panel';
-    first.title = 'Saved title';
-    first.plotStyle = { palette: { kind: 'custom', colors: ['#22d3ee'] } };
-    const opened = reopen(document);
-    expect(opened.panels[0]).toEqual(first);
-    const expected = structuredClone(layout);
-    if (expected.root.kind === 'split' && expected.root.children[0].kind === 'split') {
-      expected.root.children[0].children[0] = pane('authored-panel');
-    }
-    expect(opened.layout).toEqual(expected);
-    expect(reopen(graphDocumentFromEditor(opened.editor)).layout).toEqual(expected);
   });
 
   it('preserves disabled panel definitions in the file so reenabling restores their positions', () => {
@@ -79,13 +58,15 @@ describe('layout save and reopen', () => {
 
   it('adds a sink without replacing the existing split tree or its proportions', () => {
     const opened = reopen(graphDocumentFromEditor(snapshot()));
-    opened.editor.nodes.push({ ...opened.editor.nodes[0], instanceId: 'e', displayName: 'e' });
-    const document = graphDocumentFromEditor(opened.editor);
+    const store = useEditorStore.getState();
+    store.replaceGraph(opened.editor);
+    store.addNodeFromCatalogItem({ blockTypeId: opened.editor.nodes[0].blockTypeId, displayName: 'e' });
+    const document = graphDocumentFromEditor(store.getGraphSnapshot());
     const after = reopen(document);
     expect(document.metadata.studio?.panels).toHaveLength(5);
     expect(after.layout.root).toEqual({
       kind: 'split', direction: 'column', sizes: [4, 1],
-      children: [layout.root, pane('studio-panel:e')],
+      children: [layout.root, pane(document.metadata.studio!.panels[4].id)],
     });
     expect(reopen(graphDocumentFromEditor(after.editor)).layout).toEqual(after.layout);
   });
@@ -96,11 +77,31 @@ describe('layout save and reopen', () => {
     expect(reopen(graphDocumentFromEditor(opened.editor)).layout).toEqual(layout);
   });
 
-  it.each(['audio', 'filter', 'qpsk', 'sidebands', 'waterfall', 'xy'])('reopens the %s Studio blocks example with its arrangement and styles', (name) => {
-    const raw = JSON.parse(examples[`../../../../examples/studio-blocks-${name}.gr4s`]);
+  it('retains the saved FM receiver views and keeps its native graph unchanged', () => {
+    const raw = JSON.parse(examples['../../../../examples/fm_radio_mono.gr4s']);
     const opened = reopen(raw);
-    expect(opened.layout.root).toEqual(raw.metadata.studio.layout.root);
-    expect(opened.panels).toEqual(raw.metadata.studio.panels);
-    expect(reopen(graphDocumentFromEditor(opened.editor)).layout).toEqual(opened.layout);
+    const saved = graphDocumentFromEditor(opened.editor);
+    expect(saved.graph.nodes.filter(node => node.stream)).toHaveLength(6);
+    expect(opened.panels.filter(panel => panel.kind !== 'control')).toHaveLength(6);
+    expect(toGrctrlContentSubmission(saved).content).toBe(toGrctrlContentSubmission(raw).content);
+    expect(reopen(saved).panels).toEqual(opened.panels);
+    expect(reopen(saved).layout).toEqual(opened.layout);
+  });
+
+  it.each(Object.entries(examples))('loads and round-trips %s with stable YAML', (_filename, contents) => {
+    const raw = JSON.parse(contents);
+    const opened = reopen(raw);
+    const saved = graphDocumentFromEditor(opened.editor);
+    expect(saved.version).toBe(2);
+    expect(toGrctrlContentSubmission(saved).content).toBe(toGrctrlContentSubmission(raw).content);
+    for (const panel of opened.panels) {
+      if (panel.kind === 'control' || panel.bindingId) continue;
+      const node = saved.graph.nodes.find(node => node.id === panel.nodeId);
+      expect(resolveVisualization(node?.blockType ?? '', panel), panel.id).toBeDefined();
+    }
+    const reopened = reopen(saved);
+    expect(reopened.panels).toEqual(opened.panels);
+    expect(reopened.layout).toEqual(opened.layout);
+    expect(graphDocumentFromEditor(reopened.editor)).toEqual(saved);
   });
 });

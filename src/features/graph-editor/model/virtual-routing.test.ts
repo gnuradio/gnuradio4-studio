@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   getVirtualRoutingCatalogBlocks,
   isVirtualRoutingBlockType,
-  LEGACY_VIRTUAL_SOURCE_BLOCK_TYPE,
   getEditorVirtualRouteIssues,
   NOTE_BLOCK_TYPE,
   VIRTUAL_SINK_BLOCK_TYPE,
@@ -30,13 +29,13 @@ function node(
 }
 
 describe('virtual routing model', () => {
-  it('uses studio namespace catalog ids and accepts legacy gr4-studio ids', () => {
+  it('uses canonical studio namespace catalog ids', () => {
     expect(getVirtualRoutingCatalogBlocks().map((block) => block.blockTypeId)).toEqual([
       NOTE_BLOCK_TYPE,
       'studio::VirtualSource',
       'studio::VirtualSink',
     ]);
-    expect(isVirtualRoutingBlockType(LEGACY_VIRTUAL_SOURCE_BLOCK_TYPE)).toBe(true);
+    expect(isVirtualRoutingBlockType('gr4-studio::VirtualSource')).toBe(false);
   });
 
   it('accepts connected matching virtual sink and source routes', () => {

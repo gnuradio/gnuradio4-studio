@@ -1,6 +1,6 @@
 {
   "format": "gr4-studio.graph",
-  "version": 1,
+  "version": 2,
   "metadata": {
     "name": "studio-blocks-xy.gr4s",
     "description": "Two nearly commensurate tones form a slowly changing 3:2 Lissajous curve. The same samples are shown as lines, points, and two time traces.",
@@ -73,7 +73,8 @@
                 "#4ade80"
               ]
             }
-          }
+          },
+          "visualizationId": "builtin.xy"
         },
         {
           "id": "scatter",
@@ -93,7 +94,8 @@
                 "#fb923c"
               ]
             }
-          }
+          },
+          "visualizationId": "builtin.xy"
         },
         {
           "id": "time",
@@ -113,7 +115,8 @@
                 "#4ade80"
               ]
             }
-          }
+          },
+          "visualizationId": "builtin.series"
         }
       ],
       "variables": [
@@ -358,6 +361,25 @@
             "kind": "literal",
             "value": "1"
           }
+        },
+        "stream": {
+          "contracts": [
+            {
+              "transport": "http_snapshot",
+              "payloadFormat": "series2d-xy-json-v1",
+              "wire": "json"
+            },
+            {
+              "transport": "http_poll",
+              "payloadFormat": "series2d-xy-json-v1",
+              "wire": "json"
+            },
+            {
+              "transport": "websocket",
+              "payloadFormat": "series2d-xy-json-v1",
+              "wire": "json"
+            }
+          ]
         }
       },
       {
@@ -415,6 +437,25 @@
             "kind": "literal",
             "value": "1"
           }
+        },
+        "stream": {
+          "contracts": [
+            {
+              "transport": "http_snapshot",
+              "payloadFormat": "series2d-xy-json-v1",
+              "wire": "json"
+            },
+            {
+              "transport": "http_poll",
+              "payloadFormat": "series2d-xy-json-v1",
+              "wire": "json"
+            },
+            {
+              "transport": "websocket",
+              "payloadFormat": "series2d-xy-json-v1",
+              "wire": "json"
+            }
+          ]
         }
       },
       {
@@ -472,6 +513,25 @@
             "kind": "literal",
             "value": "X,Y"
           }
+        },
+        "stream": {
+          "contracts": [
+            {
+              "transport": "http_snapshot",
+              "payloadFormat": "series-window-json-v1",
+              "wire": "json"
+            },
+            {
+              "transport": "http_poll",
+              "payloadFormat": "series-window-json-v1",
+              "wire": "json"
+            },
+            {
+              "transport": "websocket",
+              "payloadFormat": "series-window-json-v1",
+              "wire": "json"
+            }
+          ]
         }
       }
     ],

@@ -1,3 +1,4 @@
+import { defaultStream } from '../runtime/producer-contracts';
 import type { BlockCatalogItem } from '../../../lib/api/blocks';
 import type { BlockDetails } from '../../../lib/api/block-details';
 import type {
@@ -43,6 +44,7 @@ export function createEditorNode(
 
   return {
     instanceId,
+    stream: defaultStream(catalogBlock.blockTypeId),
     blockTypeId: catalogBlock.blockTypeId,
     displayName: catalogBlock.displayName,
     category: catalogBlock.category,

@@ -36,8 +36,8 @@ describe('editorStore flow change application', () => {
       ],
       documentName: 'Test',
       documentDescription: undefined,
-      studioPanels: undefined,
-      studioVariables: undefined,
+      studioPanels: [],
+      studioVariables: [],
       studioLayout: undefined,
       studioPlotPalettes: undefined,
       application: undefined,
@@ -125,8 +125,8 @@ describe('editorStore flow change application', () => {
       metadata: {
         name: 'Other graph',
         description: undefined,
-        studioPanels: undefined,
-        studioVariables: undefined,
+        studioPanels: [],
+        studioVariables: [],
         studioLayout: undefined,
         studioPlotPalettes: undefined,
         application: undefined,
@@ -150,7 +150,7 @@ describe('editorStore flow change application', () => {
     store().copyNodesToClipboard(['node-1', 'node-2'], 'source-tab');
     expect(store().clipboardPasteSequence).toBe(0);
     store().pasteClipboard();
-    store().replaceGraph({ nodes: [], edges: [], metadata: { name: 'Destination' } });
+    store().replaceGraph({ nodes: [], edges: [], metadata: { name: 'Destination', studioPanels: [], studioVariables: [] } });
     expect(store().clipboardPasteSequence).toBe(0);
     expect(store().clipboard?.sourceGraphId).toBe('source-tab');
     const pasted = store().pasteClipboard({ x: 200, y: 300 });

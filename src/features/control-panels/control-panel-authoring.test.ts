@@ -3,7 +3,7 @@ import type { BlockParameterMeta } from '../../lib/api/block-details';
 import {
   addControlWidgetToPanels,
   addEmptyControlPanelToPanels,
-  buildControlWidgetSpec,
+  buildControlWidgetDraft,
   getControlWidgetTargetLabel,
   getCompatibleControlWidgetInputKinds,
   inferControlWidgetInputKind,
@@ -17,8 +17,10 @@ import {
   updateControlWidgetSliderConfig,
   updateControlPanelWidgetLayout,
 } from './control-panel-authoring';
-import type { StudioControlPanelSpec, StudioPanelSpec } from '../graph-document/model/studio-workspace';
-import { collectLayoutPaneIds } from '../graph-document/model/studio-layout';
+import type { StudioControlPanelSpec, StudioControlWidgetSpec, StudioPanelSpec } from '../graph-document/model/studio-workspace';
+import { collectLayoutPaneIds, EMPTY_LAYOUT_PANEL_ID } from '../graph-document/model/studio-layout';
+import { useEditorStore } from '../graph-editor/store/editorStore';
+import { deserializeDocumentText, serializeEditorSnapshot } from '../document-file/document-serialization';
 
 function makeParameter(overrides: Partial<BlockParameterMeta> = {}): BlockParameterMeta {
   return {
@@ -32,9 +34,103 @@ function makeParameter(overrides: Partial<BlockParameterMeta> = {}): BlockParame
   };
 }
 
+function fixtureWidget(id: string, input: Parameters<typeof buildControlWidgetDraft>[0]): StudioControlWidgetSpec {
+  return { id, ...buildControlWidgetDraft(input) };
+}
+
 describe('control panel authoring', () => {
+  it('saves rearranged controls after a block is renamed and its old instance ID is reused', () => {
+    const editor = useEditorStore.getState;
+    editor().clearGraph();
+    const addBlock = (id: string) => {
+      editor().addNodeFromCatalogItem({ blockTypeId: 'test::Source', displayName: 'Source' });
+      const { nodes } = editor();
+      expect(editor().renameNodeInstanceId(nodes[nodes.length - 1].instanceId, id).ok).toBe(true);
+    };
+    const addRate = (nodeId: string) => {
+      const widget = buildControlWidgetDraft({ nodeId, parameter: makeParameter({ name: 'sample_rate' }) });
+      editor().setStudioPanels(addControlWidgetToPanels(editor().studioPanels, { widget }));
+      const { widgets } = editor().studioPanels[0] as StudioControlPanelSpec;
+      return widgets[widgets.length - 1];
+    };
+    addBlock('first');
+    const original = addRate('first');
+    expect(editor().renameNodeInstanceId('first', 'renamed').ok).toBe(true);
+    addBlock('first');
+    const reused = addRate('first');
+    addBlock('extra1');
+    const extra1 = addRate('extra1');
+    addBlock('extra2');
+    const extra2 = addRate('extra2');
+    const panel = editor().studioPanels[0] as StudioControlPanelSpec;
+    editor().setStudioPanels(updateControlPanelWidgetLayout(editor().studioPanels, panel.id, {
+      version: 2,
+      root: { kind: 'split', direction: 'column',
+        children: panel.widgets.map(({ id }) => ({ kind: 'pane', panelId: id })) },
+    }));
+    editor().setStudioPanels(moveControlWidgetInPanel(editor().studioPanels, panel.id, extra2.id, 'up'));
+    const content = serializeEditorSnapshot(editor().getGraphSnapshot()).content;
+    editor().replaceGraph(deserializeDocumentText(content).snapshot);
+    const restored = editor().studioPanels[0] as StudioControlPanelSpec;
+    expect(new Set(restored.widgets.map(({ id }) => id)).size).toBe(4);
+    expect(restored.widgets).toEqual([
+      { ...original, binding: { ...original.binding, nodeId: 'renamed' } }, reused, extra2, extra1,
+    ]);
+    expect(collectLayoutPaneIds(restored.widgetLayout!.root)).toEqual([original.id, reused.id, extra2.id, extra1.id]);
+  });
+
+  it('preserves variable control IDs and layouts across rename, name reuse, movement, and repeated saves', () => {
+    const editor = useEditorStore.getState;
+    editor().clearGraph();
+    const first = editor().addVariable({ name: 'rate' });
+    const survivor = editor().addVariable({ name: 'other' });
+    editor().removeVariable(first);
+    const originalVariable = editor().addVariable({ name: 'rate' });
+    const addControl = (variableName: string) => {
+      editor().setStudioPanels(addControlWidgetToPanels(editor().studioPanels, { widget: buildControlWidgetDraft({ variableName }) }));
+      const { widgets } = editor().studioPanels[0] as StudioControlPanelSpec;
+      return widgets[widgets.length - 1];
+    };
+    const original = addControl('rate');
+    editor().updateVariable(originalVariable, { name: 'renamed' });
+    const reusedVariable = editor().addVariable({ name: 'rate' });
+    const reused = addControl('rate');
+    const source = editor().studioPanels[0] as StudioControlPanelSpec;
+    const target = addEmptyControlPanelToPanels(editor().studioPanels);
+    const withLayout = updateControlPanelWidgetLayout(target.panels, target.panelId, {
+      version: 2, root: { kind: 'pane', panelId: EMPTY_LAYOUT_PANEL_ID },
+    });
+    editor().setStudioPanels(moveControlWidgetToPanel(withLayout, {
+      sourcePanelId: source.id, targetPanelId: target.panelId, widgetId: original.id,
+    }));
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const before = editor().getGraphSnapshot();
+      editor().replaceGraph(deserializeDocumentText(serializeEditorSnapshot(before).content).snapshot);
+      expect(editor().studioVariables.map(({ id }) => id)).toEqual([survivor, originalVariable, reusedVariable]);
+      expect(new Set([survivor, originalVariable, reusedVariable]).size).toBe(3);
+      const [a, b] = editor().studioPanels as StudioControlPanelSpec[];
+      expect(a.widgets).toEqual([reused]);
+      expect(b.widgets).toEqual([{ ...original, binding: { kind: 'variable', variableName: 'renamed' } }]);
+      expect(b.widgetLayout?.root).toEqual({ kind: 'pane', panelId: original.id });
+      expect(original.id).not.toBe(reused.id);
+    }
+  });
+
+  it.each(['same panel', 'separate panels', 'reserved ID'])('rejects invalid widget IDs without layout repair: %s', (caseName) => {
+    const editor = useEditorStore.getState;
+    editor().clearGraph();
+    const widget = fixtureWidget(caseName === 'reserved ID' ? EMPTY_LAYOUT_PANEL_ID : 'widget-a', { variableName: 'rate' });
+    const other = { ...widget, binding: { kind: 'variable' as const, variableName: 'gain' } };
+    const first: StudioControlPanelSpec = { id: 'first', kind: 'control', visible: true, widgets: [widget] };
+    const second: StudioControlPanelSpec = { ...first, id: 'second', widgets: [other] };
+    editor().setStudioPanels(caseName === 'separate panels' ? [first, second] :
+      caseName === 'same panel' ? [{ ...first, widgets: [widget, other] }] : [first]);
+    expect(() => deserializeDocumentText(serializeEditorSnapshot(editor().getGraphSnapshot()).content))
+      .toThrow('Control widgets must have unique, non-reserved IDs within the document.');
+  });
+
   it('preserves a dragged arrangement when adding, moving, and removing controls', () => {
-    const makeWidget = (name: string) => buildControlWidgetSpec({ variableName: name, initialValue: 1 });
+    const makeWidget = (name: string) => fixtureWidget(name, { variableName: name, initialValue: 1 });
     const widgets = ['a', 'b', 'c'].map(makeWidget);
     const panel: StudioControlPanelSpec = { id: 'controls', kind: 'control', visible: true, widgets };
     const empty: StudioControlPanelSpec = { id: 'other', kind: 'control', visible: true, widgets: [] };
@@ -49,19 +145,20 @@ describe('control panel authoring', () => {
       ],
     };
     const arranged = updateControlPanelWidgetLayout([panel, empty], panel.id, { version: 2, root });
-    const added = addControlWidgetToPanels(arranged, { widget: makeWidget('d'), targetPanelId: panel.id });
-    expect((added[0] as StudioControlPanelSpec).widgetLayout?.root).toMatchObject({ children: [root, { panelId: makeWidget('d').id }] });
+    const added = addControlWidgetToPanels(arranged, { widget: buildControlWidgetDraft({ variableName: 'd' }), targetPanelId: panel.id });
+    const newId = (added[0] as StudioControlPanelSpec).widgets[3].id;
+    expect((added[0] as StudioControlPanelSpec).widgetLayout?.root).toMatchObject({ children: [root, { panelId: newId }] });
     const moved = moveControlWidgetToPanel(added, { sourcePanelId: panel.id, targetPanelId: empty.id, widgetId: widgets[0].id });
-    expect(collectLayoutPaneIds((moved[0] as StudioControlPanelSpec).widgetLayout!.root)).toEqual([widgets[1].id, widgets[2].id, makeWidget('d').id]);
+    expect(collectLayoutPaneIds((moved[0] as StudioControlPanelSpec).widgetLayout!.root)).toEqual([widgets[1].id, widgets[2].id, newId]);
     expect((moved[1] as StudioControlPanelSpec).widgets).toEqual([widgets[0]]);
     const removed = removeControlWidgetsBoundToVariable(moved, 'c');
-    expect(collectLayoutPaneIds((removed[0] as StudioControlPanelSpec).widgetLayout!.root)).toEqual([widgets[1].id, makeWidget('d').id]);
+    expect(collectLayoutPaneIds((removed[0] as StudioControlPanelSpec).widgetLayout!.root)).toEqual([widgets[1].id, newId]);
     const last = removeControlWidgetFromPanel(removed, panel.id, widgets[1].id);
-    expect(collectLayoutPaneIds((last[0] as StudioControlPanelSpec).widgetLayout!.root)).toEqual([makeWidget('d').id]);
+    expect(collectLayoutPaneIds((last[0] as StudioControlPanelSpec).widgetLayout!.root)).toEqual([newId]);
   });
 
   it('moves controls in visual order after they have been tiled', () => {
-    const widgets = ['a', 'b', 'c'].map((variableName) => buildControlWidgetSpec({ variableName }));
+    const widgets = ['a', 'b', 'c'].map((variableName) => fixtureWidget(variableName, { variableName }));
     const panel: StudioControlPanelSpec = {
       id: 'controls', kind: 'control', visible: true, widgets,
       widgetLayout: { version: 2, root: { kind: 'split', direction: 'row', children: [
@@ -92,10 +189,10 @@ describe('control panel authoring', () => {
   it('creates an empty control panel', () => {
     const created = addEmptyControlPanelToPanels([], 'Live Controls');
 
-    expect(created.panelId).toBe('control-panel');
+    expect(created.panelId).toMatch(/^panel-/);
     expect(created.panels).toEqual([
       {
-        id: 'control-panel',
+        id: created.panelId,
         kind: 'control',
         title: 'Live Controls',
         visible: true,
@@ -106,8 +203,7 @@ describe('control panel authoring', () => {
   });
 
   it('builds a control widget bound directly to node and parameter', () => {
-    expect(buildControlWidgetSpec({ nodeId: 'node-a', parameter: makeParameter() })).toEqual({
-      id: 'control-widget:node-a:gain',
+    expect(buildControlWidgetDraft({ nodeId: 'node-a', parameter: makeParameter() })).toEqual({
       kind: 'parameter',
       binding: {
         kind: 'parameter',
@@ -121,14 +217,13 @@ describe('control panel authoring', () => {
 
   it('builds a control widget bound directly to a variable', () => {
     expect(
-      buildControlWidgetSpec({
+      buildControlWidgetDraft({
         variableName: 'center_freq',
         label: 'Center Frequency',
         inputKind: 'number',
         initialValue: 100,
       }),
     ).toEqual({
-      id: 'control-widget:variable:center_freq',
       kind: 'parameter',
       binding: {
         kind: 'variable',
@@ -137,7 +232,7 @@ describe('control panel authoring', () => {
       label: 'Center Frequency',
       inputKind: 'number',
     });
-    expect(getControlWidgetTargetLabel(buildControlWidgetSpec({
+    expect(getControlWidgetTargetLabel(buildControlWidgetDraft({
       variableName: 'center_freq',
       inputKind: 'number',
       initialValue: 100,
@@ -145,12 +240,13 @@ describe('control panel authoring', () => {
   });
 
   it('appends a widget to an existing control panel or creates one', () => {
-    const widget = buildControlWidgetSpec({ nodeId: 'node-a', parameter: makeParameter() });
+    const widget = buildControlWidgetDraft({ nodeId: 'node-a', parameter: makeParameter() });
     const panels: StudioPanelSpec[] = [
       {
         id: 'panel-a',
         nodeId: 'node-a',
         kind: 'series',
+        visualizationId: 'builtin.series',
         visible: true,
         previewOnCanvas: false,
       },
@@ -172,7 +268,7 @@ describe('control panel authoring', () => {
     expect(nextPanels[1]).toMatchObject({
       id: 'control-panel-1',
       kind: 'control',
-      widgets: [widget],
+      widgets: [{ ...widget, id: expect.any(String) }],
     });
 
     const createdPanels = addControlWidgetToPanels([panels[0]], {
@@ -183,13 +279,13 @@ describe('control panel authoring', () => {
     expect(createdPanels[1]).toMatchObject({
       kind: 'control',
       title: 'Controls',
-      widgets: [widget],
+      widgets: [{ ...widget, id: expect.any(String) }],
     });
   });
 
   it('supports editing and cleanup of control panels and widgets', () => {
-    const widgetA = buildControlWidgetSpec({ nodeId: 'node-a', parameter: makeParameter({ name: 'gain' }) });
-    const widgetB = buildControlWidgetSpec({ nodeId: 'node-b', parameter: makeParameter({ name: 'mix' }) });
+    const widgetA = fixtureWidget('widget-a', { nodeId: 'node-a', parameter: makeParameter({ name: 'gain' }) });
+    const widgetB = fixtureWidget('widget-b', { nodeId: 'node-b', parameter: makeParameter({ name: 'mix' }) });
     const panels: StudioPanelSpec[] = [
       {
         id: 'control-panel-1',
@@ -255,7 +351,7 @@ describe('control panel authoring', () => {
     expect((movedPanels[0] as Extract<StudioPanelSpec, { kind: 'control' }>).widgets).toEqual([]);
     expect((movedPanels[1] as Extract<StudioPanelSpec, { kind: 'control' }>).widgets).toEqual([widgetB, widgetA]);
 
-    const variableWidget = buildControlWidgetSpec({
+    const variableWidget = fixtureWidget('widget-c', {
       variableName: 'center_freq',
       label: 'Center',
       inputKind: 'number',

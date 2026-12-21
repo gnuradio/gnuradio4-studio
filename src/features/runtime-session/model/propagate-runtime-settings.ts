@@ -1,17 +1,21 @@
 import type { BlockDetails } from '../../../lib/api/block-details';
-import { setBlockSettings, type RuntimeSettingsObject } from '../../../lib/api/block-settings';
+import { scopedSettings } from './scoped-settings';
+import { type RuntimeSettingsObject } from '../../../lib/api/block-settings';
 import { editorNodeIdentity, type EditorGraphNode } from '../../graph-editor/model/types';
 import { shouldPropagateResolvedRuntimeSetting } from '../../inspector/runtime-settings-model';
 import type { ResolvedGraphVariables } from '../../variables/model/resolveGraphVariables';
 
 export async function propagateRuntimeSettings({
-  sessionId,
+  sessionId, execution, current, signal,
   submittedNodeIdentities,
   nodes,
   blockDetailsByType,
   parametersByNodeId,
 }: {
   sessionId: string;
+  execution: string;
+  signal?: AbortSignal;
+  current: (node: EditorGraphNode) => boolean;
   submittedNodeIdentities: ReadonlyMap<string, symbol>;
   nodes: readonly EditorGraphNode[];
   blockDetailsByType: ReadonlyMap<string, BlockDetails>;
@@ -43,7 +47,10 @@ export async function propagateRuntimeSettings({
       patch[parameter.name] = resolved.value;
     }
 
-    return Object.keys(patch).length > 0 ? [setBlockSettings(sessionId, node.instanceId, patch, 'staged')] : [];
+    return Object.keys(patch).length > 0 ? [scopedSettings({
+      sessionId, execution, signal, nodeId: node.instanceId, parameters: blockDetails.parameters,
+      current: () => current(node),
+    }).stage(patch)] : [];
   });
 
   await Promise.all(requests);

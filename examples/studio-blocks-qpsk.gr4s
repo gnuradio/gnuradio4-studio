@@ -1,6 +1,6 @@
 {
   "format": "gr4-studio.graph",
-  "version": 1,
+  "version": 2,
   "metadata": {
     "name": "studio-blocks-qpsk.gr4s",
     "description": "Pulse-shaped QPSK through carrier offset and Gaussian noise, followed by matched filtering, timing recovery, and carrier recovery.",
@@ -69,7 +69,8 @@
                 "#22d3ee"
               ]
             }
-          }
+          },
+          "visualizationId": "builtin.xy"
         },
         {
           "id": "rx_xy",
@@ -85,7 +86,8 @@
                 "#a78bfa"
               ]
             }
-          }
+          },
+          "visualizationId": "builtin.xy"
         },
         {
           "id": "spectrum",
@@ -105,7 +107,8 @@
                 "#4ade80"
               ]
             }
-          }
+          },
+          "visualizationId": "builtin.spectrum"
         }
       ],
       "variables": [
@@ -480,6 +483,25 @@
             "kind": "literal",
             "value": "-1.5"
           }
+        },
+        "stream": {
+          "contracts": [
+            {
+              "transport": "http_snapshot",
+              "payloadFormat": "series2d-xy-json-v1",
+              "wire": "json"
+            },
+            {
+              "transport": "http_poll",
+              "payloadFormat": "series2d-xy-json-v1",
+              "wire": "json"
+            },
+            {
+              "transport": "websocket",
+              "payloadFormat": "series2d-xy-json-v1",
+              "wire": "json"
+            }
+          ]
         }
       },
       {
@@ -537,6 +559,25 @@
             "kind": "literal",
             "value": "1.5"
           }
+        },
+        "stream": {
+          "contracts": [
+            {
+              "transport": "http_snapshot",
+              "payloadFormat": "series2d-xy-json-v1",
+              "wire": "json"
+            },
+            {
+              "transport": "http_poll",
+              "payloadFormat": "series2d-xy-json-v1",
+              "wire": "json"
+            },
+            {
+              "transport": "websocket",
+              "payloadFormat": "series2d-xy-json-v1",
+              "wire": "json"
+            }
+          ]
         }
       },
       {
@@ -627,6 +668,20 @@
             "kind": "literal",
             "value": false
           }
+        },
+        "stream": {
+          "contracts": [
+            {
+              "transport": "http_poll",
+              "payloadFormat": "dataset-xy-json-v1",
+              "wire": "json"
+            },
+            {
+              "transport": "websocket",
+              "payloadFormat": "dataset-xy-json-v1",
+              "wire": "binary"
+            }
+          ]
         }
       }
     ],

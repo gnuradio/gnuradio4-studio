@@ -5,7 +5,7 @@ import { serializeEditorSnapshot } from './document-serialization';
 
 const win = {} as Window;
 const snapshot = (name: string, text = 'draft'): EditorSnapshot => ({
-  metadata: { name, studioVariables: [{ id: 'var-1', name: 'gain', binding: { kind: 'literal', value: 2 } }] },
+  metadata: { name, studioPanels: [], studioVariables: [{ id: 'var-1', name: 'gain', binding: { kind: 'literal', value: 2 } }] },
   nodes: [{ instanceId: 'note', blockTypeId: 'studio::Note', displayName: 'Note', position: { x: 20, y: 30 },
     parameters: { text: { bindingKind: 'literal', value: text } } }],
   edges: [],
@@ -17,7 +17,11 @@ function setup(initial: unknown = null) {
     write: vi.fn(async (value) => { saved = value; }),
   };
   const warning = vi.fn();
-  return { storage, warning, recovery: createWorkspaceRecovery(win, storage, warning), saved: () => saved as WorkspaceCheckpoint };
+  return {
+    storage, warning, recovery: createWorkspaceRecovery(win, storage, warning),
+    saved: () => saved as WorkspaceCheckpoint,
+    writeSync: vi.fn((value: WorkspaceCheckpoint) => { saved = value; }),
+  };
 }
 
 beforeEach(() => {
@@ -106,16 +110,88 @@ describe('workspace recovery', () => {
     expect(warning).toHaveBeenCalledWith(expect.stringContaining('Some tabs'));
   });
 
-  it('does not overwrite unreadable or unsupported recovery storage', async () => {
-    const { storage, recovery, warning } = setup({ version: 99 });
-    expect(await recovery.restore()).toBeUndefined();
-    useGraphTabsStore.getState().initializeFromSnapshot(snapshot('Untitled.gr4s'));
+  it('identifies an unsupported graph version and still restores the valid tab', async () => {
+    const { recovery, saved } = setup();
+    await recovery.restore();
+    useGraphTabsStore.getState().initializeFromSnapshot(snapshot('valid.gr4s'));
     recovery.flush(useGraphTabsStore.getState());
-    expect(storage.write).not.toHaveBeenCalled();
-    expect(warning).toHaveBeenCalledWith(expect.stringContaining('could not be restored'));
+    const valid = saved().tabs[0];
+    const unsupported = { ...valid, content: JSON.stringify({ ...JSON.parse(valid.content), version: 99 }) };
+    const { recovery: restarted, warning } = setup({
+      version: 1, activeTabIndex: 0, tabs: [unsupported, valid],
+    });
+
+    const restored = await restarted.restore();
+    expect(restored?.tabs).toHaveLength(1);
+    expect(restored?.tabs[0].snapshot.metadata.name).toBe(valid.document.displayName);
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining('Unsupported graph document version: 99'));
   });
 
-  it('reports unavailable storage and write failures without interrupting editing', async () => {
+  it.each([
+    ['unsupported', '{"format":"gr4-studio.graph","version":1}'],
+    ['malformed', '{"format":"gr4-studio.graph","version":2}'],
+  ])('recovers subsequent edits when all saved documents are %s', async (_kind, content) => {
+    const initial = setup();
+    const store = useGraphTabsStore.getState();
+    store.initializeFromSnapshot(snapshot('Untitled.gr4s'));
+    const tab = useGraphTabsStore.getState().tabs[0];
+    initial.recovery.flush(useGraphTabsStore.getState());
+    const { storage, recovery, warning, saved, writeSync } = setup({
+      version: 1, activeTabIndex: 0, tabs: [{ ...initial.saved().tabs[0], content }],
+    });
+    storage.writeSync = writeSync;
+    expect((await recovery.restore())?.tabs).toEqual([]);
+    expect(warning).toHaveBeenCalledWith(expect.stringMatching(/restore/i));
+
+    store.updateTabSnapshot(tab.id, snapshot('Untitled.gr4s', 'scheduled edit'), { dirty: true });
+    recovery.schedule(useGraphTabsStore.getState());
+    await vi.advanceTimersByTimeAsync(250);
+    expect(storage.write).toHaveBeenCalledTimes(1);
+    expect(saved().tabs[0].content).toContain('scheduled edit');
+
+    store.updateTabSnapshot(tab.id, snapshot('Untitled.gr4s', 'final edit'), { dirty: true });
+    recovery.flush(useGraphTabsStore.getState(), true);
+    expect(storage.writeSync).toHaveBeenCalledOnce();
+    expect(storage.write).toHaveBeenCalledTimes(1);
+    const restored = await createWorkspaceRecovery(win, storage, vi.fn()).restore();
+    expect(restored?.tabs[0].snapshot.nodes[0].parameters.text.value).toBe('final edit');
+    expect(restored?.tabs[0].document.isDirty).toBe(true);
+  });
+
+  it.each([{ version: 99, activeTabIndex: 0, tabs: [] }, { version: 1, activeTabIndex: 'invalid', tabs: [] }])
+  ('preserves a malformed or unsupported recovery envelope', async (checkpoint) => {
+    const { storage, recovery, warning, writeSync } = setup(checkpoint);
+    storage.writeSync = writeSync;
+    expect(await recovery.restore()).toBeUndefined();
+    useGraphTabsStore.getState().initializeFromSnapshot(snapshot('Untitled.gr4s'));
+    recovery.schedule(useGraphTabsStore.getState());
+    await vi.advanceTimersByTimeAsync(250);
+    recovery.flush(useGraphTabsStore.getState(), true);
+    expect(storage.write).not.toHaveBeenCalled();
+    expect(writeSync).not.toHaveBeenCalled();
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining('The checkpoint is malformed or has an unsupported format. Tab recovery is unavailable.'));
+  });
+
+  it('reports genuine read failures and leaves existing storage untouched', async () => {
+    const warning = vi.fn();
+    const storage: WorkspaceStorage = {
+      read: vi.fn().mockRejectedValue(new Error('storage disabled')),
+      write: vi.fn(),
+      writeSync: vi.fn(),
+    };
+    const recovery = createWorkspaceRecovery(win, storage, warning);
+    expect(await recovery.restore()).toBeUndefined();
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining('Recovery storage could not be read. Tab recovery is unavailable.'));
+    useGraphTabsStore.getState().initializeFromSnapshot(snapshot('Untitled.gr4s'));
+    recovery.schedule(useGraphTabsStore.getState());
+    await vi.advanceTimersByTimeAsync(250);
+    recovery.flush(useGraphTabsStore.getState(), true);
+    expect(storage.write).not.toHaveBeenCalled();
+    expect(storage.writeSync).not.toHaveBeenCalled();
+    expect(useGraphTabsStore.getState().tabs).toHaveLength(1);
+  });
+
+  it('reports a failed write without interrupting editing', async () => {
     const { storage, recovery, warning } = setup();
     await recovery.restore();
     useGraphTabsStore.getState().initializeFromSnapshot(snapshot('Untitled.gr4s'));
@@ -123,8 +199,6 @@ describe('workspace recovery', () => {
     recovery.flush(useGraphTabsStore.getState());
     await Promise.resolve();
     expect(warning).toHaveBeenCalledWith(expect.stringContaining('could not be backed up'));
-    const read = vi.fn().mockRejectedValue(new Error('storage disabled'));
-    expect(await createWorkspaceRecovery(win, { ...storage, read }, warning).restore()).toBeUndefined();
     expect(useGraphTabsStore.getState().tabs).toHaveLength(1);
   });
 

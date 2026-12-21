@@ -1,6 +1,6 @@
 {
   "format": "gr4-studio.graph",
-  "version": 1,
+  "version": 2,
   "metadata": {
     "name": "studio-blocks-sidebands.gr4s",
     "description": "A 1.4 kHz AM carrier, a pulsed 3.2 kHz interferer, and broadband noise. Compare the live trace with phosphor persistence.",
@@ -73,7 +73,8 @@
                 "#4ade80"
               ]
             }
-          }
+          },
+          "visualizationId": "builtin.spectrum"
         },
         {
           "id": "persistence",
@@ -93,7 +94,8 @@
                 "#4ade80"
               ]
             }
-          }
+          },
+          "visualizationId": "builtin.phosphor"
         },
         {
           "id": "time",
@@ -113,7 +115,8 @@
                 "#4ade80"
               ]
             }
-          }
+          },
+          "visualizationId": "builtin.series"
         }
       ],
       "variables": [
@@ -544,6 +547,20 @@
             "kind": "literal",
             "value": false
           }
+        },
+        "stream": {
+          "contracts": [
+            {
+              "transport": "http_poll",
+              "payloadFormat": "dataset-xy-json-v1",
+              "wire": "json"
+            },
+            {
+              "transport": "websocket",
+              "payloadFormat": "dataset-xy-json-v1",
+              "wire": "binary"
+            }
+          ]
         }
       },
       {
@@ -621,6 +638,20 @@
             "kind": "literal",
             "value": "1800"
           }
+        },
+        "stream": {
+          "contracts": [
+            {
+              "transport": "http_poll",
+              "payloadFormat": "dataset-xy-json-v1",
+              "wire": "json"
+            },
+            {
+              "transport": "websocket",
+              "payloadFormat": "dataset-xy-json-v1",
+              "wire": "binary"
+            }
+          ]
         }
       },
       {
@@ -678,6 +709,25 @@
             "kind": "literal",
             "value": "AM"
           }
+        },
+        "stream": {
+          "contracts": [
+            {
+              "transport": "http_snapshot",
+              "payloadFormat": "series-window-json-v1",
+              "wire": "json"
+            },
+            {
+              "transport": "http_poll",
+              "payloadFormat": "series-window-json-v1",
+              "wire": "json"
+            },
+            {
+              "transport": "websocket",
+              "payloadFormat": "series-window-json-v1",
+              "wire": "json"
+            }
+          ]
         }
       }
     ],

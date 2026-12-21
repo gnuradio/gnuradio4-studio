@@ -67,6 +67,17 @@ describe('native document handles', () => {
     expect(() => documents.saveWorkspace({ version: 1, tabs: [{ content: 1 }] })).toThrow('Invalid');
     expect((await documents.loadWorkspace()).tabs[0].content).toBe('kept');
   });
+  it('allows the renderer to reject an individual malformed entry in a readable checkpoint', async () => {
+    const { documents, getWorkspacePath } = await setup();
+    const entry = { content: 'saved graph', document: {} };
+    documents.saveWorkspace({ version: 1, activeTabIndex: 0, tabs: [entry] });
+    await fs.writeFile(getWorkspacePath(), JSON.stringify({ version: 1, activeTabIndex: 1, tabs: [null, entry] }));
+    const restored = await documents.loadWorkspace();
+    expect(restored.tabs[0]).toBeNull();
+    expect(restored.tabs[1].content).toBe('saved graph');
+    await fs.writeFile(getWorkspacePath(), '{invalid');
+    expect(await documents.loadWorkspace()).toBe(false);
+  });
   it('opens a selected file and saves via an opaque handle, preserving permissions', async () => {
     const { file, documents } = await setup();
     const opened = await documents.open();

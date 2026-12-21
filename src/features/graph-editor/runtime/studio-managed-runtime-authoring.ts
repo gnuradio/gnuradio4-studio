@@ -1,3 +1,4 @@
+import { hidesProducerParameter } from './producer-contracts';
 import {
   buildStudioBindingView,
   lookupStudioKnownBlockBinding,
@@ -29,19 +30,10 @@ function isSupportedTransport(value: string): value is StudioTransportMode {
 }
 
 export function isDescriptorBasedBindingFamily(blockTypeId: string): boolean {
-  const binding = lookupStudioKnownBlockBinding(blockTypeId);
-  return Boolean(binding && binding.family !== 'image' &&
-    !(binding.family === 'series2d' && binding.payloadFormat === 'dataset-xy-json-v1' && !binding.parameters.sampleRate));
+  return hidesProducerParameter(blockTypeId, 'endpoint');
 }
 
-export function isDescriptorBindingHiddenParameter(blockTypeId: string, parameterName: string): boolean {
-  const binding = lookupStudioKnownBlockBinding(blockTypeId);
-  if (!binding) return false;
-  if (parameterName === 'topic') return true;
-  if (binding.family === 'waterfall' &&
-      ['x_min', 'x_max', 'y_min', 'y_max', 'x_label', 'y_label', 'series_labels'].includes(parameterName)) return true;
-  return isDescriptorBasedBindingFamily(blockTypeId) && parameterName === 'endpoint';
-}
+export const isDescriptorBindingHiddenParameter = hidesProducerParameter;
 
 export function getAuthoringParameterLabel(blockTypeId: string, parameterName: string, label: string): string {
   const binding = lookupStudioKnownBlockBinding(blockTypeId);

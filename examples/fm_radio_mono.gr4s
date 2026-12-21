@@ -1,6 +1,6 @@
 {
   "format": "gr4-studio.graph",
-  "version": 1,
+  "version": 2,
   "metadata": {
     "name": "fm_radio_mono.gr4s",
     "schedulerId": "gr::scheduler::SimpleMulti",
@@ -16,7 +16,8 @@
           "kind": "series2d",
           "title": "StudioPowerSpectrumSink",
           "visible": true,
-          "previewOnCanvas": false
+          "previewOnCanvas": false,
+          "visualizationId": "builtin.spectrum"
         },
         {
           "id": "studio-panel:gr__studio__StudioSeriesSink_float32__20",
@@ -24,7 +25,8 @@
           "kind": "series",
           "title": "StudioSeriesSink",
           "visible": true,
-          "previewOnCanvas": false
+          "previewOnCanvas": false,
+          "visualizationId": "builtin.series"
         },
         {
           "id": "control-panel",
@@ -33,6 +35,42 @@
           "visible": true,
           "previewOnCanvas": false,
           "widgets": []
+        },
+        {
+          "id": "studio-panel:gr__studio__StudioAudioSink_float32__21",
+          "nodeId": "gr__studio__StudioAudioSink_float32__21",
+          "kind": "audio",
+          "visualizationId": "builtin.audio",
+          "title": "StudioAudioSink",
+          "visible": true,
+          "previewOnCanvas": false
+        },
+        {
+          "id": "studio-panel:gr__studio__StudioPowerSpectrumSink_complex_float32___2",
+          "nodeId": "gr__studio__StudioPowerSpectrumSink_complex_float32___2",
+          "kind": "series2d",
+          "visualizationId": "builtin.spectrum",
+          "title": "StudioPowerSpectrumSink",
+          "visible": true,
+          "previewOnCanvas": false
+        },
+        {
+          "id": "studio-panel:gr__studio__StudioPowerSpectrumSink_complex_float32___2-copy-2",
+          "nodeId": "gr__studio__StudioPowerSpectrumSink_complex_float32___2-copy-2",
+          "kind": "series2d",
+          "visualizationId": "builtin.spectrum",
+          "title": "StudioPowerSpectrumSink",
+          "visible": true,
+          "previewOnCanvas": false
+        },
+        {
+          "id": "studio-panel:gr__studio__StudioSeriesSink_complex_float32___18",
+          "nodeId": "gr__studio__StudioSeriesSink_complex_float32___18",
+          "kind": "series",
+          "visualizationId": "builtin.series",
+          "title": "StudioSeriesSink",
+          "visible": true,
+          "previewOnCanvas": false
         }
       ],
       "variables": [
@@ -172,17 +210,46 @@
           "direction": "column",
           "children": [
             {
-              "kind": "pane",
-              "panelId": "studio-panel:gr__studio__StudioPowerSpectrumSink_float32__19"
+              "kind": "split",
+              "direction": "column",
+              "children": [
+                {
+                  "kind": "pane",
+                  "panelId": "studio-panel:gr__studio__StudioPowerSpectrumSink_float32__19"
+                },
+                {
+                  "kind": "pane",
+                  "panelId": "studio-panel:gr__studio__StudioSeriesSink_float32__20"
+                },
+                {
+                  "kind": "pane",
+                  "panelId": "control-panel"
+                }
+              ]
             },
             {
               "kind": "pane",
-              "panelId": "studio-panel:gr__studio__StudioSeriesSink_float32__20"
+              "panelId": "studio-panel:gr__studio__StudioAudioSink_float32__21"
             },
             {
               "kind": "pane",
-              "panelId": "control-panel"
+              "panelId": "studio-panel:gr__studio__StudioPowerSpectrumSink_complex_float32___2"
+            },
+            {
+              "kind": "pane",
+              "panelId": "studio-panel:gr__studio__StudioPowerSpectrumSink_complex_float32___2-copy-2"
+            },
+            {
+              "kind": "pane",
+              "panelId": "studio-panel:gr__studio__StudioSeriesSink_complex_float32___18"
             }
+          ],
+          "sizes": [
+            3,
+            1,
+            1,
+            1,
+            1
           ]
         },
         "activePanelId": "studio-panel:gr__studio__StudioPowerSpectrumSink_float32__19"
@@ -322,6 +389,20 @@
             "kind": "literal",
             "value": "0"
           }
+        },
+        "stream": {
+          "contracts": [
+            {
+              "transport": "http_poll",
+              "payloadFormat": "dataset-xy-json-v1",
+              "wire": "json"
+            },
+            {
+              "transport": "websocket",
+              "payloadFormat": "dataset-xy-json-v1",
+              "wire": "binary"
+            }
+          ]
         }
       },
       {
@@ -1010,6 +1091,20 @@
             "kind": "literal",
             "value": "0"
           }
+        },
+        "stream": {
+          "contracts": [
+            {
+              "transport": "http_poll",
+              "payloadFormat": "dataset-xy-json-v1",
+              "wire": "json"
+            },
+            {
+              "transport": "websocket",
+              "payloadFormat": "dataset-xy-json-v1",
+              "wire": "binary"
+            }
+          ]
         }
       },
       {
@@ -1107,6 +1202,25 @@
             "kind": "literal",
             "value": "0"
           }
+        },
+        "stream": {
+          "contracts": [
+            {
+              "transport": "http_snapshot",
+              "payloadFormat": "series-window-json-v1",
+              "wire": "json"
+            },
+            {
+              "transport": "http_poll",
+              "payloadFormat": "series-window-json-v1",
+              "wire": "json"
+            },
+            {
+              "transport": "websocket",
+              "payloadFormat": "series-window-json-v1",
+              "wire": "json"
+            }
+          ]
         }
       },
       {
@@ -1240,6 +1354,20 @@
             "kind": "literal",
             "value": "0"
           }
+        },
+        "stream": {
+          "contracts": [
+            {
+              "transport": "http_poll",
+              "payloadFormat": "dataset-xy-json-v1",
+              "wire": "json"
+            },
+            {
+              "transport": "websocket",
+              "payloadFormat": "dataset-xy-json-v1",
+              "wire": "binary"
+            }
+          ]
         }
       },
       {
@@ -1337,6 +1465,25 @@
             "kind": "literal",
             "value": "0"
           }
+        },
+        "stream": {
+          "contracts": [
+            {
+              "transport": "http_snapshot",
+              "payloadFormat": "series-window-json-v1",
+              "wire": "json"
+            },
+            {
+              "transport": "http_poll",
+              "payloadFormat": "series-window-json-v1",
+              "wire": "json"
+            },
+            {
+              "transport": "websocket",
+              "payloadFormat": "series-window-json-v1",
+              "wire": "json"
+            }
+          ]
         }
       },
       {
@@ -1418,6 +1565,15 @@
             "kind": "literal",
             "value": "gr::studio::StudioAudioSink<float32>#0"
           }
+        },
+        "stream": {
+          "contracts": [
+            {
+              "transport": "websocket",
+              "payloadFormat": "audio-float32-binary-v1",
+              "wire": "binary"
+            }
+          ]
         }
       }
     ],

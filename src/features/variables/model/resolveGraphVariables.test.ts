@@ -5,7 +5,7 @@ import { resolveGraphVariables } from './resolveGraphVariables';
 function makeDocument(): GraphDocument {
   return {
     format: 'gr4-studio.graph',
-    version: 1,
+    version: 2,
     metadata: {
       name: 'Graph',
       studio: {
@@ -127,7 +127,7 @@ describe('resolveGraphVariables', () => {
   it('reports unknown variables and cycles', () => {
     const document: GraphDocument = {
       format: 'gr4-studio.graph',
-      version: 1,
+      version: 2,
       metadata: {
         name: 'Graph',
         studio: {
