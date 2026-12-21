@@ -28,3 +28,21 @@ jobs:
 
       - name: Type check
         run: npx tsc -b
+
+      - name: Check SDK packaging
+        run: |
+          scratch=$(mktemp -d)
+          npm pack ./sdk --pack-destination "$scratch"
+          cd "$scratch"
+          npm init -y
+          npm install ./*.tgz typescript@5.7.3 esbuild@0.25.12 uplot@1.6.32
+          cp -r node_modules/@gnuradio/studio-visualization-sdk/examples .
+          cd examples
+          ../node_modules/.bin/tsc --strict --target ES2022 --module NodeNext --lib ES2022,DOM --outDir out test.mts iq/widget.mts standalone.mts waterfall.mts
+          node out/test.mjs
+          node build.mjs
+          for folder in dist/extensions/*/1.0.0; do
+            ../node_modules/.bin/gr4-approve-visualization --check dist/extensions "$(basename "$(dirname "$folder")")" 1.0.0
+            grep -qi 'MIT License' "$folder"/*.mjs
+          done
+          test ! -e dist/extensions/index.json

@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 2,
+  "id": "org.gnuradio.scalar-example",
+  "version": "1.0.0",
+  "studioApi": {
+    "major": 1,
+    "minMinor": 1
+  },
+  "visualizations": [
+    {
+      "id": "scalar",
+      "title": "Channel reading",
+      "entry": "widget.mjs",
+      "configVersion": 1
+    }
+  ],
+  "bindings": [
+    {
+      "id": "scalar",
+      "blockType": "gr::studio::StudioScalarSink<float32>",
+      "visualization": "scalar",
+      "contracts": [
+        {
+          "transport": "websocket",
+          "wire": "json",
+          "payloadFormat": "scalar-status-json-v1"
+        }
+      ]
+    }
+  ]
+}
