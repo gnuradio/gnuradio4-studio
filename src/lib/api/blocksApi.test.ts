@@ -19,9 +19,9 @@ describe('getBlocks', () => {
               category: 'Studio',
               parameters: [
                 {
-                  name: 'ui_constraints',
+                  name: 'calibration',
                   type: 'map',
-                  default: { panel: 'main', limits: [0, 1] },
+                  default: { channel: 'main', limits: [0, 1] },
                 },
                 {
                   name: 'values',
@@ -44,9 +44,9 @@ describe('getBlocks', () => {
         outputs: [],
         parameters: [
           {
-            name: 'ui_constraints',
+            name: 'calibration',
             type: 'map',
-            default: { panel: 'main', limits: [0, 1] },
+            default: { channel: 'main', limits: [0, 1] },
           },
           {
             name: 'values',

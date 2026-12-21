@@ -76,7 +76,6 @@ describe('control panel authoring', () => {
 
   it('infers control widget kinds from parameter metadata', () => {
     expect(inferControlWidgetInputKind(makeParameter({ valueType: 'bool' }))).toBe('boolean');
-    expect(inferControlWidgetInputKind(makeParameter({ valueType: 'float', uiHint: 'slider' }))).toBe('slider');
     expect(
       inferControlWidgetInputKind(
         makeParameter({
@@ -283,7 +282,7 @@ describe('control panel authoring', () => {
 describe('collection control widgets', () => {
   it.each(['float64_vector', 'bool_vector', 'std::vector<double>', 'gr::Tensor<float>'])
     ('uses list text rather than scalar controls for %s', (valueType) => {
-      const parameter = makeParameter({ valueType, uiHint: 'slider' });
+      const parameter = makeParameter({ valueType });
       expect(inferControlWidgetInputKind(parameter)).toBe('text');
       expect(getCompatibleControlWidgetInputKinds(parameter)).toEqual(['text']);
     });

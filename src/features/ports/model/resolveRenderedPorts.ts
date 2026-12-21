@@ -123,20 +123,10 @@ function toReactFlowHandleId(portId: string): string {
 }
 
 function renderHandleName(schemaPort: SchemaPort, index: number): string {
-  const template = schemaPort.handleNameTemplate;
-  if (template) {
-    return template.replace(/\$\{index\}/g, String(index));
-  }
-
-  return `${schemaPort.name}[${index}]`;
+  return renderHandlePortId(schemaPort, index);
 }
 
 function renderHandlePortId(schemaPort: SchemaPort, index: number): string {
-  const template = schemaPort.handleNameTemplate;
-  if (template) {
-    return template.replace(/\$\{index\}/g, String(index));
-  }
-
   return `${schemaPort.name}#${index}`;
 }
 
@@ -168,9 +158,9 @@ function explicitDynamicCount(
     }
   }
 
-  const renderPortCount = normalizePortCount(schemaPort.renderPortCount);
-  if (renderPortCount !== null) {
-    return clampDynamicCount(renderPortCount, schemaPort);
+  const currentPortCount = normalizePortCount(schemaPort.currentPortCount);
+  if (currentPortCount !== null) {
+    return clampDynamicCount(currentPortCount, schemaPort);
   }
 
   return exactDynamicCountFromSchema(schemaPort);

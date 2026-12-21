@@ -1,7 +1,10 @@
 const ADVANCED_PARAMETER_NAMES = new Set([
   'name',
   'compute_domain',
-  'ui_constraints',
+  'unique_name',
+  'input_chunk_size',
+  'output_chunk_size',
+  'stride',
   'disconnect_on_done',
 ]);
 
@@ -9,22 +12,12 @@ export function isAdvancedParameterName(name: string): boolean {
   return ADVANCED_PARAMETER_NAMES.has(name.trim().toLowerCase());
 }
 
-function normalizeHint(value: string | undefined): string {
-  return (value ?? '').trim().toLowerCase();
-}
-
-export function isAdvancedUiHint(uiHint: string | undefined): boolean {
-  const hint = normalizeHint(uiHint);
-  if (!hint) {
-    return false;
-  }
-
-  // Accept both token and free-form hint styles from varying backends.
-  return hint === 'advanced' || hint.includes('advanced');
+export function isAdvancedParameter({ name }: { name: string }): boolean {
+  return isAdvancedParameterName(name);
 }
 
 export function isReadOnlyRuntimeMutability(runtimeMutability: string | undefined): boolean {
-  const value = normalizeHint(runtimeMutability);
+  const value = runtimeMutability?.trim().toLowerCase();
   if (!value) {
     return false;
   }

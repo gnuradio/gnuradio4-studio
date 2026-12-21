@@ -1,3 +1,4 @@
+import { parseGraphDocument } from '../../graph-document/model/schema';
 import { describe, expect, it } from 'vitest';
 import { toGrctrlContentSubmission } from './toGrctrlPayload';
 import type { GraphDocument } from '../../graph-document/model/types';
@@ -327,15 +328,18 @@ describe('toGrctrlContentSubmission', () => {
     expect(submission.content).not.toContain('  title:');
   });
 
-  it('normalizes quoted ui_constraints map expressions into inline YAML map values', () => {
-    const submission = toGrctrlContentSubmission(makeDocument('graph', '"{}"'));
-    expect(submission.content).toContain('ui_constraints: {}');
-  });
-
-  it('serializes blank ui_constraints as an empty map instead of an empty string', () => {
-    const submission = toGrctrlContentSubmission(makeDocument('graph', ''));
-    expect(submission.content).toContain('ui_constraints: {}');
-    expect(submission.content).not.toContain('ui_constraints: ""');
+  it('keeps layout in Studio when reopening and exporting legacy documents', () => {
+    const legacy = makeDocument('graph', 'invalid layout expression');
+    legacy.graph.nodes[0].position = { x: 23, y: -17 };
+    const reopened = parseGraphDocument(legacy);
+    expect(reopened.graph.nodes[0].position).toEqual({ x: 23, y: -17 });
+    expect(reopened.graph.nodes[0].parameters).not.toHaveProperty('ui_constraints');
+    expect(reopened.graph.nodes[0].parameters).toHaveProperty('bind_port');
+    for (const graph of [legacy, reopened]) {
+      const { content } = toGrctrlContentSubmission(graph);
+      expect(content).not.toContain('ui_constraints');
+      expect(content).not.toContain('position:');
+    }
   });
 
   it('omits blank parameters from export instead of sending empty strings', () => {

@@ -219,7 +219,7 @@ export function resolveControlPanelWidgetBindings(input: {
     const blockDetails = input.blockDetailsByType.get(node.blockTypeId);
     const parameterMeta = blockDetails?.parameters.find((parameter) => parameter.name === binding.parameterName);
     const enumOptions = widget.enumOptions ?? parameterMeta?.enumChoices ?? parameterMeta?.enumOptions;
-    const enumLabels = widget.enumLabels ?? parameterMeta?.enumLabels;
+    const enumLabels = widget.enumLabels;
     if (parameterMeta && !isCompatibleWidget(widget, parameterMeta)) {
       return {
         id: widget.id,
