@@ -8,6 +8,7 @@
     import React from 'react';
     import { createRoot } from 'react-dom/client';
     import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+    import { ControlPanelView } from '/src/features/control-panels/control-panel-view.tsx';
     import { InspectorPanel } from '/src/features/inspector/inspector-panel.tsx';
     import { mapBlockDetailsDto } from '/src/lib/api/block-details.ts';
     import { resolveGraphPorts } from '/src/features/ports/model/resolveGraphPorts.ts';
@@ -23,7 +24,16 @@
     useGraphTabsStore.getState().initializeFromSnapshot({metadata:{name:'Inspector acceptance'},nodes:[],edges:[]});
     const tabId = useGraphTabsStore.getState().activeTabId;
     useRuntimeSessionStore.getState().ensureTabContext(tabId);
-    window.inspectorTest = {useEditorStore, useRuntimeSessionStore, themeManager, tabId};
+    const controls = document.createElement('div');
+    const controlRoot = createRoot(controls);
+    const controlClient = new QueryClient();
+    function showControl(widget) {
+      controls.id = 'test-control';
+      document.body.prepend(controls);
+      controlRoot.render(React.createElement(QueryClientProvider, {client:controlClient},
+        React.createElement(ControlPanelView, {widgets:[widget]})));
+    }
+    window.inspectorTest = {useEditorStore, useRuntimeSessionStore, themeManager, tabId, showControl};
     const blockDetailsByType = new Map(window.acceptanceCatalog.map(block => [block.id, mapBlockDetailsDto(block)]));
     const canvas = new URLSearchParams(location.search).has('canvas');
     const {ReactFlowProvider} = await import('@xyflow/react');

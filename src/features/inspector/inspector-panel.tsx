@@ -10,10 +10,12 @@ import { useRuntimeBlockSettings } from './hooks/use-runtime-block-settings';
 import { useSchedulersQuery } from './hooks/use-schedulers-query';
 import {
   parseRuntimeSettingsArray,
+  runtimeWriteRestriction,
   runtimeSettingToGraphLiteral,
   resolveRuntimeSettingsAvailability,
   toRuntimeSettingsErrorMessage,
 } from './runtime-settings-model';
+import { editorNodeIdentity } from '../graph-editor/model/types';
 import { useEditorStore } from '../graph-editor/store/editorStore';
 import { useGraphTabsStore, type EditorSnapshot } from '../graph-tabs/store/graphTabsStore';
 import type { ApplicationMode } from '../graph-document/model/studio-workspace';
@@ -44,19 +46,6 @@ import { SessionDetails } from './session-details';
 
 type InspectorTabId = 'selection' | 'graph' | 'session';
 
-const LOCAL_PLOT_SETTING_NAMES = new Set([
-  'autoscale',
-  'persistence',
-  'phosphor_intensity',
-  'phosphor_decay_ms',
-  'x_min',
-  'x_max',
-  'y_min',
-  'y_max',
-  'z_min',
-  'z_max',
-]);
-
 function EmptyState({ children }: { children: ReactNode }) {
   return (
     <div className="py-2 text-xs text-slate-400">
@@ -78,18 +67,29 @@ function RuntimeSettingsSection({
     | undefined;
   blockDetails?: BlockDetails;
 }) {
-  const updateNodeParameters = useEditorStore((state) => state.updateNodeParameters);
   const updateNodeParameterBindings = useEditorStore((state) => state.updateNodeParameterBindings);
   const selectedNodeRuntimeName = selectedBlock?.instanceId;
+  const submitted = selectedBlock?.[editorNodeIdentity] &&
+    runtimeContext?.submittedNodeIdentities?.get(selectedBlock.instanceId) === selectedBlock[editorNodeIdentity];
   const availability = resolveRuntimeSettingsAvailability({
     session: runtimeContext?.session,
     sessionId: runtimeContext?.sessionId,
     selectedNodeRuntimeName,
-    graphDriftState,
+    graphDriftState: !submitted && graphDriftState === 'in-sync' ? 'unknown' : graphDriftState,
   });
   const sessionId = availability.state === 'ready' ? availability.sessionId : undefined;
   const uniqueName = availability.state === 'ready' ? availability.uniqueName : undefined;
-  const { query, mutation } = useRuntimeBlockSettings(sessionId, uniqueName, availability.state === 'ready');
+  const parameterMetaByName = useMemo(
+    () =>
+      new Map<string, BlockParameterMeta>(
+        (blockDetails?.parameters ?? []).map((parameter) => [parameter.name, parameter]),
+      ),
+    [blockDetails],
+  );
+
+  const { query, mutation, refresh, target, executionId } = useRuntimeBlockSettings(
+    sessionId, uniqueName, availability.state === 'ready', (name) => parameterMetaByName.get(name),
+  );
   const [draftValues, setDraftValues] = useState<Record<string, string | boolean>>({});
   const [saveError, setSaveError] = useState<string | null>(null);
   const [applyMessage, setApplyMessage] = useState<string | null>(null);
@@ -114,13 +114,18 @@ function RuntimeSettingsSection({
     setDraftValues(nextDraft);
     setSaveError(null);
     setApplyMessage(null);
-  }, [query.data, uniqueName]);
+  }, [query.data, query.dataUpdatedAt, uniqueName]);
 
   const savePatch = async (name: string, value: RuntimeSettingsValue) => {
     if (!sessionId || !uniqueName) {
       return;
     }
 
+    const restriction = runtimeWriteRestriction(parameterMetaByName.get(name));
+    if (restriction) {
+      setSaveError(restriction);
+      return;
+    }
     const proposedValues = { ...query.data, [name]: value };
     const errors = validateStudioProperties(selectedBlock?.blockTypeId ?? '',
       Object.fromEntries(Object.entries(proposedValues)
@@ -133,46 +138,25 @@ function RuntimeSettingsSection({
     setSaveError(null);
     try {
       await mutation.mutateAsync({
+        target,
         patch: {
           [name]: value,
         },
         mode: 'staged',
       });
-      if (
-        selectedBlock &&
-        LOCAL_PLOT_SETTING_NAMES.has(name.trim().toLowerCase()) &&
-        (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' || value === null)
-      ) {
-        updateNodeParameterBindings(selectedBlock.instanceId, {
-          [name]: {
-            kind: 'literal',
-            value,
-          },
-        });
-      }
     } catch (error) {
       setSaveError(toRuntimeSettingsErrorMessage(error));
-      throw error;
     }
   };
 
   const runtimeValues = query.data ?? {};
-  const parameterMetaByName = useMemo(
-    () =>
-      new Map<string, BlockParameterMeta>(
-        (blockDetails?.parameters ?? []).map((parameter) => [parameter.name, parameter]),
-      ),
-    [blockDetails],
-  );
-
-  const editableEntries: Array<[string, RuntimeSettingsValue]> = [];
+  const runtimeEntries: Array<[string, RuntimeSettingsValue]> = [];
   const advancedEntries: Array<[string, RuntimeSettingsValue]> = [];
 
   Object.entries(runtimeValues)
     .sort(([left], [right]) => left.localeCompare(right))
     .forEach(([name, value]) => {
       if (isDescriptorBindingHiddenParameter(selectedBlock?.blockTypeId ?? '', name)) return;
-      const parameterMeta = parameterMetaByName.get(name);
       const advanced =
         isAdvancedParameterName(name);
 
@@ -181,12 +165,7 @@ function RuntimeSettingsSection({
         return;
       }
 
-      if (parameterMeta && parameterMeta.mutable && !parameterMeta.readOnly) {
-        editableEntries.push([name, value]);
-        return;
-      }
-
-      return;
+      runtimeEntries.push([name, value]);
     });
 
   const applicableGraphPatch = useMemo(() => {
@@ -194,15 +173,15 @@ function RuntimeSettingsSection({
       return {};
     }
 
-    const nextPatch: Record<string, string> = {};
+    const nextPatch: Record<string, { kind: 'literal'; value: string }> = {};
     for (const [name, value] of Object.entries(query.data)) {
       const parameterMeta = parameterMetaByName.get(name);
-      if (!parameterMeta || parameterMeta.readOnly || !parameterMeta.mutable) {
+      if (runtimeWriteRestriction(parameterMeta) || isDescriptorBindingHiddenParameter(selectedBlock.blockTypeId, name)) {
         continue;
       }
       const literal = runtimeSettingToGraphLiteral(value);
       if (literal !== undefined) {
-        nextPatch[name] = literal;
+        nextPatch[name] = { kind: 'literal', value: literal };
       }
     }
 
@@ -220,13 +199,15 @@ function RuntimeSettingsSection({
       return;
     }
 
-    updateNodeParameters(selectedBlock.instanceId, applicableGraphPatch);
+    updateNodeParameterBindings(selectedBlock.instanceId, applicableGraphPatch);
     setApplyMessage(`Applied ${entries.length} runtime value${entries.length === 1 ? '' : 's'} to graph properties.`);
   };
 
-  const renderRuntimeValue = (name: string, value: RuntimeSettingsValue, editable: boolean) => {
+  const renderRuntimeValue = (name: string, value: RuntimeSettingsValue) => {
     const parameterMeta = parameterMetaByName.get(name);
-    const typeLabel = parameterMeta?.valueType ?? typeof value;
+    const restriction = runtimeWriteRestriction(parameterMeta);
+    const editable = !restriction;
+    const typeLabel = [parameterMeta?.valueType ?? typeof value, restriction].filter(Boolean).join(' · ');
     const enumChoices = studioPropertyChoices(selectedBlock?.blockTypeId ?? '', name) ?? parameterMeta?.enumChoices ?? [];
     const hasEnumChoices = enumChoices.length > 0;
 
@@ -373,7 +354,7 @@ function RuntimeSettingsSection({
     return (
       <div key={name} className="space-y-1">
         <p className="text-sm text-slate-300">{getAuthoringParameterLabel(selectedBlock?.blockTypeId ?? '', name, name)}</p>
-        <p className="text-xs text-slate-400">nested object</p>
+        <p className="text-xs text-slate-400">{restriction ?? 'Structured value'}</p>
         <pre className="whitespace-pre-wrap [overflow-wrap:anywhere] rounded bg-slate-950/70 p-2 text-xs text-slate-300">
           {JSON.stringify(value, null, 2)}
         </pre>
@@ -397,28 +378,31 @@ function RuntimeSettingsSection({
       {availability.state === 'ready' && (
         <>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs text-slate-400" title="Edits target the linked session. Use Apply to graph to copy editable values to the document. Tab-local plot settings retain their existing synchronization behavior.">
+            <span className="text-xs text-slate-400" title="Edits target the linked session. Use Apply to graph to copy editable values to the document. Refresh to check the current values after a change is accepted.">
               Live session settings
             </span>
             <button type="button" className="inspector-button" aria-label="About runtime edits"
-              title="Edits target the linked session. Apply to graph copies editable values into the document. Tab-local plot settings also synchronize with the graph."
+              title="Edits target the linked session. Apply to graph copies editable values into the document. An accepted change may still be pending. Refresh to check the current values."
               onClick={() => setShowHelp((current) => !current)} aria-expanded={showHelp}>?</button>
           </div>
           {showHelp && <p className="text-xs text-slate-400">
             Edits target the linked session. Apply to graph copies editable values into the document.
-            Tab-local plot settings also synchronize with the graph.
+            An accepted change may still be pending. Refresh to check the current values.
           </p>}
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={applyRuntimeToGraph}
               disabled={query.isFetching || mutation.isPending || Object.keys(applicableGraphPatch).length === 0}
               className="inspector-button">Apply to graph</button>
-            <button type="button" onClick={() => { void query.refetch(); }}
+            <button type="button" onClick={() => { void refresh(); }}
               disabled={query.isFetching || mutation.isPending} className="inspector-button">Refresh</button>
           </div>
         </>
       )}
 
-      {availability.state === 'ready' && query.isPending && (
+      {availability.state === 'ready' && !executionId && (
+        <p className="text-xs text-slate-400">Waiting for a verified running session.</p>
+      )}
+      {availability.state === 'ready' && executionId && query.isPending && (
         <p className="text-base text-slate-400">Loading runtime settings...</p>
       )}
 
@@ -440,13 +424,13 @@ function RuntimeSettingsSection({
             {mutation.isPending ? 'Saving…' : 'Refreshing…'}
           </p>}
 
-          {editableEntries.length === 0 && advancedEntries.length === 0 && (
-            <p className="text-base text-slate-400">No live-editable runtime settings available for this block.</p>
+          {runtimeEntries.length === 0 && advancedEntries.length === 0 && (
+            <p className="text-base text-slate-400">No runtime settings available for this block.</p>
           )}
 
-          {editableEntries.length > 0 && (
+          {runtimeEntries.length > 0 && (
             <div className="space-y-2">
-              {editableEntries.map(([name, value]) => renderRuntimeValue(name, value, true))}
+              {runtimeEntries.map(([name, value]) => renderRuntimeValue(name, value))}
             </div>
           )}
 
@@ -456,7 +440,7 @@ function RuntimeSettingsSection({
                 Runtime metadata ({advancedEntries.length})
               </summary>
               <div className="mt-2 space-y-2">
-                {advancedEntries.map(([name, value]) => renderRuntimeValue(name, value, false))}
+                {advancedEntries.map(([name, value]) => renderRuntimeValue(name, value))}
               </div>
             </details>
           )}

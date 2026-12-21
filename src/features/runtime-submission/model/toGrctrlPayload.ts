@@ -86,7 +86,8 @@ function renderFloatScalar(rawValue: JsonPrimitive | undefined): string | undefi
     if (!Number.isFinite(rawValue)) {
       return undefined;
     }
-    return Number.isInteger(rawValue) ? `${rawValue}.0` : String(rawValue);
+    const text = String(rawValue);
+    return /[.eE]/.test(text) ? text : `${text}.0`;
   }
 
   if (typeof rawValue !== 'string') {
@@ -102,7 +103,8 @@ function renderFloatScalar(rawValue: JsonPrimitive | undefined): string | undefi
 }
 
 function yamlTagForParameter(parameterMeta: BlockParameterMeta | undefined): string | undefined {
-  const normalized = parameterMeta?.valueType?.trim().toLowerCase() ?? '';
+  const declared = parameterMeta?.declaredType?.split('[')[0];
+  const normalized = (declared?.endsWith('_vector') ? declared : parameterMeta?.valueType)?.trim().toLowerCase() ?? '';
   if (!normalized) {
     return undefined;
   }
@@ -142,6 +144,8 @@ function yamlTagForParameter(parameterMeta: BlockParameterMeta | undefined): str
     return '!!complex32';
   }
 
+  if (/^u?int(8|16|32|64)_vector$/.test(normalized)) return '!!' + normalized.split('_')[0];
+  if (normalized === 'str_vector') return '!!str';
   if (normalized === 'int_vector') {
     return '!!int64';
   }
@@ -154,23 +158,6 @@ function yamlTagForParameter(parameterMeta: BlockParameterMeta | undefined): str
     return '!!str';
   }
 
-  if (normalized === 'float_vector') {
-    // Older control-plane versions collapse float32 and float64 vectors to
-    // "float_vector". Keep this compatibility path narrow so unrelated
-    // std::vector<float> settings, such as FIR taps, are not retagged as
-    // float64.
-    const knownDoubleVectorParameters = new Set([
-      'frequency',
-      'rx_bandwidths',
-      'rx_gains',
-      'tx_bandwidths',
-      'tx_gains',
-      'dc_offset',
-      'iq_balance',
-    ]);
-    return parameterMeta && knownDoubleVectorParameters.has(parameterMeta.name) ? '!!float64' : undefined;
-  }
-
   return undefined;
 }
 
@@ -181,12 +168,43 @@ function shouldApplySequenceTag(trimmed: string): boolean {
   return trimmed.startsWith('[') || trimmed.startsWith('- ');
 }
 
+function complexLiteral(value: unknown): string {
+  if (!value || typeof value !== 'object' || !('real' in value) || !('imag' in value) ||
+      !Number.isFinite(value.real) || !Number.isFinite(value.imag)) {
+    throw new Error('A complex setting needs finite real and imaginary parts.');
+  }
+  return `(${value.real}, ${value.imag})`;
+}
+
 function renderParameterValue(
   rawValue: JsonPrimitive | undefined,
   parameterMeta?: BlockParameterMeta,
 ): string {
   const trimmed = typeof rawValue === 'string' ? rawValue.trim() : String(rawValue ?? '').trim();
   const yamlTag = yamlTagForParameter(parameterMeta);
+  const declared = parameterMeta?.declaredType;
+  if (declared === 'str' || parameterMeta?.valueType === 'string') {
+    return encodeYamlString(String(rawValue ?? ''));
+  }
+  if (declared === 'int64' || declared === 'uint64') {
+    if (typeof rawValue === 'number' && !Number.isSafeInteger(rawValue)) {
+      throw new Error('Enter a 64-bit integer as exact decimal text.');
+    }
+    if (/^[+-]?\d+$/.test(trimmed)) {
+      return `!!${declared} ${trimmed.replace(/^\+/, '')}`;
+    }
+  }
+  if (trimmed.startsWith('{')) {
+    if (declared === 'map') return JSON.stringify(JSON.parse(trimmed));
+    if (declared === 'complex32' || declared === 'complex64') {
+      return `!!${declared} ${complexLiteral(JSON.parse(trimmed))}`;
+    }
+  }
+  // Core parses the comma inside a complex pair as a separator in flow sequences.
+  if ((yamlTag === '!!complex32' || yamlTag === '!!complex64') && /^\[\s*\{/.test(trimmed)) {
+    const values: unknown[] = JSON.parse(trimmed);
+    return [yamlTag, ...values.map(item => '  - ' + complexLiteral(item))].join('\n');
+  }
   if (yamlTag && shouldApplySequenceTag(trimmed)) {
     return `${yamlTag} ${trimmed}`;
   }
@@ -384,7 +402,7 @@ function buildRuntimeGraph(
   return expandVirtualRoutes({ nodes, edges });
 }
 
-function shouldOmitParameter(name: string, rawValue: JsonPrimitive | undefined): boolean {
+function shouldOmitParameter(name: string, rawValue: JsonPrimitive | undefined, parameterMeta?: BlockParameterMeta): boolean {
   if (name === 'ui_constraints') return true;
 
   if (rawValue === null || rawValue === undefined) {
@@ -392,13 +410,15 @@ function shouldOmitParameter(name: string, rawValue: JsonPrimitive | undefined):
   }
 
   if (typeof rawValue === 'string') {
+    if (parameterMeta?.declaredType === 'str' || parameterMeta?.valueType === 'string') return false;
     return rawValue.trim().length === 0;
   }
 
   return false;
 }
 
-function shouldOmitParameterForBlock(blockTypeId: string, name: string, rawValue: JsonPrimitive | undefined): boolean {
+function shouldOmitParameterForBlock(blockTypeId: string, name: string, rawValue: JsonPrimitive | undefined,
+  parameterMeta?: BlockParameterMeta): boolean {
   if (isDescriptorBindingHiddenParameter(blockTypeId, name)) {
     return true;
   }
@@ -411,7 +431,7 @@ function shouldOmitParameterForBlock(blockTypeId: string, name: string, rawValue
     return true;
   }
 
-  return shouldOmitParameter(name, rawValue);
+  return shouldOmitParameter(name, rawValue, parameterMeta);
 }
 
 function indent(lines: string[], spaces = 2): string[] {
@@ -491,15 +511,16 @@ function serializeGraphDocumentToInlineGrc(
           const resolvedParameter = resolved.parametersByNodeId[node.id]?.[name];
           const fallbackValue = parameter.kind === 'literal' ? parameter.value : undefined;
           const parameterValue = resolvedParameter?.state === 'resolved' ? resolvedParameter.value : fallbackValue;
-          if (shouldOmitParameterForBlock(node.blockType, name, parameterValue)) {
+          const parameterMeta = blockDetails?.parameters.find((candidate) => candidate.name === name);
+          if (shouldOmitParameterForBlock(node.blockType, name, parameterValue, parameterMeta)) {
             return;
           }
-          const parameterMeta = blockDetails?.parameters.find((candidate) => candidate.name === name);
           // Saved documents can still carry fields that reflection now marks read-only.
           if (parameterMeta && (parameterMeta.readOnly || !parameterMeta.mutable)) {
             return;
           }
-          lines.push(...indent([`    ${name}: ${renderParameterValue(parameterValue, parameterMeta)}`]));
+          const rendered = renderParameterValue(parameterValue, parameterMeta);
+          lines.push(...indent(`${name}: ${rendered}`.split('\n'), 6));
         });
       }
     });

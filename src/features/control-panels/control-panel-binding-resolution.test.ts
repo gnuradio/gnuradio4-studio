@@ -1,15 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import type { BlockDetails } from '../../lib/api/block-details';
-import type { EditorGraphNode } from '../graph-editor/model/types';
+import { editorNodeIdentity, type EditorGraphNode } from '../graph-editor/model/types';
 import {
   resolveControlPanelWidgetBindings,
   type ResolvedControlWidget,
 } from './control-panel-binding-resolution';
 import type { StudioControlPanelSpec } from '../graph-document/model/studio-workspace';
 
+const identity = Symbol('submitted');
+
 function makeNode(overrides: Partial<EditorGraphNode> = {}): EditorGraphNode {
   return {
     instanceId: 'node-a',
+    [editorNodeIdentity]: identity,
     blockTypeId: 'gr4.example.Sink',
     displayName: 'Example Sink',
     parameters: {
@@ -72,6 +75,7 @@ function makeRuntime(overrides: Partial<RuntimeInput> = {}): RuntimeInput {
     sessionId: 'session-a',
     executionState: 'running' as const,
     variableTargetsKnown: true,
+    submittedNodeIdentities: new Map([['node-a', identity]]),
     graphDriftState: 'in-sync' as const,
     ...overrides,
   };
@@ -112,6 +116,30 @@ describe('resolveControlPanelWidgetBindings', () => {
 
     expectState(result, 'ready');
     expect(result[0]?.reason).toContain('running and in sync');
+  });
+
+  it.each([
+    { updatePolicy: 'stopped' }, { updatePolicy: 'topology' }, { updatePolicy: 'future' },
+    { readOnly: true }, { mutable: false }, undefined,
+  ])('disables restricted or unknown vector bindings (%j)', (policy) => {
+    const result = resolveControlPanelWidgetBindings({
+      panel: makePanel({ inputKind: 'text' }),
+      nodeById: new Map([['node-a', makeNode()]]),
+      blockDetailsByType: policy ? new Map([['gr4.example.Sink', makeBlockDetails({ valueType: 'int_vector', ...policy })]]) : new Map(),
+      runtime: makeRuntime(),
+    });
+    expectState(result, 'restricted');
+    expect(result[0].reason).toMatch(/new run|Read-only|Unknown|unavailable/);
+  });
+
+  it('refuses a recycled node ID even when its settings match', () => {
+    const result = resolveControlPanelWidgetBindings({
+      panel: makePanel(),
+      nodeById: new Map([['node-a', makeNode({ [editorNodeIdentity]: Symbol() })]]),
+      blockDetailsByType: new Map([['gr4.example.Sink', makeBlockDetails()]]),
+      runtime: makeRuntime(),
+    });
+    expectState(result, 'stale');
   });
 
   it('marks a missing node as missing_node', () => {

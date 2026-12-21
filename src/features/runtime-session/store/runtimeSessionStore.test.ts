@@ -21,11 +21,11 @@ import {
   stopSession,
   type SessionRecord,
 } from '../../../lib/api/sessionsApi';
-import { useRuntimeSessionStore } from './runtimeSessionStore';
+import { settingsExecutionId, useRuntimeSessionStore } from './runtimeSessionStore';
 import { useEditorStore } from '../../graph-editor/store/editorStore';
 import { graphDocumentFromEditor } from '../../graph-document/model/fromEditor';
 import { buildCurrentGraphSubmissionFromEditorSnapshot } from '../../runtime-submission/model/current-graph-submission';
-import { propagateRuntimeSettings } from '../model/propagate-runtime-settings';
+import { createExpressionHistory, propagateRuntimeSettings } from '../model/propagate-runtime-settings';
 import { resolveGraphVariables } from '../../variables/model/resolveGraphVariables';
 
 function graphDocument(name: string) {
@@ -85,6 +85,20 @@ describe('runtimeSessionStore (sessions-only model)', () => {
   afterEach(() => {
     vi.clearAllMocks();
     vi.restoreAllMocks();
+  });
+
+  it('requires a matching, verified running execution for settings even if the tab still says running', () => {
+    const session: SessionRecord = {
+      id: 'session', executionId: 'first', state: 'running', name: 'demo', createdAt: '', updatedAt: '', lastError: null,
+    };
+    const context = { ...useRuntimeSessionStore.getState().contextsByTabId['tab-1'], sessionId: session.id, session };
+    expect(settingsExecutionId(context)).toBe('first');
+    expect(settingsExecutionId({ ...context, sessionId: 'other' })).toBeUndefined();
+    expect(settingsExecutionId({ ...context, session: { ...session, executionId: undefined } })).toBeUndefined();
+    expect(settingsExecutionId({ ...context, session: { ...session, state: 'stopped' } })).toBeUndefined();
+    expect(settingsExecutionId({ ...context, lastActionStatus: 'error' })).toBeUndefined();
+    expect(settingsExecutionId({ ...context, busy: true, lastAction: 'restart' })).toBeUndefined();
+    expect(settingsExecutionId({ ...context, session: { ...session, executionId: 'second' } })).toBe('second');
   });
 
   it('ensureTabContext is idempotent for an existing tab context', () => {
@@ -854,12 +868,16 @@ describe('runtimeSessionStore (sessions-only model)', () => {
       const snapshot = editor().getGraphSnapshot();
       return runtime().runTab('tab-1', graphDocumentFromEditor(snapshot), { blockDetailsByType, editorNodes: snapshot.nodes });
     };
+    const history = createExpressionHistory();
+    const target = Symbol();
     const propagate = async () => {
       const context = runtime().contextsByTabId['tab-1'];
       const snapshot = editor().getGraphSnapshot();
       const { parametersByNodeId } = resolveGraphVariables(graphDocumentFromEditor(snapshot));
       expect(context.session?.state).toBe('running');
       await propagateRuntimeSettings({
+        history, target, executionId: 'run', submittedParametersByNodeId: {},
+        isCurrent: () => true, verifyExecution: async () => true,
         sessionId: context.sessionId!,
         submittedNodeIdentities: context.submittedNodeIdentities!,
         nodes: snapshot.nodes,
@@ -877,7 +895,7 @@ describe('runtimeSessionStore (sessions-only model)', () => {
     expect(await propagate()).toEqual([post('gain_a', 2), post('gain_b', 17), post('gain_c', 5)]);
 
     expect(editor().renameNodeInstanceId('gain_a', 'renamed')).toEqual({ ok: true, instanceId: 'renamed' });
-    expect.soft(await propagate()).toEqual([post('gain_b', 17), post('gain_c', 5)]);
+    expect(await propagate()).toEqual([]);
 
     expect(editor().renameNodeInstanceId('gain_b', 'gain_a')).toEqual({ ok: true, instanceId: 'gain_a' });
     editor().updateNodeParameterBinding('gain_c', 'gain', { kind: 'expression', expr: '9' });

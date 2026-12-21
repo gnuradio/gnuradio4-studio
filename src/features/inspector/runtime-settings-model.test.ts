@@ -4,8 +4,7 @@ import {
   parseRuntimeSettingsArray,
   runtimeSettingToGraphLiteral,
   resolveRuntimeSettingsAvailability,
-  shouldApplyRuntimeSettingImmediately,
-  shouldPropagateResolvedRuntimeSetting,
+  runtimeWriteRestriction,
   toRuntimeSettingsErrorMessage,
 } from './runtime-settings-model';
 
@@ -148,27 +147,28 @@ describe('runtime-settings-model', () => {
     ).toBe('Timed out while waiting for the runtime settings reply.');
   });
 
-  it('applies live visualization settings immediately', () => {
-    expect(shouldApplyRuntimeSettingImmediately('autoscale')).toBe(true);
-    expect(shouldApplyRuntimeSettingImmediately('update_ms')).toBe(true);
-    expect(shouldApplyRuntimeSettingImmediately('poll_ms')).toBe(true);
-    expect(shouldApplyRuntimeSettingImmediately('persistence')).toBe(true);
-    expect(shouldApplyRuntimeSettingImmediately('phosphor_intensity')).toBe(true);
-    expect(shouldApplyRuntimeSettingImmediately('phosphor_decay_ms')).toBe(true);
-    expect(shouldApplyRuntimeSettingImmediately('x_min')).toBe(true);
-    expect(shouldApplyRuntimeSettingImmediately('x_max')).toBe(true);
-    expect(shouldApplyRuntimeSettingImmediately('y_min')).toBe(true);
-    expect(shouldApplyRuntimeSettingImmediately('y_max')).toBe(true);
-    expect(shouldApplyRuntimeSettingImmediately('z_min')).toBe(true);
-    expect(shouldApplyRuntimeSettingImmediately('z_max')).toBe(true);
-    expect(shouldApplyRuntimeSettingImmediately('sample_rate')).toBe(false);
-    expect(shouldApplyRuntimeSettingImmediately('endpoint')).toBe(false);
-  });
+  it.each(['stride', 'input_chunk_size', 'output_chunk_size', 'disconnect_on_done'])(
+    'uses reflected permissions independently of advanced grouping for %s', name => {
+      const setting = { name, label: name, mutable: true, readOnly: false, uiHint: 'advanced', valueKind: 'scalar' as const };
+      expect(runtimeWriteRestriction(setting)).toBeUndefined();
+      expect(runtimeWriteRestriction({ ...setting, mutable: false })).toMatch(/Read-only/);
+      expect(runtimeWriteRestriction({ ...setting, updatePolicy: 'stopped' })).toMatch(/new run/);
+      expect(runtimeWriteRestriction({ ...setting, updatePolicy: 'topology' })).toMatch(/new run/);
+    },
+  );
 
-  it('propagates resolved expression settings for live variable controls', () => {
-    expect(shouldPropagateResolvedRuntimeSetting({ name: 'alpha', bindingKind: 'expression' })).toBe(true);
-    expect(shouldPropagateResolvedRuntimeSetting({ name: 'sample_rate', bindingKind: 'literal' })).toBe(false);
-    expect(shouldPropagateResolvedRuntimeSetting({ name: 'poll_ms', bindingKind: 'literal' })).toBe(true);
+  it('permits ordinary writable keys and fails closed for missing or restricted metadata', () => {
+    const writable = { name: 'tone_frequency', label: 'Frequency', mutable: true, readOnly: false, valueKind: 'scalar' as const };
+    expect(runtimeWriteRestriction(writable)).toBeUndefined();
+    expect(runtimeWriteRestriction(undefined)).toMatch(/metadata/);
+    expect(runtimeWriteRestriction({ ...writable, mutable: false })).toMatch(/Read-only/);
+    expect(runtimeWriteRestriction({ ...writable, readOnly: true })).toMatch(/Read-only/);
+    for (const updatePolicy of ['stopped', 'topology']) {
+      expect(runtimeWriteRestriction({ ...writable, name: 'autoscale', updatePolicy })).toMatch(/new run/);
+    }
+    for (const updatePolicy of ['', 'live', 'future']) {
+      expect(runtimeWriteRestriction({ ...writable, updatePolicy })).toMatch(/Unknown/);
+    }
   });
 });
 

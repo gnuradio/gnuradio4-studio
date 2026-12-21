@@ -1,7 +1,8 @@
+import { buildInitialParameterDrafts } from '../graph-editor/model/nodeFactory';
 import { lookupStudioKnownBlockBinding } from '../graph-editor/runtime/known-block-bindings';
 import { studioFftSummary, studioPropertyChoices, studioPropertyGroup, validateStudioProperties } from './studio-properties';
 import { Fragment, useEffect, useMemo, useState, type MouseEvent } from 'react';
-import type { BlockDetails, BlockParameterMeta } from '../../lib/api/block-details';
+import type { BlockParameterMeta } from '../../lib/api/block-details';
 import { isAdvancedParameterName } from '../../lib/utils/parameter-groups';
 import { useEditorStore } from '../graph-editor/store/editorStore';
 import { useBlockDetailsQuery } from '../inspector/hooks/use-block-details-query';
@@ -78,31 +79,6 @@ export function coerceBlockPropertyLiteralValue(value: string): string | number 
   return value;
 }
 
-function buildInitialDraftValues(
-  persistedValues: Record<string, { value: string; bindingKind: 'literal' | 'expression' }>,
-  blockDetails: BlockDetails,
-): DraftMap {
-  const fromMetadata = blockDetails.parameters.reduce<DraftMap>((acc, parameter) => {
-    const value = persistedValues[parameter.name]?.value ?? parameter.defaultValue;
-    if (value === undefined) return acc;
-    acc[parameter.name] = {
-      value,
-      bindingKind: persistedValues[parameter.name]?.bindingKind ?? 'literal',
-    };
-    return acc;
-  }, {});
-
-  for (const [name, entry] of Object.entries(persistedValues)) {
-    if (!(name in fromMetadata)) {
-      fromMetadata[name] = {
-        value: entry.value,
-        bindingKind: entry.bindingKind,
-      };
-    }
-  }
-
-  return fromMetadata;
-}
 
 export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesModalProps) {
   const block = useEditorStore((state) => state.getNodeById(instanceId));
@@ -153,7 +129,7 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
       return;
     }
 
-    setDraftValues(buildInitialDraftValues(block.parameters, blockDetailsQuery.data));
+    setDraftValues(buildInitialParameterDrafts(blockDetailsQuery.data, block.parameters));
     setIsDraftInitialized(true);
   }, [block, blockDetailsQuery.data, isDraftInitialized]);
 
@@ -434,7 +410,7 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
       return;
     }
 
-    const nextBindings = Object.entries(draftValues).reduce<Record<string, ExpressionBinding>>((acc, [name, draft]) => {
+    const nextBindings = Object.entries(draftValues).reduce<Record<string, ExpressionBinding | undefined>>((acc, [name, draft]) => {
       if (draft.bindingKind === 'expression') {
         acc[name] = { kind: 'expression', expr: draft.value };
         return acc;
@@ -444,6 +420,10 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
       return acc;
     }, {});
 
+    // The store merges patches. Explicitly clear only omitted blank placeholders.
+    for (const [name, saved] of Object.entries(block.parameters)) {
+      if (!(name in draftValues) && saved.bindingKind === 'literal' && saved.value === '') nextBindings[name] = undefined;
+    }
     updateNodeParameterBindings(block.instanceId, nextBindings);
   };
 
@@ -654,7 +634,7 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
                           <button
                             type="button"
                             onClick={() => handleControlAction(parameter)}
-                            disabled={!isControlWidgetParameterTarget(parameter)}
+                            disabled={!binding && !isControlWidgetParameterTarget(parameter)}
                             title={binding ? 'Remove control' : 'Add control'}
                             className={`justify-self-end inline-flex h-6 w-6 items-center justify-center rounded border text-sm leading-none ${
                               binding

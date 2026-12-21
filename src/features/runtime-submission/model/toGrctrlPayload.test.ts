@@ -1,6 +1,8 @@
-import { parseGraphDocument } from '../../graph-document/model/schema';
+import { mapBlockDetailsDto } from '../../../lib/api/block-details';
+import { blockDetailsDtoSchema } from '../../../lib/dto/block-details';
 import { describe, expect, it } from 'vitest';
 import { toGrctrlContentSubmission } from './toGrctrlPayload';
+import { parseGraphDocument } from '../../graph-document/model/schema';
 import type { GraphDocument } from '../../graph-document/model/types';
 import {
   NOTE_BLOCK_TYPE,
@@ -176,7 +178,8 @@ function makeSoapySourceDetails(): BlockDetails {
         label: 'float_taps',
         mutable: true,
         readOnly: false,
-        valueType: 'float32_vector',
+        valueType: 'float_vector',
+        declaredType: 'float32_vector',
         valueKind: 'scalar',
         isCollectionLike: true,
       },
@@ -409,6 +412,51 @@ describe('toGrctrlContentSubmission', () => {
     expect(submission.content).toContain('count: 400000');
   });
 
+  it('submits map, complex and complex vector defaults with their declared types', () => {
+    const block = mapBlockDetailsDto(blockDetailsDtoSchema.parse({
+      id: 'example', name: 'Example', parameters: [
+        { name: 'coeff', declared_type: 'complex32', default: { real: 1, imag: -1 } },
+        { name: 'values', declared_type: 'complex64_vector', default: [{ real: 2, imag: 3 }] },
+        { name: 'options', declared_type: 'map', default: { enabled: true } },
+      ],
+    }));
+    const { content } = toGrctrlContentSubmission({
+      format: 'gr4-studio.graph', version: 1, metadata: { name: 'structured defaults' },
+      graph: { nodes: [{ id: 'a', blockType: 'example', position: { x: 0, y: 0 }, parameters: {} }], edges: [] },
+    }, { blockDetailsByType: new Map([['example', block]]) });
+    expect(content).toContain('coeff: !!complex32 (1, -1)');
+    expect(content).toContain('values: !!complex64\n        - (2, 3)');
+    expect(content).toContain('options: {"enabled":true}');
+  });
+
+  it('preserves typed strings and exact wide integers in executable YAML', () => {
+    const block = mapBlockDetailsDto(blockDetailsDtoSchema.parse({
+      id: 'example', name: 'Example', parameters: [
+        { name: 'empty', declared_type: 'str', default: 'nonempty' },
+        { name: 'numeric_text', declared_type: 'str', default: '0xFF' },
+        { name: 'boolean_text', declared_type: 'str', default: 'true' },
+        { name: 'spaces', declared_type: 'str', default: ' text\n' },
+        { name: 'count', declared_type: 'uint64', default: '18446744073709551615' },
+        { name: 'signed', declared_type: 'int64', default: '-9223372036854775808' },
+      ],
+    }));
+    const document: GraphDocument = {
+      format: 'gr4-studio.graph', version: 1, metadata: { name: 'typed defaults' },
+      graph: { nodes: [{ id: 'a', blockType: 'example', position: { x: 0, y: 0 },
+        parameters: { empty: { kind: 'literal', value: '' } } }], edges: [] },
+    };
+    const options = { blockDetailsByType: new Map([['example', block]]) };
+    const { content } = toGrctrlContentSubmission(document, options);
+    expect(content).toContain('empty: ""');
+    expect(content).toContain('numeric_text: "0xFF"');
+    expect(content).toContain('boolean_text: "true"');
+    expect(content).toContain('spaces: " text\\n"');
+    expect(content).toContain('count: !!uint64 18446744073709551615');
+    expect(content).toContain('signed: !!int64 -9223372036854775808');
+    document.graph.nodes[0].parameters.count = { kind: 'literal', value: 9007199254740992 };
+    expect(() => toGrctrlContentSubmission(document, options)).toThrow('exact decimal text');
+  });
+
   it('adds YAML sequence type tags for typed vector parameters from block metadata', () => {
     const document: GraphDocument = {
       format: 'gr4-studio.graph',
@@ -569,9 +617,9 @@ describe('toGrctrlContentSubmission', () => {
     });
 
     expect(submission.content).not.toContain('endpoint:');
-    expect(submission.content).toContain('transport: websocket');
-    expect(submission.content).toContain('x_label: Horizontal position');
-    expect(submission.content).toContain('y_label: Vertical position');
+    expect(submission.content).toContain('transport: "websocket"');
+    expect(submission.content).toContain('x_label: "Horizontal position"');
+    expect(submission.content).toContain('y_label: "Vertical position"');
     expect(submission.content).toContain('series_labels: Observed point');
     expect(submission.content).toContain('render_mode: scatter');
     expect(submission.content).toContain('x_min: 0');

@@ -1,9 +1,5 @@
 import { z } from 'zod';
-import { countSourceSchema, portDeclarationFields } from './block-details';
-
-const jsonLikeValueSchema: z.ZodType<unknown> = z.lazy(() =>
-  z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(jsonLikeValueSchema), z.record(z.string(), jsonLikeValueSchema)]),
-);
+import { countSourceSchema, jsonLikeValueSchema, parameterDeclarationFields, portDeclarationFields } from './block-details';
 
 const optionalStringSchema = z.preprocess((value) => (typeof value === 'string' ? value : undefined), z.string().optional());
 
@@ -20,6 +16,7 @@ export const blockParameterSchema = z
   .object({
     name: z.string(),
     type: optionalStringSchema,
+    ...parameterDeclarationFields,
     required: z.boolean().optional(),
     default: jsonLikeValueSchema.optional(),
     summary: optionalStringSchema,

@@ -1,6 +1,9 @@
 import { z } from 'zod';
+import type { RuntimeSettingsValue } from '../api/block-settings';
 
-const scalarSchema = z.union([z.string(), z.number(), z.boolean(), z.null()]);
+export const jsonLikeValueSchema: z.ZodType<RuntimeSettingsValue> = z.lazy(() =>
+  z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(jsonLikeValueSchema), z.record(z.string(), jsonLikeValueSchema)]),
+);
 
 export const countSourceSchema = z.enum(['setting', 'snapshot', 'unknown']).catch('unknown').optional();
 
@@ -31,16 +34,30 @@ export const blockPortDtoSchema = z
   })
   .passthrough();
 
+const endpointSchema = z.union([z.number().finite(), z.string().regex(/^[+-]?\d+$/)]);
+
+export const parameterDeclarationFields = {
+  declared_type: z.string().optional(),
+  unit: z.string().optional(),
+  limits: z.string().optional(),
+  minimum: endpointSchema.optional(),
+  maximum: endpointSchema.optional(),
+  minimum_excluded: z.boolean().optional(),
+  maximum_excluded: z.boolean().optional(),
+  one_of: z.array(z.union([z.string(), z.number().finite(), z.boolean()])).optional(),
+};
+
 export const blockParameterDtoSchema = z
   .object({
     name: z.string(),
     type: z.string().optional(),
     required: z.boolean().optional(),
-    default: scalarSchema.optional(),
+    default: jsonLikeValueSchema.optional(),
     summary: z.string().optional(),
+    ...parameterDeclarationFields,
     runtime_mutability: z.string().optional(),
+    update_policy: z.string().optional().catch('unknown'),
     value_kind: z.enum(['scalar', 'enum']).optional(),
-    enum_options: z.array(z.string()).optional(),
     enum_choices: z.array(z.string()).optional(),
     enum_type: z.string().optional(),
   })

@@ -1,3 +1,4 @@
+import { runtimeWriteRestriction } from '../inspector/runtime-settings-model';
 import { isCollectionParameter, type BlockParameterMeta } from '../../lib/api/block-details';
 import type { JsonPrimitive } from '../variables/model/types';
 import type {
@@ -39,7 +40,7 @@ function isBooleanTypeName(valueType?: string): boolean {
 }
 
 export function isControlWidgetParameterTarget(parameter: BlockParameterMeta): boolean {
-  return parameter.mutable && !parameter.readOnly;
+  return !runtimeWriteRestriction(parameter);
 }
 
 export function getControlWidgetTargetLabel(widget: { binding: StudioControlWidgetBinding }): string {
