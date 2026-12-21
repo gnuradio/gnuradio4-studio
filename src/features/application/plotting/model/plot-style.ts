@@ -75,3 +75,11 @@ export function resolveStudioPlotStyle(params: {
     colors,
   };
 }
+
+// Keep the hue and saved opacity of bright traces on a light paper surface.
+export function paperTrace(color: string) {
+  const channels = [1, 3, 5].map(offset => parseInt(color.slice(offset, offset + 2), 16));
+  const brightness = .2126 * channels[0] + .7152 * channels[1] + .0722 * channels[2];
+  if (brightness <= 108) return color;
+  return '#' + channels.map(value => Math.round(value * 108 / brightness).toString(16).padStart(2, '0')).join('') + color.slice(7);
+}

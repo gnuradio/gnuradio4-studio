@@ -6,7 +6,7 @@ import {
   normalizeSeriesData,
   panRangesByPixels,
   shouldAutoscaleOnDataUpdate,
-} from './timeseries-uplot-adapter';
+} from './series-geometry';
 import { buildPlotTagMarkers } from './timeseries-tag-markers';
 
 describe('timeseries uPlot adapter shape helpers', () => {
@@ -291,4 +291,22 @@ describe('timeseries uPlot adapter shape helpers', () => {
       },
     ]);
   });
+});
+
+it('keeps full precision and borrows complete typed spectrum columns', () => {
+  const x = Float64Array.of(3e9, 3e9 + 0.25);
+  const y = Float32Array.of(-95, -30);
+  const result = normalizeSeriesData([{ id: 'fft', label: 'FFT', x, y }], 'frequency', -1, 'line');
+  expect(result.x).toBe(x);
+  expect(result.yBySeries[0]).toBe(y);
+});
+
+it('retains unordered scatter pairs and resolves offset tags before filtering coordinates', () => {
+  const x = [1, -1, 0];
+  const y = [3, 4, 5];
+  const points = normalizeSeriesData([{ id: 'iq', label: 'IQ', x, y }], 'frequency', undefined, 'scatter');
+  expect(points.x).toBe(x);
+  expect(points.yBySeries[0]).toBe(y);
+  expect(buildPlotTagMarkers([{ offset: 2, key: 'k', label: 'k' }], points, 'scatter')[0])
+    .toMatchObject({ kind: 'point', x: 0, y: 5 });
 });

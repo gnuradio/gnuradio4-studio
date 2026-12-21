@@ -14,7 +14,9 @@ export type PlotViewSpec = {
   seriesLabels?: string[];
   legend?: boolean;
   streaming?: boolean;
-  xMode?: 'time' | 'sample-index' | 'frequency';
+  equalAspect?: boolean;
+  colorMap?: string;
+  xMode?: 'xy' | 'time' | 'sample-index' | 'frequency';
   windowSize?: number;
   xRange?: {
     min?: number;
@@ -59,6 +61,9 @@ export type PlotImageFrame = {
   minValue?: number;
   maxValue?: number;
   timeSpan?: number;
+  validRows?: number;
+  rowSeconds?: number;
+  autoscale?: boolean;
   sampleType?: string;
   signalName?: string;
   signalUnit?: string;
@@ -83,6 +88,10 @@ export type PlotDataFrame = {
   image?: PlotImageFrame;
   meta?: {
     sequence?: number;
+    receivedAt?: number;
+    received?: number;
+    replacements?: number;
+    sequenceDelta?: number;
     emittedAtMs?: number;
     sampleRateHz?: number;
     liveIngressFpsHz?: number;

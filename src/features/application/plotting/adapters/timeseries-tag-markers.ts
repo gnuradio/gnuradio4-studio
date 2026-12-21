@@ -1,5 +1,5 @@
 import type { PlotTagAnnotation } from '../model/types';
-import type { NormalizedTimeseriesData } from './timeseries-uplot-adapter';
+import type { NormalizedTimeseriesData } from './series-geometry';
 
 export type PlotTagMarker = {
   kind: 'vertical' | 'point';
@@ -18,7 +18,7 @@ function tagXCoordinate(tag: PlotTagAnnotation): number | undefined {
   return undefined;
 }
 
-function finiteExtent(values: readonly number[]): { min: number; max: number } | null {
+function finiteExtent(values: NormalizedTimeseriesData['x']): { min: number; max: number } | null {
   let min = Number.POSITIVE_INFINITY;
   let max = Number.NEGATIVE_INFINITY;
   for (const value of values) {
@@ -43,7 +43,24 @@ export function buildPlotTagMarkers(
   const xExtent = finiteExtent(normalized.x);
   const markers: PlotTagMarker[] = [];
   for (const tag of tags) {
-    const explicitX = tagXCoordinate(tag);
+    if (xyRenderMode === 'scatter' && tag.x === undefined && typeof tag.offset === 'number') {
+      const index = Math.round(tag.offset);
+      const y = normalized.yBySeries[0]?.[index];
+      const x = normalized.x[index];
+      if (Number.isFinite(x) && Number.isFinite(y)) {
+        markers.push({
+          kind: 'point',
+          tag,
+          x: x as number,
+          y: y as number,
+        });
+        continue;
+      }
+      continue;
+    }
+
+    const explicitX = tag.x === undefined && tag.offset !== undefined
+      ? normalized.x[tag.offset] : tagXCoordinate(tag);
     if (explicitX === undefined || !Number.isFinite(explicitX)) {
       continue;
     }
@@ -59,21 +76,6 @@ export function buildPlotTagMarkers(
         y: tag.y,
       });
       continue;
-    }
-
-    if (xyRenderMode === 'scatter' && typeof tag.offset === 'number') {
-      const index = Math.round(tag.offset);
-      const y = normalized.yBySeries[0]?.[index];
-      const x = normalized.x[index];
-      if (Number.isFinite(x) && Number.isFinite(y)) {
-        markers.push({
-          kind: 'point',
-          tag,
-          x: x as number,
-          y: y as number,
-        });
-        continue;
-      }
     }
 
     markers.push({

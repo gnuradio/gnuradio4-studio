@@ -4,6 +4,8 @@ export type HttpWaterfallSnapshot = {
   sampleType?: string;
   layout: 'waterfall_matrix';
   rows: number;
+  validRows?: number;
+  hasAxis?: boolean;
   columns: number;
   values: Float32Array;
   frequencyBins: number[];
@@ -31,7 +33,7 @@ function isFiniteNumber(value: unknown): value is number {
 }
 
 function parsePositiveInteger(value: unknown, fieldName: string): number {
-  if (!isFiniteNumber(value) || !Number.isInteger(value) || value < 0) {
+  if (!isFiniteNumber(value) || !Number.isSafeInteger(value) || value < 0) {
     throw new Error(`Waterfall snapshot payload ${fieldName} must be a non-negative integer.`);
   }
   return value;
@@ -48,7 +50,7 @@ function parseOptionalPositiveInteger(value: unknown, fieldName: string): number
   if (value === undefined) {
     return undefined;
   }
-  if (!isFiniteNumber(value) || !Number.isInteger(value) || value <= 0) {
+  if (!isFiniteNumber(value) || !Number.isSafeInteger(value) || value <= 0) {
     throw new Error(`Waterfall snapshot payload ${fieldName} must be a positive integer when present.`);
   }
   return value;
@@ -145,7 +147,19 @@ function resolveExplicitRange(params: {
   return { minValue: 0, maxValue: 1 };
 }
 
+// Only the hub's immutable JSON is eligible. Built-in displays borrow these
+// columns read-only. Custom consumers only see the original frozen JSON.
+const projections = new WeakMap<object, HttpWaterfallSnapshot>();
 export function parseHttpWaterfallSnapshot(payload: unknown): HttpWaterfallSnapshot {
+  if (!payload || typeof payload !== 'object' || !Object.isFrozen(payload)) return project(payload);
+  const cached = projections.get(payload);
+  if (cached) return cached;
+  const frame = project(payload);
+  projections.set(payload, frame);
+  return frame;
+}
+
+function project(payload: unknown): HttpWaterfallSnapshot {
   if (!payload || typeof payload !== 'object') {
     throw new Error('Waterfall snapshot payload must be an object.');
   }
@@ -160,7 +174,9 @@ export function parseHttpWaterfallSnapshot(payload: unknown): HttpWaterfallSnaps
 
   const rows = parsePositiveInteger(record.rows, 'rows');
   const columns = parsePositiveInteger(record.columns, 'columns');
-  const autoscale = parseOptionalBoolean(record.autoscale);
+  const validRows = record.valid_rows === undefined ? undefined : parsePositiveInteger(record.valid_rows, 'valid_rows');
+  if (validRows !== undefined && validRows > rows) throw Error('Invalid waterfall valid_rows.');
+  const autoscale = parseOptionalBoolean(record.range_auto ?? record.autoscale);
   const zMin = parseOptionalFiniteNumber(record.z_min, 'z_min');
   const zMax = parseOptionalFiniteNumber(record.z_max, 'z_max');
   const explicitMinValue = parseOptionalFiniteNumber(record.min_value, 'min_value');
@@ -175,28 +191,35 @@ export function parseHttpWaterfallSnapshot(payload: unknown): HttpWaterfallSnaps
     throw new Error('Waterfall snapshot payload rows must match data length.');
   }
 
+  // Check the actual rows before allocating from declared dimensions.
+  for (let i = 0; i < rows; i++) {
+    const row = rawData[i];
+    if (!Array.isArray(row)) throw Error(`Waterfall snapshot payload row ${i} must be an array.`);
+    if (row.length !== columns) throw Error(`Waterfall snapshot payload row ${i} must contain ${columns} values.`);
+  }
   const values = new Float32Array(rows * columns);
   let minValue = Number.POSITIVE_INFINITY;
   let maxValue = Number.NEGATIVE_INFINITY;
   let offset = 0;
 
-  rawData.forEach((row, rowIndex) => {
-    if (!Array.isArray(row)) {
-      throw new Error(`Waterfall snapshot payload row ${rowIndex} must be an array.`);
-    }
-    if (row.length !== columns) {
-      throw new Error(`Waterfall snapshot payload row ${rowIndex} must contain ${columns} values.`);
-    }
-    row.forEach((value, columnIndex) => {
+  for (let rowIndex = 0; rowIndex < rows; rowIndex++) {
+    const row = rawData[rowIndex];
+    for (let columnIndex = 0; columnIndex < columns; columnIndex++) {
+      const value = row[columnIndex];
       if (!isFiniteNumber(value)) {
         throw new Error(`Waterfall snapshot payload row ${rowIndex} column ${columnIndex} must be a finite number.`);
+      }
+      if (!Number.isFinite(Math.fround(value))) throw Error('Waterfall intensity exceeds float32 range.');
+      if (rowIndex < rows - (validRows ?? rows)) {
+        values[offset++] = NaN;
+        continue;
       }
       values[offset] = value;
       offset += 1;
       minValue = Math.min(minValue, value);
       maxValue = Math.max(maxValue, value);
-    });
-  });
+    }
+  }
 
   if (rows === 0 || columns === 0 || values.length === 0) {
     minValue = 0;
@@ -219,12 +242,12 @@ export function parseHttpWaterfallSnapshot(payload: unknown): HttpWaterfallSnaps
   return {
     sampleType: parseOptionalString(record.sample_type, 'sample_type'),
     layout: 'waterfall_matrix',
-    rows,
+    rows, validRows, hasAxis: record.frequencies !== undefined,
     columns,
     values,
     frequencyBins:
       parseOptionalNumberArray(record.frequencies, 'frequencies', columns) ??
-      Array.from({ length: columns }, (_, index) => index),
+      Array.from({ length: rows ? columns : 0 }, (_, index) => index),
     minValue: resolvedRange.minValue,
     maxValue: resolvedRange.maxValue,
     signalName: parseOptionalString(record.signal_name, 'signal_name'),
@@ -257,8 +280,10 @@ export function mapWaterfallSnapshotToImage(snapshot: HttpWaterfallSnapshot): Pl
     sampleType: snapshot.sampleType,
     signalName: snapshot.signalName,
     signalUnit: snapshot.signalUnit,
-    axisName: snapshot.axisName ?? 'Frequency',
-    axisUnit: snapshot.axisUnit ?? 'Hz',
+    axisName: snapshot.hasAxis === false ? 'Bin' : snapshot.axisName,
+    axisUnit: snapshot.hasAxis === false ? undefined : snapshot.axisUnit,
+    autoscale: snapshot.autoscale, validRows: snapshot.validRows,
+    rowSeconds: snapshot.validRows !== undefined && snapshot.fftSize ? snapshot.fftSize / snapshot.sampleRateHz : undefined,
     colorMap: snapshot.colorMap ?? 'turbo',
   };
 }
