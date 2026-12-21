@@ -26,14 +26,11 @@ DCO signoff.
 
 ## Upgrading existing graphs
 
-Core [#285](https://github.com/gnuradio/gnuradio4-core/pull/285), or a revision
-providing `gr:port_schema` version 1, is required for declared port shapes and
-element types on the headless ABI 18 SDK.
-Rebuild the control-plane host and all plugins with the same qualifying Core
-ABI 18 SDK. Older documents retain their canonical node positions and dashboard
-layout, discarding the redundant `ui_constraints` parameter. Upgrade Studio and the control plane together for setting-based port
-counts. Deploy Studio with fixed-array support before or alongside the version
-1 port catalog, then refresh open Studio tabs.
+Rebuild the control plane and plugins with the same Core ABI 18 SDK.
+Studio uses the declared collection extent or the controlling setting's default
+for omitted counts. It groups framework settings locally and honors reflected
+access and update restrictions. Older documents keep their node positions and
+dashboard layout. Opening them drops the redundant `ui_constraints` parameter.
 
 Back up `.gr4s` files and refresh open Studio tabs. Keep scalar names and
 indexed endpoints such as `in#0` unchanged. If a wire names an array without

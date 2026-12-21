@@ -1,3 +1,4 @@
+import { isWideInteger, matchingParameterChoice, parameterHint } from '../block-properties/parameter-presentation';
 import { DisplaySession } from './display-session';
 import { createControlWriteQueue } from './control-write-queue';
 import { createPortal } from 'react-dom';
@@ -5,7 +6,7 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type
 import type { RuntimeSettingsValue } from '../../lib/api/block-settings';
 import { useRuntimeBlockSettings } from '../inspector/hooks/use-runtime-block-settings';
 import { isCollectionParameter } from '../../lib/api/block-details';
-import { parseRuntimeSettingsArray, runtimeWriteRestriction, toRuntimeSettingsErrorMessage } from '../inspector/runtime-settings-model';
+import { parseRuntimeSettingsArray, prepareRuntimeSetting, runtimeWriteRestriction, toRuntimeSettingsErrorMessage } from '../inspector/runtime-settings-model';
 import { getCompatibleControlWidgetInputKinds, getControlWidgetTargetLabel } from './control-panel-authoring';
 import type { ResolvedControlWidget } from './control-panel-binding-resolution';
 import type { ExpressionBinding } from '../variables/model/types';
@@ -68,17 +69,6 @@ function runtimeValueToBoolean(value: RuntimeSettingsValue | undefined): boolean
   }
 
   return false;
-}
-
-function enumOptionsForWidget(widget: ResolvedControlWidget, currentValue: string): string[] {
-  const options = [...(widget.enumOptions ?? [])];
-  if (currentValue && !options.includes(currentValue)) {
-    options.unshift(currentValue);
-  }
-  if (options.length === 0) {
-    options.push('');
-  }
-  return options;
 }
 
 function widgetValueLabel(widget: ResolvedControlWidget, value: string): string {
@@ -292,11 +282,16 @@ function ControlWidgetField({
       return;
     }
 
-    if (!queue) return;
+    if (!queue || !widget.parameterMeta) return;
     const name = widget.binding.parameterName;
+    const next = prepareRuntimeSetting(widget.nodeBlockTypeId ?? '', widget.parameterMeta, nextValue, query.data);
+    if ('error' in next) {
+      setValidationError(next.error);
+      return;
+    }
     setValidationError(null);
     try {
-      await queue.submit(nextValue, (value) => mutation.mutateAsync({ target, patch: { [name]: value } }));
+      await queue.submit(next.value, (value) => mutation.mutateAsync({ target, patch: { [name]: value } }));
     } catch {
       // The mutation exposes the error with its target. Copying it into local
       // validation state could overwrite an edit made after a restart.
@@ -346,7 +341,9 @@ function ControlWidgetField({
           ::
         </button>
       ) : null}
-      <span className="truncate">{labelText}</span>
+      <span className="truncate" title={widget.parameterMeta && parameterHint(widget.parameterMeta, widget.enumOptions)}>
+        {labelText}{widget.parameterMeta?.unit && ` (${widget.parameterMeta.unit})`}
+      </span>
     </span>
   );
   const inputKindOptions = widget.parameterMeta
@@ -563,7 +560,7 @@ function ControlWidgetField({
     );
   }
 
-  if (isNumericWidget(widget)) {
+  if (isNumericWidget(widget) && !isWideInteger(widget.parameterMeta)) {
     const numericCommittedValue = Number(committedText);
     const numericDraftValue = Number(draftText);
     const sliderConfig = resolveSliderConfig(widget.slider);
@@ -614,6 +611,10 @@ function ControlWidgetField({
                 return;
               }
 
+              if (parameter) {
+                if (trimmed !== committedText) void savePatch(trimmed);
+                return;
+              }
               const nextValue = Number(trimmed);
               if (!Number.isFinite(nextValue)) {
                 setValidationError('Enter a valid number.');
@@ -666,12 +667,13 @@ function ControlWidgetField({
   }
 
   if (widget.inputKind === 'enum') {
-    const options = enumOptionsForWidget(widget, committedText);
+    const options = widget.enumOptions ?? [];
+    const selected = matchingParameterChoice(widget.parameterMeta, options, draftText);
     return (
       <label className={rowClass} title={rowTooltip}>
         {widgetLabel}
         <select
-          value={draftText}
+          value={selected ?? draftText}
           disabled={isDisabled}
           onChange={(event) => {
             if (isDisabled) {
@@ -683,8 +685,9 @@ function ControlWidgetField({
           }}
           className="w-full rounded border border-slate-600 bg-slate-900 px-2 py-1 text-base text-slate-100 outline-none focus:border-cyan-500 disabled:cursor-not-allowed disabled:opacity-60"
         >
+          {selected === undefined && <option disabled value={draftText}>{draftText || 'Choose a value'}</option>}
           {options.map((option) => (
-            <option key={option || '__empty__'} value={option}>
+            <option key={option} value={option}>
               {(widget.enumLabels?.[option] ?? option) || 'Select an option'}
             </option>
           ))}
@@ -740,7 +743,7 @@ function ControlWidgetField({
           try {
             const isCollection = Array.isArray(committedValue) ||
               (widget.parameterMeta && isCollectionParameter(widget.parameterMeta));
-            void savePatch(isCollection ? parseRuntimeSettingsArray(draftText) : draftText);
+            void savePatch(isCollection ? parseRuntimeSettingsArray(draftText, widget.parameterMeta) : draftText);
           } catch (error) {
             setValidationError(toRuntimeSettingsErrorMessage(error));
           }

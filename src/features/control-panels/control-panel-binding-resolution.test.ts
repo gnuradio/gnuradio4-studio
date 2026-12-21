@@ -154,6 +154,18 @@ describe('resolveControlPanelWidgetBindings', () => {
     expect(result[0]?.reason).toContain('Node node-a was not found');
   });
 
+  it('binds an optional setting without materializing its missing default', () => {
+    const node = makeNode({ parameters: {} });
+    const [widget] = resolveControlPanelWidgetBindings({
+      panel: makePanel({ inputKind: 'text' }),
+      nodeById: new Map([['node-a', node]]),
+      blockDetailsByType: new Map([[node.blockTypeId, makeBlockDetails({ required: false, valueType: 'int_vector' })]]),
+      runtime: makeRuntime(),
+    });
+    expect(widget.state).toBe('ready');
+    expect(node.parameters).toEqual({});
+  });
+
   it('marks a missing parameter as missing_parameter', () => {
     const result = resolveControlPanelWidgetBindings({
       panel: makePanel(),
@@ -198,6 +210,17 @@ describe('resolveControlPanelWidgetBindings', () => {
     });
 
     expectState(result, 'ready');
+  });
+
+  it('does not let saved control options reintroduce excluded enum values', () => {
+    const details = makeBlockDetails({ valueType: 'string', enumChoices: ['A', 'B', 'C'], oneOf: ['A', 'C'] });
+    const [widget] = resolveControlPanelWidgetBindings({
+      panel: makePanel({ inputKind: 'enum', enumOptions: ['B', 'C'] }),
+      nodeById: new Map([['node-a', makeNode()]]),
+      blockDetailsByType: new Map([[details.blockTypeId, details]]),
+      runtime: makeRuntime(),
+    });
+    expect(widget.enumOptions).toEqual(['C']);
   });
 
   it('uses enum choice metadata when present', () => {

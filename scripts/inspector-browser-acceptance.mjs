@@ -42,8 +42,14 @@ try {
         inputs:[{name:'in',type:'float32',cardinality_kind:'fixed'}],outputs:[{name:'out',type:'int16',cardinality_kind:'fixed'}],parameters:[] },
       { id:'gr::blocks::math::Multiply<float32>',name:'Multiply',
         inputs:[{name:'in',type:'float32',cardinality_kind:'fixed'}],outputs:[{name:'out',type:'float32',cardinality_kind:'fixed'}],
-        parameters:[{name:'gain',type:'float32',default:2},{name:'enabled',type:'bool',default:true},
-          {name:'mode',type:'string',default:'fast',enum_choices:['fast','precise']},
+        parameters:[{name:'gain',type:'float',declared_type:'float32',default:2,minimum:0,minimum_excluded:true,
+          summary:'Linear gain',unit:'dB'},{name:'enabled',type:'bool',default:true},
+          {name:'mode',type:'string',default:'fast',enum_choices:['fast','manual','Precise'],one_of:['fast','Precise']},
+          {name:'stride',type:'int',default:2,one_of:[0,2,4]},
+          {name:'large_default',type:'int',declared_type:'uint64',required:false,default:null,minimum:1},
+          {name:'step_size',type:'float',declared_type:'float32',default:Math.fround(0.1),one_of:[Math.fround(0.1),Math.fround(0.2)]},
+          {name:'counters',type:'int_vector',declared_type:'uint64_vector',default:null},
+          {name:'taps',type:'float32_vector',declared_type:'float32_vector',default:null},
           {name:'x_min',type:'float',default:0},
           {name:'period',type:'int',update_policy:'stopped'},
           {name:'width',type:'int',update_policy:'topology'},
@@ -60,7 +66,7 @@ try {
     ];
     window.acceptanceCatalog = catalog;
     window.settingsPatches = [];
-    let settings = {gain:2,enabled:true,mode:'fast',unique_name:'runtime-block',x_min:0,
+    let settings = {gain:2,counters:['1','2'],taps:[Math.fround(1e20),3],enabled:true,mode:'fast',stride:2,unique_name:'runtime-block',x_min:0,
       period:3,width:2,status:42,future:1,unlisted:7};
     const actualFetch = window.fetch;
     window.fetch = (input, init) => {
@@ -175,16 +181,59 @@ try {
   }
   await choose('sink',3,{transport:'zmq_sub'});
   check('Actionable binding warning stays visible', (await text()).includes('Studio display binding:'));
-  await choose('gain',1,{gain:2});
+  await choose('gain',1,{gain:2,large_default:''});
+  await clickText('Edit parameters');
+  await waitFor(`[...document.querySelectorAll('button')].some(b=>b.textContent==='Apply' && !b.disabled)`);
+  await clickText('Apply');
+  check('Applying properties drops a saved optional placeholder from the store', await evaluate(
+    "!('large_default' in inspectorTest.useEditorStore.getState().nodes[0].parameters)"));
+  await clickText('OK');
+  await choose('gain',1,{gain:2,step_size:'0.2'});
   await screenshot('after-dark');
   await clickText('Edit parameters');
   await waitFor(`!!document.querySelector('button') && [...document.querySelectorAll('label')].some(el => el.textContent.trim() === 'gain')`);
+  await evaluate(`window.propertyRow = name => [...document.querySelectorAll('label')]
+    .find(el => el.textContent.trim() === name)?.parentElement`);
+  check('An omitted optional setting permits edits and the correct float32 option is selected', await evaluate(`(() => {
+    const step = propertyRow('step_size').querySelectorAll('select')[1];
+    return !propertyRow('large_default').querySelector('input').value &&
+      [...document.querySelectorAll('button')].filter(b=>['OK','Apply'].includes(b.textContent)).every(b=>!b.disabled) &&
+      step.options.length === 2 && step.value === String(Math.fround(0.2));
+  })()`));
+  check('Properties show units, documentation and a strict bound', await evaluate(
+    "propertyRow('gain').parentElement.innerText.includes('dB · Linear gain · > 0')"));
+  check('Graph choices preserve the permitted subset and exact spelling', await evaluate(
+    "[...propertyRow('mode').querySelectorAll('select')[1].options].map(o=>o.value).join(',') === 'fast,Precise'"));
+  check('General includes gain and excludes the advanced stride',
+    await evaluate("!!propertyRow('gain') && !propertyRow('stride')"));
+  await clickText('Advanced');
+  await waitFor("!!propertyRow('stride')");
+  check('Advanced values retain control authoring', await evaluate("!propertyRow('stride').querySelector('button').disabled"));
+  await evaluate(`(() => { const kind = propertyRow('stride').querySelector('select');
+    kind.value = 'expression'; kind.dispatchEvent(new Event('change',{bubbles:true})); })()`);
+  await waitFor("!!propertyRow('stride').querySelector('input')");
+  await evaluate(`(() => { const input = propertyRow('stride').querySelector('input');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'1 + 1');
+    input.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+  await clickText('General');
+  await waitFor("!!propertyRow('gain')");
   await evaluate(`(() => { const input = [...document.querySelectorAll('label')].find(el => el.textContent.trim() === 'gain').parentElement.querySelector('input');
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'3.5');
     input.dispatchEvent(new Event('input',{bubbles:true})); })()`);
   await clickText('OK');
   await waitFor(`window.inspectorTest.useEditorStore.getState().nodes[0].parameters.gain.value === '3.5'`);
   check('Existing properties editor applies document values');
+  check('Saving an unrelated edit preserves omissions and float spelling on reload', await evaluate(`(async () => {
+    const {serializeEditorSnapshot, deserializeDocumentText} = await import('/src/features/document-file/document-serialization.ts');
+    const {editorGraphFromDocument} = await import('/src/features/graph-document/model/toEditor.ts');
+    const saved = serializeEditorSnapshot(inspectorTest.useEditorStore.getState().getGraphSnapshot());
+    const {parameters} = editorGraphFromDocument(deserializeDocumentText(saved.content).document).nodes[0];
+    return !('large_default' in parameters) && parameters.step_size.value === '0.2';
+  })()`));
+  check('Sparse choices allow graph expressions', await evaluate(`(() => {
+    const stride = inspectorTest.useEditorStore.getState().nodes[0].parameters.stride;
+    return stride.bindingKind === 'expression' && stride.value === '1 + 1';
+  })()`));
   await evaluate(`(async () => {
     const {useRuntimeSessionStore,useEditorStore,tabId} = window.inspectorTest;
     const {graphDocumentFromEditor} = await import('/src/features/graph-document/model/fromEditor.ts');
@@ -200,8 +249,48 @@ try {
     if (!result.ok) throw Error(result.error);
   })()`);
   await evaluate(`window.runtimeInput = name => [...document.querySelectorAll('.inspector label')]
-    .find(label => label.querySelector('p')?.textContent === name)?.querySelector('input')`);
+    .find(label => label.querySelector('p')?.textContent === name)?.querySelector('input,select')`);
   await waitFor(`runtimeInput('gain')?.value === '2'`);
+  check('Runtime gain stays outside the advanced disclosure', await evaluate("!runtimeInput('gain').closest('details')"));
+  check('Runtime enum omits the excluded value', await evaluate(
+    "[...runtimeInput('mode').options].map(o=>o.value).join(',') === 'fast,Precise'"));
+  check('Runtime shows the same bounds and units', await evaluate(
+    "runtimeInput('gain').closest('label').innerText.includes('dB · Linear gain · > 0')"));
+  await evaluate(`(() => { const input = runtimeInput('gain');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'0');
+    input.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+  await evaluate("runtimeInput('gain').dispatchEvent(new FocusEvent('focusout',{bubbles:true}))");
+  await waitFor("document.querySelector('.inspector').innerText.includes('must be greater than 0')");
+  check('Excluded endpoint sends no patch', await evaluate('!settingsPatches.length'));
+  const editList = async (field, value) => {
+    await evaluate(`(() => { const input = ${field};
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(value)});
+      input.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+    await evaluate(`${field}.dispatchEvent(new FocusEvent('focusout',{bubbles:true}))`);
+  };
+  await editList("runtimeInput('counters')", '[9007199254740993]');
+  await waitFor("document.querySelector('.inspector').innerText.includes('Quote large integers')");
+  check('Inspector rejects unsafe list entries before posting', await evaluate('!settingsPatches.length'));
+  await editList("runtimeInput('counters')", '["9007199254740993"]');
+  await waitFor("settingsPatches[0]?.counters[0] === '9007199254740993' && !runtimeInput('counters').disabled");
+  const editFloatList = async (field, label) => {
+    await waitFor(`${field}?.value === JSON.stringify([Math.fround(1e20),3]) && !${field}.disabled`);
+    const readback = await evaluate(`${field}.value`);
+    await editList(field, readback.replace(',3]', ',4]'));
+    await waitFor('settingsPatches.some(p=>p.taps?.[1]===4)');
+    check(label + ' preserves the large float while editing its neighbor', await evaluate(
+      'settingsPatches.find(p=>p.taps).taps[0] === Math.fround(1e20)'));
+  };
+  await editFloatList("runtimeInput('taps')", 'Inspector');
+  await waitFor("!runtimeInput('stride').disabled");
+  await evaluate("runtimeInput('stride').closest('details').open = true");
+  check('Advanced runtime choices include numeric zero', await evaluate(
+    "[...runtimeInput('stride').options].map(o=>o.value).join(',') === '0,2,4'"));
+  await evaluate(`(() => { const select = runtimeInput('stride');
+    select.value = '0'; select.dispatchEvent(new Event('change',{bubbles:true})); })()`);
+  await waitFor("settingsPatches.some(p=>p.stride===0) && !runtimeInput('stride').disabled");
+  check('Runtime choice posts a number and preserves the authored expression', await evaluate(
+    "inspectorTest.useEditorStore.getState().nodes[0].parameters.stride.value === '1 + 1'"));
   for (const name of ['period', 'width', 'status', 'future', 'unlisted']) {
     check(name + ' remains visible and disabled', await evaluate(`runtimeInput('${name}')?.disabled`));
   }
@@ -259,7 +348,8 @@ try {
       id:'slider', label:'Gain', inputKind:'slider', slider:{min:0,max:10,step:1},
       binding:{kind:'parameter',nodeId:'gain',parameterName:'gain'},
       runtimeSessionId:'fixture-session',state:'ready',currentValue:'0',
-      parameterMeta:{name:'gain',label:'Gain',valueKind:'scalar',valueType:'float',mutable:true,readOnly:false,updatePolicy}
+      parameterMeta:{name:'gain',label:'Gain',valueKind:'scalar',valueType:'float',mutable:true,readOnly:false,updatePolicy,
+        minimum:0,minimumExcluded:true,unit:'dB'}
     });
     window.slide = value => {
       const input = document.querySelector('#test-control input[type=range]');
@@ -269,6 +359,9 @@ try {
     showSlider();
   })()`);
   await waitFor(`document.querySelector('#test-control input[type=range]')?.disabled === false`);
+  await evaluate('slide(0)');
+  await waitFor(`document.querySelector('#test-control label')?.title.includes('greater than 0')`);
+  check('Control rejects a strict endpoint before dispatch', await evaluate('!settingsPatches.length'));
   await evaluate('slide(8)');
   await waitFor('!!window.releaseSlider');
   await evaluate('slide(9)');
@@ -278,6 +371,26 @@ try {
   await pause(200);
   check('Revoked slider permission discards queued writes', await evaluate(
     'window.settingsPatches.some(p=>p.gain===8) && !window.settingsPatches.some(p=>p.gain===9)'));
+  await evaluate(`inspectorTest.showControl({
+    id:'list',label:'Counters',inputKind:'text',binding:{kind:'parameter',nodeId:'gain',parameterName:'counters'},
+    runtimeSessionId:'fixture-session',state:'ready',currentValue:'',
+    parameterMeta:{name:'counters',label:'Counters',valueKind:'scalar',valueType:'int_vector',
+      declaredType:'uint64_vector',mutable:true,readOnly:false}
+  })`);
+  const list = "document.querySelector('#test-control input[type=text]')";
+  await waitFor(`${list}?.value === JSON.stringify(['1','2']) && !${list}.disabled`);
+  await editList(list, '[9007199254740993]');
+  await waitFor("document.querySelector('#test-control label')?.title.includes('Quote large integers')");
+  check('Direct control rejects unsafe list entries before posting', await evaluate('!settingsPatches.some(p=>p.counters)'));
+  await editList(list, '["9007199254740993"]');
+  await waitFor("settingsPatches.some(p=>p.counters?.[0]==='9007199254740993')");
+  await evaluate(`inspectorTest.showControl({
+    id:'taps',label:'Taps',inputKind:'text',binding:{kind:'parameter',nodeId:'gain',parameterName:'taps'},
+    runtimeSessionId:'fixture-session',state:'ready',currentValue:'',
+    parameterMeta:{name:'taps',label:'Taps',valueKind:'scalar',valueType:'float32_vector',
+      declaredType:'float32_vector',mutable:true,readOnly:false}
+  })`);
+  await editFloatList(list, 'Direct control');
   if (browserErrors.length > 0) console.error(browserErrors);
   check('No React duplicate keys or browser errors', browserErrors.length === 0);
   evidence.browserErrors = browserErrors;

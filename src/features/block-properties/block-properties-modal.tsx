@@ -1,9 +1,10 @@
-import { buildInitialParameterDrafts } from '../graph-editor/model/nodeFactory';
+import { hasValueConstraints, matchingParameterChoice, parameterHint } from './parameter-presentation';
 import { lookupStudioKnownBlockBinding } from '../graph-editor/runtime/known-block-bindings';
 import { studioFftSummary, studioPropertyChoices, studioPropertyGroup, validateStudioProperties } from './studio-properties';
 import { Fragment, useEffect, useMemo, useState, type MouseEvent } from 'react';
+import { buildInitialParameterDrafts } from '../graph-editor/model/nodeFactory';
 import type { BlockParameterMeta } from '../../lib/api/block-details';
-import { isAdvancedParameterName } from '../../lib/utils/parameter-groups';
+import { isAdvancedParameter } from '../../lib/utils/parameter-groups';
 import { useEditorStore } from '../graph-editor/store/editorStore';
 import { useBlockDetailsQuery } from '../inspector/hooks/use-block-details-query';
 import { toCanonicalBlockDisplayName } from '../graph-editor/model/presentation';
@@ -44,12 +45,8 @@ type DraftMap = Record<string, DraftValue>;
 const EMPTY_STUDIO_PANELS: readonly StudioPanelSpec[] = [];
 const PARAMETER_ROW_GRID = 'grid grid-cols-[minmax(0,9.5rem)_6rem_minmax(0,1fr)_4rem_1.75rem] items-center gap-1.5';
 
-function isAdvancedParameterMeta(parameter: BlockParameterMeta): boolean {
-  return isAdvancedParameterName(parameter.name);
-}
-
 export function getBlockParameterTypeLabel(parameter: BlockParameterMeta): string {
-  return parameter.valueType?.trim() || (parameter.valueKind === 'enum' ? 'enum' : 'scalar');
+  return parameter.declaredType?.trim() || parameter.valueType?.trim() || (parameter.valueKind === 'enum' ? 'enum' : 'scalar');
 }
 
 export function getBlockParameterHoverTitle(parameter: BlockParameterMeta): string {
@@ -78,7 +75,6 @@ export function coerceBlockPropertyLiteralValue(value: string): string | number 
   }
   return value;
 }
-
 
 export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesModalProps) {
   const block = useEditorStore((state) => state.getNodeById(instanceId));
@@ -163,7 +159,7 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
     () =>
       parameterRows.filter(
         (parameter) =>
-          !isAdvancedParameterMeta(parameter) &&
+          isAdvancedParameter(parameter) === (activeTab === 'advanced') &&
           !isDescriptorBindingHiddenParameter(block?.blockTypeId ?? '', parameter.name) &&
           !parameter.readOnly &&
           parameter.mutable,
@@ -172,7 +168,7 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
         return groups.indexOf(studioPropertyGroup(block?.blockTypeId ?? '', left.name)) -
           groups.indexOf(studioPropertyGroup(block?.blockTypeId ?? '', right.name));
       }),
-    [block?.blockTypeId, parameterRows],
+    [activeTab, block?.blockTypeId, parameterRows],
   );
   const readOnlyParameters = useMemo(
     () =>
@@ -181,20 +177,9 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
       ),
     [block?.blockTypeId, parameterRows],
   );
-  const advancedParameters = useMemo(
-    () =>
-      parameterRows.filter(
-        (parameter) =>
-          isAdvancedParameterMeta(parameter) &&
-          !isDescriptorBindingHiddenParameter(block?.blockTypeId ?? '', parameter.name) &&
-          !parameter.readOnly &&
-          parameter.mutable,
-      ),
-    [block?.blockTypeId, parameterRows],
-  );
   const propertyErrors = validateStudioProperties(block?.blockTypeId ?? '',
     Object.fromEntries(Object.entries(draftValues).filter(([name]) =>
-      !isDescriptorBindingHiddenParameter(block?.blockTypeId ?? '', name))));
+      !isDescriptorBindingHiddenParameter(block?.blockTypeId ?? '', name))), parameterRows);
   const fftSummary = studioFftSummary(block?.blockTypeId ?? '', draftValues);
   const canCommit = isDraftInitialized && !blockDetailsQuery.isPending && !blockDetailsQuery.isError &&
     Object.keys(propertyErrors).length === 0;
@@ -287,9 +272,8 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
     const bindingKind = draftValues[parameter.name]?.bindingKind ?? 'literal';
     const isLiteral = bindingKind === 'literal';
     const isBoolean = isBooleanBlockParameter(parameter);
-    const enumChoices = studioPropertyChoices(block?.blockTypeId ?? '', parameter.name) ?? parameter.enumChoices ?? [];
+    const enumChoices = isLiteral ? studioPropertyChoices(block?.blockTypeId ?? '', parameter.name, parameter) : undefined;
     const enumTypeLabel = getBlockParameterEnumTypeLabel(parameter);
-    const hasEnumChoices = enumChoices.length > 0;
     const isNoteTextParameter = isNoteBlock && parameter.name === 'text';
     const isVirtualStreamIdParameter = isVirtualRoutingBlock && parameter.name === 'stream_id';
 
@@ -329,7 +313,7 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
     }
 
     const binding = lookupStudioKnownBlockBinding(block?.blockTypeId ?? '');
-    if (isLiteral && parameter.name === 'window_size' &&
+    if (isLiteral && !hasValueConstraints(parameter) && parameter.name === 'window_size' &&
         binding?.family === 'series2d' && binding.payloadFormat === 'dataset-xy-json-v1' && !binding.parameters.sampleRate) {
       return (
         <div className="flex min-w-0 gap-2">
@@ -353,7 +337,7 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
       );
     }
 
-    if (isBoolean && isLiteral) {
+    if (isBoolean && isLiteral && !enumChoices) {
       const checked = coerceBlockPropertyLiteralValue(currentValue) === true;
       return (
         <label className="flex w-fit min-w-0 items-center gap-2">
@@ -369,7 +353,7 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
       );
     }
 
-    if (!hasEnumChoices) {
+    if (!enumChoices) {
       return (
         <input
           type="text"
@@ -381,21 +365,20 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
       );
     }
 
-    const selectValue = currentValue;
-    const visibleOptions = currentValue && !enumChoices.includes(currentValue) ? [currentValue, ...enumChoices] : enumChoices;
-
+    const selected = matchingParameterChoice(parameter, enumChoices, currentValue);
     return (
       <div className="flex min-w-0 items-center gap-2">
         <select
-          value={selectValue}
+          value={selected ?? currentValue}
           title={enumTypeLabel ? `enum_type: ${enumTypeLabel}` : undefined}
           disabled={disabled}
           onChange={(event) => {
-            setDraftValue(parameter.name, event.target.value);
+            if (event.target.value !== selected) setDraftValue(parameter.name, event.target.value);
           }}
           className="w-full min-w-0 rounded border border-slate-600 bg-slate-900 px-2 py-1 text-base text-slate-100 disabled:opacity-60"
         >
-          {visibleOptions.map((option) => (
+          {selected === undefined && <option disabled value={currentValue}>{currentValue || 'Choose a value'}</option>}
+          {enumChoices.map((option) => (
             <option key={option} value={option}>
               {option}
             </option>
@@ -562,7 +545,7 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
             <p className="text-base text-rose-300">Failed to load block details: {blockDetailsQuery.error.message}</p>
           )}
 
-          {activeTab === 'general' && blockDetailsQuery.data && (
+          {(activeTab === 'general' || activeTab === 'advanced') && blockDetailsQuery.data && (
             <div className="space-y-2">
               {virtualRouteIssues.length > 0 && (
                 <div className="rounded border border-slate-700 bg-slate-950/60 p-3 text-xs">
@@ -579,7 +562,7 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
                   </div>
                 </div>
               )}
-              {fftSummary.length > 0 && (
+              {activeTab === 'general' && fftSummary.length > 0 && (
                 <div className="rounded border border-slate-700 bg-slate-950/40 p-3 text-xs text-slate-300 space-y-1">
                   {fftSummary.map((line) => <p key={line}>{line}</p>)}
                 </div>
@@ -590,11 +573,12 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
                 </div>
               )}
               {editableParameters.length === 0 ? (
-                <p className="text-base text-slate-400">This block has no editable parameters in General.</p>
+                <p className="text-base text-slate-400">This block has no editable parameters in {activeTab === 'general' ? 'General' : 'Advanced'}.</p>
               ) : (
                 editableParameters.map((parameter, index) => {
                   const binding = findControlWidgetBinding(parameter.name);
                   const enumTypeLabel = getBlockParameterEnumTypeLabel(parameter);
+                  const hint = parameterHint(parameter, studioPropertyChoices(block.blockTypeId, parameter.name, parameter));
 
                   const group = studioPropertyGroup(block.blockTypeId, parameter.name);
                   const previousGroup = index > 0 ? studioPropertyGroup(block.blockTypeId, editableParameters[index - 1].name) : '';
@@ -645,6 +629,7 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
                             {binding ? '−' : '+'}
                           </button>
                         </div>
+                        {hint && <p className="mt-1 text-xs text-slate-400 [overflow-wrap:anywhere]">{hint}</p>}
                         {propertyErrors[parameter.name] && <p className="mt-1 text-xs text-rose-300">{propertyErrors[parameter.name]}</p>}
                       </div>
                     </Fragment>
@@ -661,6 +646,7 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
               ) : (
                 readOnlyParameters.map((parameter) => {
                   const enumTypeLabel = getBlockParameterEnumTypeLabel(parameter);
+                  const hint = parameterHint(parameter, studioPropertyChoices(block.blockTypeId, parameter.name, parameter));
 
                   return (
                     <div
@@ -684,6 +670,7 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
                         </span>
                         <div aria-hidden="true" />
                       </div>
+                      {hint && <p className="mt-1 text-xs text-slate-400 [overflow-wrap:anywhere]">{hint}</p>}
                     </div>
                   );
                 })
@@ -691,63 +678,12 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
             </div>
           )}
 
-          {activeTab === 'advanced' && (
-            <div className="space-y-2">
-              {!blockDetailsQuery.data ? (
-                <p className="text-base text-slate-400">Advanced metadata will appear when block details are available.</p>
-              ) : advancedParameters.length === 0 ? (
-                <p className="text-base text-slate-400">No advanced parameters found for this block.</p>
-              ) : (
-                advancedParameters.map((parameter) => {
-                  const isEditable = !parameter.readOnly && parameter.mutable;
-                  const enumTypeLabel = getBlockParameterEnumTypeLabel(parameter);
-
-                  return (
-                    <div
-                      key={parameter.name}
-                      className="rounded border border-slate-700 bg-slate-800/60 px-1.5 py-2"
-                    >
-                      <div className={PARAMETER_ROW_GRID}>
-                        <label
-                          title={getBlockParameterHoverTitle(parameter)}
-                          className="min-w-0 cursor-help truncate text-sm font-medium text-slate-200"
-                        >
-                          {getAuthoringParameterLabel(block.blockTypeId, parameter.name, parameter.label)}
-                        </label>
-                        <select
-                          value={draftValues[parameter.name]?.bindingKind ?? 'literal'}
-                          onChange={(event) =>
-                            setDraftBindingKind(parameter.name, event.target.value as DraftValue['bindingKind'])
-                          }
-                          className="w-full min-w-0 rounded border border-slate-600 bg-slate-900 px-1.5 py-1 text-xs text-slate-200"
-                          >
-                          <option value="literal">Literal</option>
-                          <option value="expression">Expression</option>
-                        </select>
-                        <div className="min-w-0">
-                          {renderParameterValueInput(parameter, !isEditable)}
-                        </div>
-                        <span
-                          title={enumTypeLabel ? `enum_type: ${enumTypeLabel}` : getBlockParameterTypeLabel(parameter)}
-                          className="min-w-0 max-w-full truncate justify-self-end rounded border border-slate-600 bg-slate-800 px-1 py-1 font-mono text-xs text-slate-300"
-                        >
-                          {getBlockParameterTypeLabel(parameter)}
-                        </span>
-                        <div aria-hidden="true" />
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-
-              {blockDetailsQuery.data && (
-                <div className="rounded border border-slate-700 bg-slate-800/50 p-3 text-xs text-slate-400">
-                  <p>Block Type ID: {blockDetailsQuery.data.blockTypeId}</p>
-                  <p className="mt-1">
-                    Ports: {blockDetailsQuery.data.inputPorts.length} input / {blockDetailsQuery.data.outputPorts.length} output
-                  </p>
-                </div>
-              )}
+          {activeTab === 'advanced' && blockDetailsQuery.data && (
+            <div className="rounded border border-slate-700 bg-slate-800/50 p-3 text-xs text-slate-400">
+              <p>Block Type ID: {blockDetailsQuery.data.blockTypeId}</p>
+              <p className="mt-1">
+                Ports: {blockDetailsQuery.data.inputPorts.length} input / {blockDetailsQuery.data.outputPorts.length} output
+              </p>
             </div>
           )}
 

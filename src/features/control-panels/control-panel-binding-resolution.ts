@@ -1,3 +1,5 @@
+import { studioPropertyChoices } from '../block-properties/studio-properties';
+import { matchingParameterChoice, parameterChoices } from '../block-properties/parameter-presentation';
 import { runtimeWriteRestriction } from '../inspector/runtime-settings-model';
 import { isCollectionParameter, type BlockDetails, type BlockParameterMeta } from '../../lib/api/block-details';
 import { editorNodeIdentity, type EditorGraphNode } from '../graph-editor/model/types';
@@ -79,7 +81,7 @@ function isCompatibleWidget(widget: StudioControlWidgetSpec, parameterMeta?: Blo
   }
 
   if (widget.inputKind === 'enum') {
-    return parameterMeta.valueKind === 'enum' || Boolean(parameterMeta.enumChoices?.length);
+    return parameterMeta.valueKind === 'enum' || Boolean(parameterChoices(parameterMeta)?.length);
   }
 
   if (widget.inputKind === 'boolean') {
@@ -203,8 +205,11 @@ export function resolveControlPanelWidgetBindings(input: {
       };
     }
 
+    const blockDetails = input.blockDetailsByType.get(node.blockTypeId);
+    const parameterMeta = blockDetails?.parameters.find((parameter) => parameter.name === binding.parameterName);
     const parameterEntry = node.parameters[binding.parameterName];
-    if (!parameterEntry) {
+    // A live control can read an optional setting omitted from the graph.
+    if (!parameterEntry && (!parameterMeta || parameterMeta.required)) {
       return {
         id: widget.id,
         label,
@@ -220,9 +225,10 @@ export function resolveControlPanelWidgetBindings(input: {
       };
     }
 
-    const blockDetails = input.blockDetailsByType.get(node.blockTypeId);
-    const parameterMeta = blockDetails?.parameters.find((parameter) => parameter.name === binding.parameterName);
-    const enumOptions = widget.enumOptions ?? parameterMeta?.enumChoices;
+    const choices = studioPropertyChoices(node.blockTypeId, binding.parameterName, parameterMeta);
+    const enumOptions = widget.enumOptions && choices
+      ? widget.enumOptions.filter(value => matchingParameterChoice(parameterMeta, choices, value) !== undefined)
+      : choices ?? widget.enumOptions;
     const enumLabels = widget.enumLabels;
     if (parameterMeta && !isCompatibleWidget(widget, parameterMeta)) {
       return {
@@ -232,7 +238,7 @@ export function resolveControlPanelWidgetBindings(input: {
         inputKind: widget.inputKind,
         slider: widget.slider,
         runtimeSessionId: input.runtime?.sessionId ?? null,
-        currentValue: parameterEntry.value,
+        currentValue: parameterEntry?.value ?? parameterMeta?.defaultValue ?? '',
         enumOptions,
         enumLabels,
         state: 'incompatible_widget' as const,
@@ -257,7 +263,7 @@ export function resolveControlPanelWidgetBindings(input: {
       inputKind: widget.inputKind,
       slider: widget.slider,
       runtimeSessionId: input.runtime?.sessionId ?? null,
-      currentValue: parameterEntry.value,
+      currentValue: parameterEntry?.value ?? parameterMeta?.defaultValue ?? '',
       enumOptions,
       enumLabels,
       state: restriction ? 'restricted' : runtimeState.state,

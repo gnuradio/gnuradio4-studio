@@ -1,15 +1,17 @@
-import { studioPropertyChoices, validateStudioProperties } from '../block-properties/studio-properties';
+import { isWideInteger, matchingParameterChoice, parameterHint } from '../block-properties/parameter-presentation';
+import { studioPropertyChoices } from '../block-properties/studio-properties';
 import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { PanelHeader } from '../../components/panel-header';
 import { StatusPill } from '../../components/status-pill';
-import { isAdvancedParameterName } from '../../lib/utils/parameter-groups';
+import { isAdvancedParameter } from '../../lib/utils/parameter-groups';
 import type { ResolveRenderedPortsResult } from '../ports/model/types';
 import { useBlockDetailsQuery } from './hooks/use-block-details-query';
 import { useRuntimeBlockSettings } from './hooks/use-runtime-block-settings';
 import { useSchedulersQuery } from './hooks/use-schedulers-query';
 import {
   parseRuntimeSettingsArray,
+  prepareRuntimeSetting,
   runtimeWriteRestriction,
   runtimeSettingToGraphLiteral,
   resolveRuntimeSettingsAvailability,
@@ -121,26 +123,25 @@ function RuntimeSettingsSection({
       return;
     }
 
-    const restriction = runtimeWriteRestriction(parameterMetaByName.get(name));
+    const parameter = parameterMetaByName.get(name);
+    const restriction = runtimeWriteRestriction(parameter);
     if (restriction) {
       setSaveError(restriction);
       return;
     }
-    const proposedValues = { ...query.data, [name]: value };
-    const errors = validateStudioProperties(selectedBlock?.blockTypeId ?? '',
-      Object.fromEntries(Object.entries(proposedValues)
-        .filter(([key]) => !isDescriptorBindingHiddenParameter(selectedBlock?.blockTypeId ?? '', key))
-        .map(([key, entry]) => [key, { value: String(entry), bindingKind: 'literal' as const }])));
-    if (Object.keys(errors).length > 0) {
-      setSaveError(Object.values(errors).join(' '));
+    if (!parameter) return;
+    const next = prepareRuntimeSetting(selectedBlock?.blockTypeId ?? '', parameter, value, query.data);
+    if ('error' in next) {
+      setSaveError(next.error);
       return;
     }
     setSaveError(null);
+    if (next.value === query.data?.[name]) return;
     try {
       await mutation.mutateAsync({
         target,
         patch: {
-          [name]: value,
+          [name]: next.value,
         },
         mode: 'staged',
       });
@@ -157,8 +158,8 @@ function RuntimeSettingsSection({
     .sort(([left], [right]) => left.localeCompare(right))
     .forEach(([name, value]) => {
       if (isDescriptorBindingHiddenParameter(selectedBlock?.blockTypeId ?? '', name)) return;
-      const advanced =
-        isAdvancedParameterName(name);
+      const parameterMeta = parameterMetaByName.get(name);
+      const advanced = isAdvancedParameter(parameterMeta ?? { name });
 
       if (advanced) {
         advancedEntries.push([name, value]);
@@ -207,9 +208,9 @@ function RuntimeSettingsSection({
     const parameterMeta = parameterMetaByName.get(name);
     const restriction = runtimeWriteRestriction(parameterMeta);
     const editable = !restriction;
-    const typeLabel = [parameterMeta?.valueType ?? typeof value, restriction].filter(Boolean).join(' · ');
-    const enumChoices = studioPropertyChoices(selectedBlock?.blockTypeId ?? '', name) ?? parameterMeta?.enumChoices ?? [];
-    const hasEnumChoices = enumChoices.length > 0;
+    const enumChoices = studioPropertyChoices(selectedBlock?.blockTypeId ?? '', name, parameterMeta);
+    const typeLabel = [parameterMeta?.declaredType ?? parameterMeta?.valueType ?? typeof value, restriction,
+      parameterMeta && parameterHint(parameterMeta, enumChoices)].filter(Boolean).join(' · ');
 
     if (Array.isArray(value)) {
       const draftValue = draftValues[name];
@@ -219,7 +220,7 @@ function RuntimeSettingsSection({
           return;
         }
         try {
-          const next = parseRuntimeSettingsArray(text);
+          const next = parseRuntimeSettingsArray(text, parameterMeta);
           await savePatch(name, next);
         } catch (error) {
           setSaveError(toRuntimeSettingsErrorMessage(error));
@@ -228,7 +229,7 @@ function RuntimeSettingsSection({
       return (
         <label key={name} className="block space-y-1">
           <p className="text-sm text-slate-300">{name}</p>
-          <p className="text-xs text-slate-400">{typeLabel} · JSON list</p>
+          <p className="text-xs text-slate-400 [overflow-wrap:anywhere]">{typeLabel} · JSON list</p>
           <input
             type="text"
             value={text}
@@ -248,13 +249,13 @@ function RuntimeSettingsSection({
       );
     }
 
-    if (typeof value === 'boolean') {
+    if (typeof value === 'boolean' && !enumChoices) {
       const checked = Boolean(draftValues[name]);
       return (
         <label key={name} className="flex items-center justify-between gap-3">
           <div>
             <p className="text-sm text-slate-300">{getAuthoringParameterLabel(selectedBlock?.blockTypeId ?? '', name, name)}</p>
-            <p className="text-xs text-slate-400">{typeLabel}</p>
+            <p className="text-xs text-slate-400 [overflow-wrap:anywhere]">{typeLabel}</p>
           </div>
           <input
             type="checkbox"
@@ -274,19 +275,17 @@ function RuntimeSettingsSection({
       );
     }
 
-    if (typeof value === 'string' || typeof value === 'number') {
+    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
       const draftValue = draftValues[name];
       const inputValue = typeof draftValue === 'string' ? draftValue : String(value);
-      if (hasEnumChoices) {
-        const selectValue = inputValue;
-        const visibleChoices = inputValue && !enumChoices.includes(inputValue) ? [inputValue, ...enumChoices] : enumChoices;
-
+      if (enumChoices) {
+        const selected = matchingParameterChoice(parameterMeta, enumChoices, inputValue);
         return (
           <label key={name} className="block space-y-1">
             <p className="text-sm text-slate-300">{getAuthoringParameterLabel(selectedBlock?.blockTypeId ?? '', name, name)}</p>
-            <p className="text-xs text-slate-400">{typeLabel}</p>
+            <p className="text-xs text-slate-400 [overflow-wrap:anywhere]">{typeLabel}</p>
             <select
-              value={selectValue}
+              value={selected ?? inputValue}
               disabled={!editable || mutation.isPending}
               onChange={(event) => {
                 if (!editable) {
@@ -294,11 +293,12 @@ function RuntimeSettingsSection({
                 }
                 const nextValue = event.target.value;
                 setDraftValues((current) => ({ ...current, [name]: nextValue }));
-                void savePatch(name, typeof value === 'number' ? Number(nextValue) : nextValue);
+                void savePatch(name, nextValue);
               }}
               className="inspector-input disabled:opacity-70"
             >
-              {visibleChoices.map((choice) => (
+              {selected === undefined && <option disabled value={inputValue}>{inputValue || 'Choose a value'}</option>}
+              {enumChoices.map((choice) => (
                 <option key={choice} value={choice}>
                   {choice}
                 </option>
@@ -312,12 +312,7 @@ function RuntimeSettingsSection({
         if (!editable) {
           return;
         }
-        const raw = typeof draftValues[name] === 'string' ? String(draftValues[name]) : String(value);
-        const nextValue: RuntimeSettingsValue = typeof value === 'number' ? Number(raw) : raw;
-        if (nextValue === value) {
-          return;
-        }
-        await savePatch(name, nextValue);
+        if (inputValue !== String(value)) await savePatch(name, inputValue);
       };
 
       const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -329,9 +324,10 @@ function RuntimeSettingsSection({
       return (
         <label key={name} className="block space-y-1">
           <p className="text-sm text-slate-300">{getAuthoringParameterLabel(selectedBlock?.blockTypeId ?? '', name, name)}</p>
-          <p className="text-xs text-slate-400">{typeLabel}</p>
+          <p className="text-xs text-slate-400 [overflow-wrap:anywhere]">{typeLabel}</p>
           <input
-            type={typeof value === 'number' ? 'number' : 'text'}
+            type={typeof value === 'number' && !isWideInteger(parameterMeta) ? 'number' : 'text'}
+            step="any"
             value={inputValue}
             disabled={!editable || mutation.isPending}
             onChange={(event) => {
@@ -354,7 +350,7 @@ function RuntimeSettingsSection({
     return (
       <div key={name} className="space-y-1">
         <p className="text-sm text-slate-300">{getAuthoringParameterLabel(selectedBlock?.blockTypeId ?? '', name, name)}</p>
-        <p className="text-xs text-slate-400">{restriction ?? 'Structured value'}</p>
+        <p className="text-xs text-slate-400 [overflow-wrap:anywhere]">{typeLabel}</p>
         <pre className="whitespace-pre-wrap [overflow-wrap:anywhere] rounded bg-slate-950/70 p-2 text-xs text-slate-300">
           {JSON.stringify(value, null, 2)}
         </pre>
@@ -437,7 +433,7 @@ function RuntimeSettingsSection({
           {advancedEntries.length > 0 && (
             <details className="inspector-disclosure">
               <summary className="text-sm text-slate-400">
-                Runtime metadata ({advancedEntries.length})
+                Advanced runtime settings ({advancedEntries.length})
               </summary>
               <div className="mt-2 space-y-2">
                 {advancedEntries.map(([name, value]) => renderRuntimeValue(name, value))}

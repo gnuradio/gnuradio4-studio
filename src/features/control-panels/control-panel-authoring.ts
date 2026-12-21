@@ -1,3 +1,4 @@
+import { isWideInteger, parameterChoices } from '../block-properties/parameter-presentation';
 import { runtimeWriteRestriction } from '../inspector/runtime-settings-model';
 import { isCollectionParameter, type BlockParameterMeta } from '../../lib/api/block-details';
 import type { JsonPrimitive } from '../variables/model/types';
@@ -62,9 +63,11 @@ export function inferControlWidgetInputKind(parameter: BlockParameterMeta): Stud
     return 'text';
   }
 
-  if (parameter.valueKind === 'enum' || Boolean(parameter.enumChoices?.length)) {
+  if (parameter.valueKind === 'enum' || Boolean(parameterChoices(parameter)?.length)) {
     return 'enum';
   }
+
+  if (isWideInteger(parameter)) return 'text';
 
   if (isBooleanTypeName(parameter.valueType)) {
     return 'boolean';
@@ -85,7 +88,7 @@ export function getCompatibleControlWidgetInputKinds(
     return kinds;
   }
 
-  if (parameter.valueKind === 'enum' || Boolean(parameter.enumChoices?.length)) {
+  if (parameter.valueKind === 'enum' || Boolean(parameterChoices(parameter)?.length)) {
     kinds.push('enum');
   }
 
@@ -95,7 +98,7 @@ export function getCompatibleControlWidgetInputKinds(
 
   if (isNumericTypeName(parameter.valueType)) {
     kinds.push('number');
-    kinds.push('slider');
+    if (!isWideInteger(parameter)) kinds.push('slider');
   }
 
   return kinds;
