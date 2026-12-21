@@ -1,33 +1,26 @@
 # Studio Blocks Payload Contracts
 
-This document describes the payload shapes used by the Studio block rendering paths in `gr4-studio`.
+Use these contracts when binding a widget to a Studio producer. Studio checks
+the selected transport, descriptor format and saved wire encoding against the
+view's contract. The receiver validates the actual frame.
 
-Related architecture doc:
+## Published snapshot contracts
 
-- `docs/studio-blocks-architecture.md`
+| Producer family | Supported transport | Descriptor payload format | Wire encoding | Payload reference |
+| --- | --- | --- | --- | --- |
+| `StudioSeriesSink` | `http_snapshot`, `http_poll`, `websocket` | `series-window-json-v1` | JSON | [Scalar series](#scalar-series-contract) |
+| `Studio2DSeriesSink` | `http_snapshot`, `http_poll`, `websocket` | `series2d-xy-json-v1` | JSON | [Vector XY](#vector-xy-contract) |
+| `StudioScalarSink`, `StudioStatusSink` | `http_poll`, `websocket` | `scalar-status-json-v1` | JSON | [Latest scalar/status](#latest-scalarstatus-contract) |
+| `StudioDataSetSink` | `http_snapshot`, `http_poll` | `dataset-xy-json-v1` | JSON | [Dataset XY](#dataset-xy-contract) |
+| `StudioPowerSpectrumSink` | `http_poll` | `dataset-xy-json-v1` | JSON | [Dataset XY](#dataset-xy-contract) |
+| `StudioPowerSpectrumSink` | `websocket` | `dataset-xy-json-v1` | Binary | [Spectrum WebSocket](#spectrum-websocket-frame) |
+| `StudioWaterfallSink` | `http_poll`, `websocket` | `waterfall-spectrum-json-v1` | JSON | [Waterfall spectrum](#waterfall-spectrum-contract) |
+| `StudioImageSink` | `http_snapshot`, `http_poll` | `image-frame-json-v1` | JSON | [Image frame](#image-frame-contract) |
 
-## Scope
-
-- scalar series payload
-- latest scalar/status payload
-- `series2d-xy-json-v1`
-- `dataset-xy-json-v1`
-- phosphor spectrum rendering on top of `dataset-xy-json-v1` via `StudioPowerSpectrumSink` with `persistence=true` and phosphor tuning via `phosphor_intensity` / `phosphor_decay_ms`
-- `waterfall-spectrum-json-v1`
-- `audio-float32-binary-v1`
-
-Non-goals:
-
-- FFT-specific UI semantics
-- control-plane transport redesign
-- layout/editor-owned plot semantics
-
-## Design rules
-
-- UI routes by sink contract shape (`payloadFormat`), not DSP block identity.
-- Runtime/parser layer owns payload validation and normalization.
-- Renderer adapters receive only normalized plot frames.
-- Plot metadata precedence is explicit and stable.
+Ordered audio is separate. `StudioAudioSink` serves
+[`audio-float32-binary-v1`](#audio-float32-binary-contract) as binary over
+`websocket` through Studio's dedicated playback path. The custom snapshot
+widget host excludes this contract.
 
 ## Scalar series contract
 
@@ -124,10 +117,10 @@ Rules:
 
 - `tags` is optional; plots without tags render unchanged.
 - A tag must include either `offset` or `x`.
-- The frontend currently renders offset/x-only tags as vertical plot markers.
+- Studio renders tags with only an `offset` or `x` coordinate as vertical markers.
 - Tags with both `x` and `y` render as point annotations on XY/scatter plots.
 - The frontend bounds each payload to the first 64 tags and labels up to `max_labels` visible markers to limit clutter.
-- Start/end span pairing is intentionally deferred; producers may still emit start/end tags as separate generic markers.
+- Studio displays start and end tags as separate markers.
 - `StudioSeriesSink` extracts recent GNU Radio stream tags from all input spans and emits visible-window tags from block-owned data-plane state.
 - Other producers that support stream tags should use the same optional field without adding control-plane APIs.
 
@@ -169,10 +162,10 @@ Semantics:
 
 - `StudioScalarSink<float32>` and `StudioStatusSink<float32>` both publish this contract.
 - Input samples are interleaved by channel; each complete frame replaces the latest value for all channels.
-- Non-finite values are emitted as `0`.
+- A non-finite channel invalidates the interleaved measurement. The producer clears `has_value` and supplies an `error` naming the first invalid channel. The numeric array retains v1 placeholders. Discard it until a complete, finite frame arrives. Older producers that silently replaced non-finite input with zero cannot be distinguished on the wire.
 - `StudioScalarSink` is intended for compact latest-value metric cards.
 - `StudioStatusSink` is intended for latest-value status rows.
-- `has_value=false` means no complete scalar frame has arrived yet; the frontend should not render placeholder zeroes as live data.
+- `has_value=false` means there is no valid current measurement. Hide every channel until the flag becomes true.
 
 Frontend routing:
 
@@ -205,15 +198,85 @@ Semantics:
 - An invalid signal or axis selection emits an optional `error` string with an empty trace. Studio reports this as a display error. A DataSet without explicit axis values uses sample indices when `axis_index=0`.
 - DataSet semantics remain sink/runtime-side.
 - Payload normalizes to one XY trace for plotting.
-- `StudioPowerSpectrumSink` uses this contract to publish FFT frequency bins against averaged power values.
+- `StudioPowerSpectrumSink` publishes FFT frequency bins in Hz against averaged power. With `output_in_db=true` (the default), power is logarithmic in dB. With `output_in_db=false`, power is linear. The HTTP body reports `output_in_db` and `signal_unit` (`dB` or `power`).
 - `StudioPowerSpectrumSink` uses `sample_rate` to space FFT bins and `center_freq` to offset those bins onto an absolute RF frequency axis. With `center_freq=0`, the x axis remains relative baseband frequency.
 - `StudioPowerSpectrumSink` does not use `x_min` / `x_max`; the emitted frequency bins define the x axis. When `autoscale=false`, Studio applies `y_min` / `y_max` to the rendered power range.
 - `StudioPowerSpectrumSink` with `persistence=true` uses the same contract to publish FFT frequency bins for the live phosphor spectrum renderer. Its phosphor look is controlled by `phosphor_intensity` and `phosphor_decay_ms`.
 
 Frontend routing:
 
-- `payloadFormat=dataset-xy-json-v1` routes to the dataset XY parser, then into the existing vector XY rendering path.
-- `StudioPowerSpectrumSink` with `persistence=true` routes through the same dataset parser, then into the GQRX-style phosphor spectrum renderer. The phosphor panel reads `phosphor_intensity` and `phosphor_decay_ms` from the block parameters.
+- HTTP JSON with `payloadFormat=dataset-xy-json-v1` goes through the dataset XY parser.
+- Spectrum WebSocket descriptors retain `dataset-xy-json-v1` for compatibility. The actual frames are binary. The registry selects `spectrum-binary-v1` and `power-spectrum-websocket-runtime.ts` normalizes them for plotting.
+- Both paths support `builtin.phosphor`. First-party bindings continue to support `persistence=true` and the original phosphor parameter names. External bindings use the typed semantic mappings in the [extension guide](declarative-visualization-extensions.md).
+### Spectrum WebSocket frame
+
+Each message contains a 44-byte little-endian header followed by exactly
+`bin_count` little-endian float32 power values. The total length is
+`44 + 4 × bin_count` bytes.
+
+| Offset (bytes) | Type | Field |
+| ---: | --- | --- |
+| 0 | u32 | Magic `0x53505753` |
+| 4 | u16 | Version `1` |
+| 6 | u16 | Flags, emitted as `0` |
+| 8 | u32 | Bin count, positive |
+| 12 | f64 | Center frequency in Hz |
+| 20 | f64 | Span in Hz, positive |
+| 28 | u64 | Producer update sequence, within JavaScript's safe integer range |
+| 36 | f64 | Timestamp in Unix seconds |
+
+A single bin is at the center frequency even with a positive span. For
+multiple bins, frequencies are evenly spaced from center minus half the
+span to center plus half the span, inclusive. The sequence counts native
+spectrum updates, so successive received messages can skip updates.
+
+The binary header has no unit flag. Show **unknown** power units. A current
+setting cannot establish which configuration produced an earlier frame.
+The published
+[declarative spectrum and phosphor bindings](declarative-visualization-extensions.md#producer-contract)
+require dB power.
+
+## Image frame contract
+
+The descriptor advertises `image-frame-json-v1` for `http_snapshot` or
+`http_poll` with JSON encoding. Studio recognizes the exact IDs
+`gr::studio::StudioImageSink<uint8>`, `gr::studio::StudioImageSink<uint8_t>`
+and `gr::studio::StudioImageSink<std::uint8_t>`. Bind to the ID reflected
+by the selected runtime. Read the format identifier from the stream
+descriptor. The JSON body carries the pixel data and its metadata.
+
+| Field | Value |
+| --- | --- |
+| `sample_type` | `uint8` |
+| `width`, `height` | Positive integers in pixels |
+| `channels` | Number of interleaved channels. The documented pixel formats are 1 for grayscale, 3 for RGB and 4 for RGBA. |
+| `layout` | `row_major_interleaved` |
+| `has_frame` | Boolean indicating whether a complete frame has arrived |
+| `data` | Flat array of integers in 0–255 with length `width × height × channels` |
+
+Pixels run left to right within each row, with all channels of each pixel
+adjacent in grayscale, RGB or RGBA order. Until the first complete frame
+arrives, the sink emits a zero-filled array at the configured dimensions
+with `has_frame: false`. A dimension or channel change resets that state.
+
+```json
+{
+  "sample_type": "uint8",
+  "width": 2,
+  "height": 1,
+  "channels": 3,
+  "layout": "row_major_interleaved",
+  "has_frame": true,
+  "data": [255, 0, 0, 0, 255, 0]
+}
+```
+
+The built-in image panel does not render pixels. To display images, use a
+custom widget with a compatible managed stream. Check dimensions, layout,
+channel counts and byte values before allocating a render buffer. The
+snapshot limit applies to the JSON response, including decimal digits
+and separators. See the
+[widget operational limits](custom-visualization-extensions.md#operational-limits).
 
 ## Audio Float32 Binary Contract
 
@@ -240,8 +303,8 @@ Header layout, little-endian:
 Semantics:
 
 - Samples are normalized float audio, normally in `[-1, 1]`.
-- Non-finite values are emitted as `0`.
-- The initial native sink clamps samples to `[-1, 1]` when `clip=true`.
+- A non-finite channel invalidates the interleaved measurement. The producer clears `has_value` and supplies an `error` naming the first invalid channel. The numeric array retains v1 placeholders. Discard it until a complete, finite frame arrives. Older producers that silently replaced non-finite input with zero cannot be distinguished on the wire.
+- `StudioAudioSink` clamps samples to `[-1, 1]` when `clip=true`.
 - The frontend audio runtime should validate sequence continuity and surface gaps as underrun/stall indicators.
 
 Frontend routing:
@@ -281,7 +344,7 @@ Semantics:
 
 - Bounded waterfall history is represented as a frequency-by-time matrix.
 - `time_span` and `sample_rate` control the fixed waterfall depth on the y axis; the block quantizes the resulting duration to the configured FFT size before emitting rows.
-- Unfilled history rows are emitted at the current color-range floor so they render black, but autoscale continues to use only real spectrum rows.
+- Rows run oldest to newest. Unfilled rows precede the history at the color-range floor. The latest spectrum stays at the bottom. Autoscale uses only real rows.
 - The browser normalizes the matrix into a waterfall image frame.
 - The block owns the bounded history and acts as the source of truth for the visualized window.
 - The block also owns the color scale range:
@@ -291,7 +354,35 @@ Semantics:
 - `center_freq` offsets the emitted frequency bins in Hz; zero keeps baseband frequencies.
 - The payload emits the effective quantized `time_span` and `sample_rate` used for the raster size.
 
-Frontend routing:
+New JSON producers include `valid_rows` and `range_auto` for coverage and
+the effective intensity mode. Mask the first `rows - valid_rows` rows.
+For older producers coverage is unknown. A floor-valued sample can be real.
+
+### Complete binary waterfall snapshots
+
+The opt-in WebSocket tuple is `websocket / binary / waterfall-spectrum-binary-v1`.
+It requires a sink exposing `binary_snapshot`. Saved JSON contracts and HTTP
+are unchanged. The transport carries a complete snapshot on every publication.
+All fields are little-endian. The host limit of 16 MiB includes the header.
+
+| Offset | Type | Meaning |
+| --- | --- | --- |
+| 0 | u32 | Magic 0x34574647 |
+| 4 | u16 | Version 1 |
+| 6 | u16 | Bit 0 dB (clear means linear power), bit 1 automatic intensity range. Other bits zero. |
+| 8, 12 | u32 | Rows and columns |
+| 16, 20 | u32 | Valid rows and FFT length |
+| 24, 32 | f64 | Sample rate in Hz and first bin center in Hz |
+| 40, 44 | f32 | Effective intensity minimum and maximum |
+| 48 | f32 array | Exactly rows × columns cells, oldest row first, leading padding ignored |
+
+Each bin advances by sample rate divided by FFT length. Each row advances
+by FFT length divided by sample rate. Age is relative to the newest row.
+A row is one FFT step even with moving averaging. There are no absolute
+timestamps or continuity guarantees across snapshots. On a retune, resize
+or reconnect, replace the entire matrix and its axes together.
+
+Frontend routing
 
 - `payloadFormat=waterfall-spectrum-json-v1` routes to the waterfall parser, then into the waterfall canvas renderer.
 
@@ -317,7 +408,7 @@ For displayed plot labels:
 
 Layout metadata never owns these semantics.
 
-## Current implementation map
+## Implementation map
 
 - Contract routing: `src/features/application/plotting/runtime/timeseries-live-runtime.ts`
 - Scalar parser: `src/features/graph-editor/runtime/http-time-series.ts`

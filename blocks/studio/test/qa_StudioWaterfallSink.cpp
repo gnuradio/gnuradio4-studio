@@ -43,6 +43,9 @@ void testCenterFrequency() {
     const auto changed = block.set(gr::property_map{{"center_freq", 100.0F}});
     assert(changed.has_value() && changed->empty());
     assert(block.snapshotJson().find("\"frequencies\":[96,98,100,102]") != std::string::npos);
+    const auto retuned = block.set(gr::property_map{{"center_freq", 2800000001.0}});
+    assert(retuned.has_value() && retuned->empty());
+    assert(block.snapshotJson().find("[2799999997,2799999999,2800000001,2800000003]") != std::string::npos);
 }
 
 void testFloatWaterfall() {
@@ -87,6 +90,7 @@ void testManualColorScaleWaterfall() {
     assert(json.find("\"z_max\":10") != std::string::npos);
     assert(json.find("\"min_value\":-20") != std::string::npos);
     assert(json.find("\"max_value\":10") != std::string::npos);
+    assert(json.find("\"data\":[[-20,-20],[0.0625,0.25]]") != std::string::npos);
 }
 
 void testEmptyAndClampedWaterfall() {
@@ -174,6 +178,24 @@ void testComplexWaterfall() {
     assert(json.find("\"sample_type\":\"complex64\"") != std::string::npos);
 }
 
+void testBinarySnapshot() {
+    gr::studio::detail::WaterfallWindow<float> window;
+    window.configure(4, 1, 1, 8, gr::algorithm::window::Type::rectangular, false, 2800000001.0);
+    window.processFrame(std::array{1.F, 0.F, 0.F, 0.F});
+    window.configureColorScale(false, -30, 10);
+    const auto frame = window.capture();
+    assert(window.serialize(frame, false).contains("\"valid_rows\":1"));
+    std::string expected("GFW4");
+    using gr::studio::detail::appendLittleEndian;
+    appendLittleEndian(expected, std::uint16_t{1});
+    appendLittleEndian(expected, std::uint16_t{0});
+    for (auto n : {2U, 2U, 1U, 4U}) appendLittleEndian(expected, n);
+    appendLittleEndian(expected, 8.0);
+    appendLittleEndian(expected, 2800000001.0);
+    for (float v : {-30.F, 10.F, 0.F, 0.F, 0.0625F, 0.25F}) appendLittleEndian(expected, v);
+    assert(window.serialize(frame, true) == expected);
+}
+
 void testHttpTransportHelpers() {
     const auto parsed = gr::studio::detail::parseHttpEndpoint("http://127.0.0.1:18085/custom/snapshot");
     assert(parsed.host == "127.0.0.1");
@@ -191,6 +213,7 @@ void testHttpTransportHelpers() {
 int main() {
     testDefaultTransportAndCadence();
     testCenterFrequency();
+    testBinarySnapshot();
     testFloatWaterfall();
     testManualColorScaleWaterfall();
     testEmptyAndClampedWaterfall();
