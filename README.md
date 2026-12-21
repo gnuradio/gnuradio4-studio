@@ -55,6 +55,22 @@ This repository includes first-party Studio-compatible GR4 blocks under `blocks/
 
 These are real GR4 blocks, not frontend-only stand-ins. They expose data through block-owned interfaces, and Studio binds live panels to those interfaces when a graph is running.
 
+## External Visualization Extensions
+
+Develop and install supported out-of-tree (OOT) visualizations without
+rebuilding Studio. A producer can feed multiple compatible panels, and
+visualization packages are installed separately from saved graphs.
+
+| Goal | Native plugin required | Custom JavaScript required | Developer guide | Working example |
+| --- | --- | --- | --- | --- |
+| Add a custom widget to an existing Studio producer | No additional plugin | Yes | [Custom visualizations](docs/custom-visualization-extensions.md#use-an-existing-studio-producer) | [Spectrum peak](qualification/spectrum-peak/README.md) |
+| Use an existing Studio view with a custom native producer | Yes | No | [Declarative visualizations](docs/declarative-visualization-extensions.md) | [Declarative spectrum](qualification/declarative-spectrum/README.md) |
+| Pair a custom native producer with a custom widget | Yes | Yes | [Custom visualizations](docs/custom-visualization-extensions.md#add-a-native-producer) | [Constellation density](qualification/constellation-density/README.md) |
+
+See the [Visualization SDK](sdk/README.md) and [published payload contracts](docs/studio-blocks-payload-contracts.md).
+Native plugins require a native-backed Studio deployment. The packaged web ZIP
+uses an embedded WASM runtime with its own block catalog. See the [deployment options](docs/custom-visualization-extensions.md#deployment).
+
 ## Screenshots
 
 <p align="center">
