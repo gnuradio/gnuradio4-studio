@@ -10,11 +10,9 @@ export const blockPortDtoSchema = z
     direction: z.string().optional(),
     cardinality_kind: z.string().optional(),
     current_port_count: z.number().optional(),
-    render_port_count: z.number().optional(),
     min_port_count: z.number().optional(),
     max_port_count: z.number().optional(),
     size_parameter: z.string().optional(),
-    handle_name_template: z.string().optional(),
     is_optional: z.boolean().optional(),
   })
   .passthrough();
@@ -31,10 +29,6 @@ export const blockParameterDtoSchema = z
     enum_options: z.array(z.string()).optional(),
     enum_choices: z.array(z.string()).optional(),
     enum_type: z.string().optional(),
-    enum_labels: z.record(z.string(), z.string()).optional(),
-    enum_source: z.string().optional(),
-    ui_hint: z.string().optional(),
-    allow_custom_value: z.boolean().optional(),
   })
   .passthrough();
 

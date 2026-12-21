@@ -16,7 +16,7 @@ describe('resolveRenderedPorts', () => {
       direction: 'input',
       cardinalityKind: 'dynamic',
       isExplicitDynamicCollection: true,
-      renderPortCount: 3,
+      currentPortCount: 3,
       minPortCount: 1,
       maxPortCount: 32,
       sizeParameter: 'n_inputs',
@@ -71,14 +71,13 @@ describe('resolveRenderedPorts', () => {
     });
   });
 
-  it('uses handle_name_template when provided', () => {
+  it('uses native indexed endpoint names', () => {
     const result = resolveSingle({
       name: 'in',
       direction: 'input',
       cardinalityKind: 'dynamic',
       isExplicitDynamicCollection: true,
-      renderPortCount: 2,
-      handleNameTemplate: 'in#${index}',
+      currentPortCount: 2,
       typeName: 'float32',
     });
 
@@ -92,14 +91,14 @@ describe('resolveRenderedPorts', () => {
     });
   });
 
-  it('uses renderPortCount when sizeParameter is absent or unset', () => {
+  it('uses currentPortCount when sizeParameter is absent or unset', () => {
     const result = resolveSingle(
       {
         name: 'banana',
         direction: 'input',
         cardinalityKind: 'dynamic',
         isExplicitDynamicCollection: true,
-        renderPortCount: 4,
+        currentPortCount: 4,
         sizeParameter: 'n_inputs',
         minPortCount: 1,
         maxPortCount: 32,
@@ -110,13 +109,13 @@ describe('resolveRenderedPorts', () => {
     expect(result.inputs.map((port) => port.portId)).toEqual(['banana#0', 'banana#1', 'banana#2', 'banana#3']);
   });
 
-  it('uses live sizeParameter values over renderPortCount when present', () => {
+  it('uses live sizeParameter values over currentPortCount when present', () => {
     const result = resolveSingle({
       name: 'banana',
       direction: 'input',
       cardinalityKind: 'dynamic',
       isExplicitDynamicCollection: true,
-      renderPortCount: 5,
+      currentPortCount: 5,
       sizeParameter: 'n_inputs',
       minPortCount: 1,
       maxPortCount: 32,

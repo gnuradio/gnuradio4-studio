@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import type { BlockDetails } from '../../lib/api/block-details';
-import { isAdvancedParameterName, isAdvancedUiHint } from '../../lib/utils/parameter-groups';
+import { isAdvancedParameterName } from '../../lib/utils/parameter-groups';
 import { BlockPropertiesModal } from '../block-properties/block-properties-modal';
 import type { EditorGraphNode } from '../graph-editor/model/types';
 import { toCanonicalBlockDisplayName } from '../graph-editor/model/presentation';
@@ -41,7 +41,7 @@ export function SelectionParameters({ block, details }: { block: EditorGraphNode
   const [filter, setFilter] = useState('');
   const parameters = details.parameters.filter((parameter) =>
     parameter.mutable && !parameter.readOnly &&
-    !isAdvancedParameterName(parameter.name) && !isAdvancedUiHint(parameter.uiHint) &&
+    !isAdvancedParameterName(parameter.name) &&
     !isDescriptorBindingHiddenParameter(block.blockTypeId, parameter.name));
   const visibleParameters = parameters.filter((parameter) =>
     getAuthoringParameterLabel(block.blockTypeId, parameter.name, parameter.label).toLowerCase().includes(filter.toLowerCase()) ||
@@ -169,7 +169,7 @@ export function SelectionAdvanced({ block, binding, ports, details }: {
 }) {
   const otherParameters = details?.parameters.filter((parameter) =>
     !isDescriptorBindingHiddenParameter(block.blockTypeId, parameter.name) &&
-    (parameter.readOnly || !parameter.mutable || isAdvancedParameterName(parameter.name) || isAdvancedUiHint(parameter.uiHint))) ?? [];
+    (parameter.readOnly || !parameter.mutable || isAdvancedParameterName(parameter.name))) ?? [];
   return (
     <details className="inspector-section inspector-disclosure">
       <summary className="inspector-heading">Advanced details</summary>

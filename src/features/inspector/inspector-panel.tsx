@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from
 import { useQueries } from '@tanstack/react-query';
 import { PanelHeader } from '../../components/panel-header';
 import { StatusPill } from '../../components/status-pill';
-import { isAdvancedParameterName, isAdvancedUiHint } from '../../lib/utils/parameter-groups';
+import { isAdvancedParameterName } from '../../lib/utils/parameter-groups';
 import { resolveRenderedPorts } from '../ports/model/resolveRenderedPorts';
 import type { SchemaPort } from '../ports/model/types';
 import { useBlockDetailsQuery } from './hooks/use-block-details-query';
@@ -75,11 +75,9 @@ function toSchemaPorts(details: NonNullable<ReturnType<typeof useBlockDetailsQue
       cardinalityKind: port.cardinalityKind,
       isExplicitDynamicCollection: port.isExplicitDynamicCollection,
       currentPortCount: port.currentPortCount,
-      renderPortCount: port.renderPortCount,
       minPortCount: port.minPortCount,
       maxPortCount: port.maxPortCount,
       sizeParameter: port.sizeParameter,
-      handleNameTemplate: port.handleNameTemplate,
       typeName: port.valueType,
       isOptional: port.isOptional,
       description: port.description,
@@ -195,8 +193,7 @@ function RuntimeSettingsSection({
       if (isDescriptorBindingHiddenParameter(selectedBlock?.blockTypeId ?? '', name)) return;
       const parameterMeta = parameterMetaByName.get(name);
       const advanced =
-        isAdvancedParameterName(name) ||
-        (parameterMeta ? isAdvancedUiHint(parameterMeta.uiHint) : false);
+        isAdvancedParameterName(name);
 
       if (advanced) {
         advancedEntries.push([name, value]);

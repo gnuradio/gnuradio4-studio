@@ -170,28 +170,10 @@ function shouldApplySequenceTag(trimmed: string): boolean {
 }
 
 function renderParameterValue(
-  name: string,
   rawValue: JsonPrimitive | undefined,
   parameterMeta?: BlockParameterMeta,
 ): string {
   const trimmed = typeof rawValue === 'string' ? rawValue.trim() : String(rawValue ?? '').trim();
-  if (name === 'ui_constraints') {
-    if (!trimmed) {
-      return '{}';
-    }
-
-    const wrappedInQuotes =
-      (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-      (trimmed.startsWith("'") && trimmed.endsWith("'"));
-
-    if (wrappedInQuotes) {
-      const inner = trimmed.slice(1, -1).trim();
-      if (inner.startsWith('{') || inner.startsWith('[')) {
-        return inner;
-      }
-    }
-  }
-
   const yamlTag = yamlTagForParameter(parameterMeta);
   if (yamlTag && shouldApplySequenceTag(trimmed)) {
     return `${yamlTag} ${trimmed}`;
@@ -394,9 +376,7 @@ function buildRuntimeGraph(document: GraphDocument): {
 }
 
 function shouldOmitParameter(name: string, rawValue: JsonPrimitive | undefined): boolean {
-  if (name === 'ui_constraints') {
-    return false;
-  }
+  if (name === 'ui_constraints') return true;
 
   if (rawValue === null || rawValue === undefined) {
     return true;
@@ -507,7 +487,7 @@ function serializeGraphDocumentToInlineGrc(
           if (parameterMeta && (parameterMeta.readOnly || !parameterMeta.mutable)) {
             return;
           }
-          lines.push(...indent([`    ${name}: ${renderParameterValue(name, parameterValue, parameterMeta)}`]));
+          lines.push(...indent([`    ${name}: ${renderParameterValue(parameterValue, parameterMeta)}`]));
         });
       }
     });

@@ -22,6 +22,13 @@ DCO signoff.
 - Use live visualization panels for time series, XY data, power spectra, phosphor spectra, waterfall plots, images, and audio.
 - Adjust running block parameters and variable-backed controls while keeping saved graph defaults intact.
 
+## Upgrading existing graphs
+
+Rebuild the control plane and plugins with the same Core ABI 17 SDK.
+Studio stores layout in its application documents. Older `.gr4s` files
+keep their node positions and dashboard layout when opened, and the
+redundant `ui_constraints` parameter is discarded.
+
 ## Included Studio Blocks
 
 This repository includes first-party Studio-compatible GR4 blocks under `blocks/studio`, including:
