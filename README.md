@@ -20,7 +20,22 @@ DCO signoff.
 - Build application layouts with live panels and control widgets.
 - Open application views in-app, in a new tab, or in a popout window.
 - Use live visualization panels for time series, XY data, power spectra, phosphor spectra, waterfall plots, images, and audio.
-- Adjust running block parameters and variable-backed controls while keeping saved graph defaults intact.
+- Adjust live settings without changing saved defaults. **Apply to graph** copies
+  editable values into the graph as literals. For settings that require a stopped
+  block or change the graph topology, edit the graph and start a new run.
+
+## Upgrading existing graphs
+
+Rebuild the control plane and plugins with the same Core ABI 18 SDK.
+Studio uses the declared collection extent or the controlling setting's default
+for omitted counts. It groups framework settings locally and honors reflected
+access and update restrictions. Older documents keep their node positions and
+dashboard layout. Opening them drops the redundant `ui_constraints` parameter.
+
+Back up `.gr4s` files and refresh open Studio tabs. Keep scalar names and
+indexed endpoints such as `in#0` unchanged. If a wire names an array without
+an index, reconnect it to the intended element. Out-of-range wires become
+valid again when the collection grows.
 
 ## Included Studio Blocks
 
@@ -240,6 +255,21 @@ Example flowgraphs live in `examples`, including an FM Radio demodulator.  More 
 ## Current Status
 
 Studio is an active prototype. The graph editor, runtime session workflow, application layout surface, live plots, audio playback path, and runtime controls are functional, but the control-plane contract is intentionally small and still evolving.
+
+Graph literals, including plot settings, edit authored defaults for the next
+submission. Editing a literal in a running graph no longer automatically
+synchronizes that setting to the plot or the runtime. The live Inspector edits
+the linked running session, and plots use confirmed runtime values. Click
+**Apply to graph** to copy editable runtime values into the graph as literals.
+Eligible changes to variable-backed expressions continue to update the running
+session.
+
+The Advanced group is a presentation choice. Runtime writes depend on reflected
+policy, so `disconnect_on_done` can be edited where Core allows it.
+`stride`, `input_chunk_size` and `output_chunk_size` are editable only
+on blocks where Core exposes writable settings. Read-only settings and settings
+requiring a stopped or topology-changing operation cannot be edited live.
+Unknown policy and missing metadata also disable live writes.
 
 Some behavior is deliberately runtime-local:
 

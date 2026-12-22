@@ -47,6 +47,7 @@ export type WorkspacePanelViewModel = {
   bindingChannels?: number;
   bindingBufferMs?: number;
   bindingSessionId?: string;
+  submittedPlot?: boolean;
   bindingReason?: string;
 };
 

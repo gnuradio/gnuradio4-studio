@@ -22,15 +22,34 @@ const parameter = (name: string, overrides: Partial<BlockParameterMeta> = {}): B
 
 describe('Inspector selection presentation', () => {
   it('prioritizes the readable name and derives a signature only from fixed reflected ports', () => {
-    const html = renderToStaticMarkup(<SelectionHeader block={block} details={details} />);
+    const html = renderToStaticMarkup(<SelectionHeader block={block} details={{ ...details, description: "Conversion documentation" }} />);
     expect(html).toContain('>Convert</h2>');
     expect(html).toContain('float32 → int16');
+    expect(html).toContain('Conversion documentation');
     expect(html).toContain('gr::blocks::basic</p>');
     expect(html).not.toContain(block.instanceId);
     expect(html).not.toContain('&lt;float32');
     const dynamic = { ...details, inputPorts: [{ ...details.inputPorts[0], cardinalityKind: 'dynamic' as const }] };
     expect(renderToStaticMarkup(<SelectionHeader block={block} details={dynamic} />)).not.toContain(' → ');
     expect(renderToStaticMarkup(<SelectionHeader block={block} />)).not.toContain(' → ');
+  });
+
+  it('shows zero extents and declared attributes without giving an array a scalar signature', () => {
+    const input = { ...details.inputPorts[0], collectionKind: 'fixed' as const, fixedExtent: 0,
+      portKind: 'stream' as const, isOptional: false, isSynchronous: false };
+    const dynamic = { ...input, name: 'extra', collectionKind: 'dynamic' as const,
+      cardinalityKind: 'dynamic' as const, fixedExtent: undefined };
+    const metadata = { ...details, inputPorts: [input] };
+    expect(renderToStaticMarkup(<SelectionHeader block={block} details={metadata} />)).not.toContain(' → ');
+    const ports = resolveRenderedPorts({ schemaPorts: [
+      { name: 'events', direction: 'output', cardinalityKind: 'fixed', collectionKind: 'single',
+        typeName: 'gr::Message', portKind: 'message', isOptional: true, isSynchronous: true },
+    ], parameterValues: {} });
+    const html = renderToStaticMarkup(<SelectionPorts ports={ports} details={{ ...metadata, inputPorts: [input, dynamic] }} />);
+    expect(html).toContain('extra · empty');
+    expect(html).toContain('float32 · dynamic · stream · required · asynchronous');
+    expect(html).toContain('float32 · fixed [0] · stream · required · asynchronous');
+    expect(html).toContain('gr::Message · message · optional · declared synchronous');
   });
 
   it('keeps template argument namespaces out of the block namespace and uses existing descriptions', () => {
@@ -55,14 +74,14 @@ describe('Inspector selection presentation', () => {
   it('keeps read-only, advanced and descriptor-hidden properties out of the main parameter list', () => {
     const sink = { ...block, blockTypeId: 'gr::studio::StudioSeriesSink<float32>' };
     const metadata = { ...details, parameters: [parameter('sample_rate'), parameter('endpoint'),
-      parameter('internal', { uiHint: 'advanced' }), parameter('fixed', { readOnly: true })] };
+      parameter('compute_domain'), parameter('fixed', { readOnly: true })] };
     const html = renderToStaticMarkup(<SelectionParameters block={sink} details={metadata} />);
     expect(html).toContain('Sample rate (Hz)');
     expect(html).not.toContain('>endpoint<');
-    expect(html).not.toContain('>internal<');
+    expect(html).not.toContain('>compute_domain<');
     expect(html).not.toContain('>fixed<');
     const advanced = renderToStaticMarkup(<SelectionAdvanced block={sink} binding={null} ports={{ inputs: [], outputs: [] }} details={metadata} />);
-    expect(advanced).toContain('internal');
+    expect(advanced).toContain('compute_domain');
     expect(advanced).toContain('fixed · read-only');
   });
 
@@ -76,11 +95,11 @@ describe('Inspector selection presentation', () => {
 
   it('preserves resolved dynamic and variadic port labels without presenting inference as user-facing type information', () => {
     const ports = resolveRenderedPorts({ schemaPorts: [
-      { name: 'in', direction: 'input', cardinalityKind: 'dynamic', isExplicitDynamicCollection: true, renderPortCount: 3, typeName: 'std::complex<float>' },
-      { name: 'out', direction: 'output', cardinalityKind: 'dynamic', isExplicitDynamicCollection: true },
+      { name: 'in', direction: 'input', cardinalityKind: 'dynamic', countSource: 'snapshot', currentPortCount: 3, typeName: 'std::complex<float>' },
+      { name: 'out', direction: 'output', cardinalityKind: 'dynamic', countSource: 'unknown' },
     ], parameterValues: {} });
     const html = renderToStaticMarkup(<SelectionPorts ports={ports} />);
-    expect(html).toContain('in[2]');
+    expect(html).toContain('in#2');
     expect(html).toContain('out[*]');
     expect(html).toContain('std::complex&lt;float&gt; · dynamic');
     expect(html).toContain('Type unspecified · dynamic');

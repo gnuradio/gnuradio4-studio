@@ -488,20 +488,20 @@ struct StudioSeriesSink : Block<StudioSeriesSink<T>> {
     std::vector<PortIn<T>> in{1UZ};
 
     struct Settings {
-        Annotated<detail::SeriesTransport, Doc<"Connection method">, Visible> transport = detail::SeriesTransport::websocket;
-        Annotated<std::string, Doc<"Transport endpoint URL/path">, Visible> endpoint = "http://127.0.0.1:18080/snapshot";
-        Annotated<std::uint32_t, Doc<"Display update interval in milliseconds; independent of the input sample rate">, Visible> update_ms = 50U;
-        Annotated<gr::Size_t, Doc<"Number of samples displayed per input; horizontal axis uses sample indices">, Visible> window_size = 1024UZ;
-        Annotated<detail::SeriesWindowMode, Doc<"Window update mode">, Visible> window_mode = detail::SeriesWindowMode::rolling;
-        Annotated<gr::Size_t, Doc<"Number of input series">, Visible, Limits<Min<1U>, Max<32U>>, PortCountFor<"in">> n_inputs = 1UZ;
-        Annotated<std::string, Doc<"Plot title">, Visible> plot_title = "";
-        Annotated<std::string, Doc<"Horizontal axis label">, Visible> x_label = "";
-        Annotated<std::string, Doc<"Vertical axis label">, Visible> y_label = "";
-        Annotated<std::string, Doc<"Series labels in input order, separated by commas">, Visible> series_labels = "";
-        Annotated<gr::Size_t, Doc<"Maximum number of displayed tag labels">, Visible> max_labels = 100UZ;
-        Annotated<bool, Doc<"Scale the plotted values automatically">, Visible> autoscale = true;
-        Annotated<float, Doc<"Vertical axis minimum with automatic scaling off">, Visible> y_min = -1.0F;
-        Annotated<float, Doc<"Vertical axis maximum with automatic scaling off">, Visible> y_max = 1.0F;
+        Annotated<detail::SeriesTransport, Doc<"Connection method">> transport = detail::SeriesTransport::websocket;
+        Annotated<std::string, Doc<"Transport endpoint URL/path">> endpoint = "http://127.0.0.1:18080/snapshot";
+        Annotated<std::uint32_t, Doc<"Display update interval in milliseconds; independent of the input sample rate">> update_ms = 50U;
+        Annotated<gr::Size_t, Doc<"Number of samples displayed per input; horizontal axis uses sample indices">> window_size = 1024UZ;
+        Annotated<detail::SeriesWindowMode, Doc<"Window update mode">> window_mode = detail::SeriesWindowMode::rolling;
+        Annotated<gr::Size_t, Doc<"Number of input series">, Limits<Min<1U>, Max<32U>>, PortCountFor<"in">> n_inputs = 1UZ;
+        Annotated<std::string, Doc<"Plot title">> plot_title = "";
+        Annotated<std::string, Doc<"Horizontal axis label">> x_label = "";
+        Annotated<std::string, Doc<"Vertical axis label">> y_label = "";
+        Annotated<std::string, Doc<"Series labels in input order, separated by commas">> series_labels = "";
+        Annotated<gr::Size_t, Doc<"Maximum number of displayed tag labels">> max_labels = 100UZ;
+        Annotated<bool, Doc<"Scale the plotted values automatically">> autoscale = true;
+        Annotated<float, Doc<"Vertical axis minimum with automatic scaling off">> y_min = -1.0F;
+        Annotated<float, Doc<"Vertical axis maximum with automatic scaling off">> y_max = 1.0F;
         Annotated<std::string, Doc<"Reserved topic setting">> topic = "";
 
         GR_MAKE_REFLECTABLE(Settings, transport, endpoint, update_ms, window_size, window_mode, n_inputs, plot_title, x_label, y_label, series_labels, max_labels, autoscale, y_min, y_max, topic);

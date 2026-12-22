@@ -1,3 +1,5 @@
+import { isWideInteger, parameterChoices } from '../block-properties/parameter-presentation';
+import { runtimeWriteRestriction } from '../inspector/runtime-settings-model';
 import { isCollectionParameter, type BlockParameterMeta } from '../../lib/api/block-details';
 import type { JsonPrimitive } from '../variables/model/types';
 import type {
@@ -38,13 +40,8 @@ function isBooleanTypeName(valueType?: string): boolean {
   return (valueType ?? '').trim().toLowerCase().includes('bool');
 }
 
-function isSliderUiHint(uiHint?: string): boolean {
-  const normalized = (uiHint ?? '').trim().toLowerCase();
-  return normalized.includes('slider') || normalized.includes('range');
-}
-
 export function isControlWidgetParameterTarget(parameter: BlockParameterMeta): boolean {
-  return parameter.mutable && !parameter.readOnly;
+  return !runtimeWriteRestriction(parameter);
 }
 
 export function getControlWidgetTargetLabel(widget: { binding: StudioControlWidgetBinding }): string {
@@ -66,16 +63,14 @@ export function inferControlWidgetInputKind(parameter: BlockParameterMeta): Stud
     return 'text';
   }
 
-  if (parameter.valueKind === 'enum' || Boolean(parameter.enumChoices?.length)) {
+  if (parameter.valueKind === 'enum' || Boolean(parameterChoices(parameter)?.length)) {
     return 'enum';
   }
 
+  if (isWideInteger(parameter)) return 'text';
+
   if (isBooleanTypeName(parameter.valueType)) {
     return 'boolean';
-  }
-
-  if (isSliderUiHint(parameter.uiHint) && isNumericTypeName(parameter.valueType)) {
-    return 'slider';
   }
 
   if (isNumericTypeName(parameter.valueType)) {
@@ -93,7 +88,7 @@ export function getCompatibleControlWidgetInputKinds(
     return kinds;
   }
 
-  if (parameter.valueKind === 'enum' || Boolean(parameter.enumChoices?.length)) {
+  if (parameter.valueKind === 'enum' || Boolean(parameterChoices(parameter)?.length)) {
     kinds.push('enum');
   }
 
@@ -103,7 +98,7 @@ export function getCompatibleControlWidgetInputKinds(
 
   if (isNumericTypeName(parameter.valueType)) {
     kinds.push('number');
-    kinds.push('slider');
+    if (!isWideInteger(parameter)) kinds.push('slider');
   }
 
   return kinds;

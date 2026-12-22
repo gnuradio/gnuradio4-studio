@@ -187,7 +187,7 @@ function PortTabContent({ port, visualSide, expanded }: { port: RenderedPort; vi
         style={{
           width: PORT_DOT_SIZE_PX,
           height: PORT_DOT_SIZE_PX,
-          background: typeColor.background,
+          background: port.inference === 'invalid' ? 'var(--theme-connection-invalid)' : typeColor.background,
           boxShadow: `0 0 0 1px ${typeColor.border}`,
           ...getPortDotPlacementStyle(visualSide),
         }}
@@ -251,6 +251,9 @@ function ConnectablePortBadge({ port, index, total, side, rotation, expanded }: 
   return (
     <Handle
       id={port.handleId ?? port.portId}
+      isConnectable={port.connectable}
+      isConnectableStart={port.connectable}
+      isConnectableEnd={port.connectable}
       key={`${side}:${port.key}`}
       type={side === 'input' ? 'target' : 'source'}
       position={getHandlePositionForVisualSide(visualSide)}
@@ -321,7 +324,7 @@ export function GraphNode({ data, selected }: NodeProps<GraphFlowNode>) {
       style={nodeStyle}
     >
       {inputPorts.map((port, index) =>
-        port.connectable && port.portId ? (
+        port.portId ? (
           <ConnectablePortBadge
             key={`in:${port.key}`}
             port={port}
@@ -345,7 +348,7 @@ export function GraphNode({ data, selected }: NodeProps<GraphFlowNode>) {
       )}
 
       {outputPorts.map((port, index) =>
-        port.connectable && port.portId ? (
+        port.portId ? (
           <ConnectablePortBadge
             key={`out:${port.key}`}
             port={port}
@@ -442,7 +445,7 @@ export function GraphNode({ data, selected }: NodeProps<GraphFlowNode>) {
               {executionMode === 'disabled' ? 'Disabled' : 'Bypassed'}
             </div>
           )}
-          {data.parameterRows.length > 0 ? (
+          {data.parameterRows.length > 0 && (
             <div className="mt-2 min-w-0 border-t border-slate-700/60 pt-1">
               {data.parameterRows.map((row) => (
                 <div
@@ -465,8 +468,6 @@ export function GraphNode({ data, selected }: NodeProps<GraphFlowNode>) {
                 </div>
               )}
             </div>
-          ) : (
-            <div className="mt-2 text-xs text-slate-500">No non-advanced parameters</div>
           )}
         </div>
         )}

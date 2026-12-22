@@ -1,40 +1,65 @@
 import { z } from 'zod';
+import type { RuntimeSettingsValue } from '../api/block-settings';
 
-const scalarSchema = z.union([z.string(), z.number(), z.boolean(), z.null()]);
+export const jsonLikeValueSchema: z.ZodType<RuntimeSettingsValue> = z.lazy(() =>
+  z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(jsonLikeValueSchema), z.record(z.string(), jsonLikeValueSchema)]),
+);
+
+export const countSourceSchema = z.enum(['setting', 'snapshot', 'unknown']).catch('unknown').optional();
+
+// Keep a malformed declaration local to its port. Never coerce an invalid extent to zero.
+export const portDeclarationFields = {
+  schema_version: z.number().int().nonnegative().safe().nullable().catch(null).optional(),
+  collection_kind: z.enum(['single', 'fixed', 'dynamic', 'unknown']).catch('unknown').optional(),
+  fixed_extent: z.number().int().nonnegative().safe().nullable().catch(null).optional(),
+  port_kind: z.enum(['stream', 'message']).optional().catch(undefined),
+  is_optional: z.boolean().optional().catch(undefined),
+  is_synchronous: z.boolean().optional().catch(undefined),
+};
 
 export const blockPortDtoSchema = z
   .object({
     name: z.string(),
     type: z.string().optional(),
     description: z.string().optional(),
-    direction: z.string().optional(),
+    direction: z.string().optional().catch('unknown'),
     cardinality_kind: z.string().optional(),
     current_port_count: z.number().optional(),
-    render_port_count: z.number().optional(),
+    expected_port_count: z.number().int().nonnegative().safe().optional().catch(undefined),
     min_port_count: z.number().optional(),
     max_port_count: z.number().optional(),
+    count_source: countSourceSchema,
     size_parameter: z.string().optional(),
-    handle_name_template: z.string().optional(),
-    is_optional: z.boolean().optional(),
+    ...portDeclarationFields,
   })
   .passthrough();
+
+const endpointSchema = z.union([z.number().finite(), z.string().regex(/^[+-]?\d+$/)]);
+
+export const parameterDeclarationFields = {
+  declared_type: z.string().optional(),
+  unit: z.string().optional(),
+  limits: z.string().optional(),
+  minimum: endpointSchema.optional(),
+  maximum: endpointSchema.optional(),
+  minimum_excluded: z.boolean().optional(),
+  maximum_excluded: z.boolean().optional(),
+  one_of: z.array(z.union([z.string(), z.number().finite(), z.boolean()])).optional(),
+};
 
 export const blockParameterDtoSchema = z
   .object({
     name: z.string(),
     type: z.string().optional(),
     required: z.boolean().optional(),
-    default: scalarSchema.optional(),
+    default: jsonLikeValueSchema.optional(),
     summary: z.string().optional(),
+    ...parameterDeclarationFields,
     runtime_mutability: z.string().optional(),
+    update_policy: z.string().optional().catch('unknown'),
     value_kind: z.enum(['scalar', 'enum']).optional(),
-    enum_options: z.array(z.string()).optional(),
     enum_choices: z.array(z.string()).optional(),
     enum_type: z.string().optional(),
-    enum_labels: z.record(z.string(), z.string()).optional(),
-    enum_source: z.string().optional(),
-    ui_hint: z.string().optional(),
-    allow_custom_value: z.boolean().optional(),
   })
   .passthrough();
 

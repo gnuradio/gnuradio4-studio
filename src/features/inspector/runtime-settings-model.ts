@@ -1,4 +1,8 @@
-import { isRuntimeSettingsValue, type RuntimeSettingsValue } from '../../lib/api/block-settings';
+import { isWideInteger, matchingParameterChoice } from '../block-properties/parameter-presentation';
+import { validateStudioProperties } from '../block-properties/studio-properties';
+import { isDescriptorBindingHiddenParameter } from '../graph-editor/runtime/studio-managed-runtime-authoring';
+import type { BlockParameterMeta } from '../../lib/api/block-details';
+import { isRuntimeSettingsValue, type RuntimeSettingsObject, type RuntimeSettingsValue } from '../../lib/api/block-settings';
 import { ApiClientError } from '../../lib/api/client';
 import type { SessionRecord } from '../../lib/api/sessionsApi';
 import type { GraphDriftState } from '../runtime-session/store/runtimeSessionStore';
@@ -50,30 +54,49 @@ export function resolveRuntimeSettingsAvailability(params: {
   };
 }
 
-const LIVE_UPDATABLE_SETTING_NAMES = new Set([
-  'autoscale',
-  'poll_ms',
-  'update_ms',
-  'persistence',
-  'phosphor_intensity',
-  'phosphor_decay_ms',
-  'x_min',
-  'x_max',
-  'y_min',
-  'y_max',
-  'z_min',
-  'z_max',
-]);
-
-export function shouldApplyRuntimeSettingImmediately(name: string): boolean {
-  return LIVE_UPDATABLE_SETTING_NAMES.has(name.trim().toLowerCase());
+// Core omits update_policy for an ordinary writable setting. Missing metadata
+// is different: there is no evidence that the target is writable.
+export function runtimeWriteRestriction(parameter: BlockParameterMeta | undefined): string | undefined {
+  if (!parameter) return 'Setting metadata is unavailable.';
+  if (parameter.readOnly || !parameter.mutable) return 'Read-only setting.';
+  switch (parameter.updatePolicy) {
+    case undefined: return undefined;
+    case 'stopped': return 'Requires a stopped block. Edit the graph and start a new run.';
+    case 'topology': return 'Changes port topology. Edit the graph and start a new run.';
+    default: return 'Unknown update policy. Live editing is disabled.';
+  }
 }
 
-export function shouldPropagateResolvedRuntimeSetting(params: {
-  name: string;
-  bindingKind: 'literal' | 'expression';
-}): boolean {
-  return params.bindingKind === 'expression' || shouldApplyRuntimeSettingImmediately(params.name);
+// Validate the original text before any conversion. Other settings supply context
+// for checks such as axis ordering, but a stale choice must not block unrelated edits.
+export function prepareRuntimeSetting(
+  blockTypeId: string, parameter: BlockParameterMeta, draft: RuntimeSettingsValue, current: RuntimeSettingsObject = {},
+): { value: RuntimeSettingsValue } | { error: string } {
+  const { name } = parameter;
+  const values = Object.fromEntries(Object.entries({ ...current, [name]: draft })
+    .filter(([key]) => !isDescriptorBindingHiddenParameter(blockTypeId, key))
+    .map(([key, entry]) => [key, { value: String(entry ?? ''), bindingKind: 'literal' as const }]));
+  const errors = validateStudioProperties(blockTypeId, values, [parameter], name);
+  if (Object.keys(errors).length) return { error: Object.values(errors).join(' ') };
+
+  if (typeof draft !== 'string') return { value: draft };
+  // The settings API uses decimal strings for 64-bit integers.
+  if (isWideInteger(parameter)) {
+    return /^[+-]?\d+$/.test(draft.trim()) ? { value: draft.trim() } : { error: 'Enter a whole number.' };
+  }
+  if (parameter.oneOf) {
+    const selected = matchingParameterChoice(parameter, parameter.oneOf.map(String), draft);
+    const choice = parameter.oneOf.find(value => String(value) === selected);
+    if (choice !== undefined) return { value: choice };
+  }
+  if (parameter.valueType === 'bool' && (draft === 'true' || draft === 'false')) return { value: draft === 'true' };
+  if (typeof current[name] === 'number' || parameter.valueType === 'float' || parameter.valueType === 'int') {
+    const value = Number(draft);
+    if (!draft.trim() || !Number.isFinite(value)) return { error: 'Enter a valid number.' };
+    if (parameter.valueType === 'int' && !Number.isSafeInteger(value)) return { error: 'Enter a safe whole number.' };
+    return { value };
+  }
+  return { value: draft };
 }
 
 export function toRuntimeSettingsErrorMessage(error: unknown): string {
@@ -133,12 +156,26 @@ export function toRuntimeSettingsErrorMessage(error: unknown): string {
   return 'Unknown runtime settings error.';
 }
 
-export function parseRuntimeSettingsArray(text: string): RuntimeSettingsValue[] {
+export function parseRuntimeSettingsArray(
+  text: string, parameter?: Pick<BlockParameterMeta, 'declaredType' | 'valueType'>,
+): RuntimeSettingsValue[] {
+  // Core includes fixed extents and spells complex_float32_vector as complex32_vector.
+  const vectorType = parameter?.declaredType ?? parameter?.valueType ?? '';
+  const floating = /^(?:float|complex|complex_float)(?:32|64)_vector(?:\[\d+\])?$/.test(vectorType);
   let value: unknown;
+  let unsafeInteger = false;
   try {
-    value = JSON.parse(text);
+    // A finite float readback may look integral even outside the safe integer range.
+    // Keep the precision guard for integer lists and unknown element types.
+    value = JSON.parse(text, floating ? undefined : (_key, item) => {
+      if (Number.isInteger(item) && !Number.isSafeInteger(item)) unsafeInteger = true;
+      return item;
+    });
   } catch {
     throw new Error('Enter a JSON list, for example [107000000, 108000000].');
+  }
+  if (unsafeInteger) {
+    throw new Error('Quote large integers as decimal strings, for example ["9007199254740993"].');
   }
   if (!Array.isArray(value) || !isRuntimeSettingsValue(value)) {
     throw new Error('Enter a JSON list with valid finite values.');
