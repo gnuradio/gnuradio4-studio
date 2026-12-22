@@ -511,8 +511,8 @@ function SelectionTab({
 
     if (blockDetailsQuery.data) {
       for (const parameter of blockDetailsQuery.data.parameters) {
-        if (!(parameter.name in values)) {
-          values[parameter.name] = parameter.defaultValue ?? '';
+        if (!(parameter.name in values) && parameter.defaultValue !== undefined) {
+          values[parameter.name] = parameter.defaultValue;
         }
       }
     }

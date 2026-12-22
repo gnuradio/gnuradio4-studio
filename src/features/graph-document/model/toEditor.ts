@@ -43,6 +43,7 @@ export function editorGraphFromDocument(document: GraphDocument): EditorGraphRep
           x: node.position.x,
           y: node.position.y,
         },
+        ...(node.meta_information === undefined ? {} : { meta_information: node.meta_information }),
         parameters: Object.entries(node.parameters).reduce(
           (acc, [name, value]) => {
             acc[name] =
