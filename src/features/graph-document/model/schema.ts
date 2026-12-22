@@ -3,6 +3,7 @@ import {
   GRAPH_DOCUMENT_FORMAT,
   GRAPH_DOCUMENT_VERSION,
   type GraphDocument,
+  type MetadataValue,
 } from './types';
 import { deriveDefaultStudioPanelsFromNodes } from '../../workspace/model/panel-derivation';
 import { mergeSavedAndDerivedStudioPanels, resolveStudioPanelLayout } from '../../workspace/model/panel-merge';
@@ -174,7 +175,12 @@ const applicationSpecSchema = z.object({
   title: z.string().optional(),
 });
 
+const metadataValueSchema: z.ZodType<MetadataValue> = z.lazy(() =>
+  z.union([jsonPrimitiveSchema, z.array(metadataValueSchema), z.record(z.string(), metadataValueSchema)]),
+);
+
 const graphNodeSchema = z.object({
+  meta_information: z.record(z.string(), metadataValueSchema).optional(),
   id: z.string().min(1),
   blockType: z.string().min(1),
   title: z.string().optional(),

@@ -83,8 +83,10 @@ function buildInitialDraftValues(
   blockDetails: BlockDetails,
 ): DraftMap {
   const fromMetadata = blockDetails.parameters.reduce<DraftMap>((acc, parameter) => {
+    const value = persistedValues[parameter.name]?.value ?? parameter.defaultValue;
+    if (value === undefined) return acc;
     acc[parameter.name] = {
-      value: persistedValues[parameter.name]?.value ?? parameter.defaultValue ?? '',
+      value,
       bindingKind: persistedValues[parameter.name]?.bindingKind ?? 'literal',
     };
     return acc;

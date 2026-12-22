@@ -57,8 +57,9 @@ export function createEditorNode(
 
 export function buildInitialParameterDrafts(blockDetails: BlockDetails): EditorNodeParameterDrafts {
   return blockDetails.parameters.reduce<EditorNodeParameterDrafts>((acc, param) => {
+    if (param.defaultValue === undefined) return acc;
     acc[param.name] = {
-      value: param.defaultValue ?? '',
+      value: param.defaultValue,
       bindingKind: 'literal',
     };
     return acc;
