@@ -20,6 +20,7 @@ function checkedCount(count: number | null | undefined, port: SchemaPort): numbe
   if (count == null || !Number.isSafeInteger(count) || count < 0) return null;
   if (port.minPortCount !== undefined && count < port.minPortCount) return null;
   if (port.maxPortCount !== undefined && count > port.maxPortCount) return null;
+  if (port.countChoices && !port.countChoices.some(choice => String(choice) === String(count))) return null;
   return count;
 }
 

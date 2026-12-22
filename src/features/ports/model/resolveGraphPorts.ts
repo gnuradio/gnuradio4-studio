@@ -76,10 +76,11 @@ export function resolveGraphPorts(
     // Only omitted bindings inherit the declared setting default.
     for (const port of schemaPorts) {
       const key = port.sizeParameter;
-      if (port.countSource !== 'setting' || !key ||
-          Object.prototype.hasOwnProperty.call(parameterValues, key)) continue;
-      const value = port.expectedPortCount?.toString() ??
-        details?.parameters.find((parameter) => parameter.name === key)?.defaultValue;
+      if (port.countSource !== 'setting' || !key) continue;
+      const owner = details?.parameters.find((parameter) => parameter.name === key);
+      port.countChoices = owner?.oneOf;
+      if (Object.prototype.hasOwnProperty.call(parameterValues, key)) continue;
+      const value = port.expectedPortCount?.toString() ?? owner?.defaultValue;
       if (value !== undefined) parameterValues[key] = value;
     }
     const ports = resolveRenderedPorts({ schemaPorts, parameterValues, connectedPortIds: connected });

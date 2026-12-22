@@ -77,6 +77,17 @@ describe('catalog to editor ports', () => {
     expect(graph.nodes[0].parameters).toEqual({});
   });
 
+  it('rejects a configured count outside the declared choices without falling back', () => {
+    const graph = snapshot(3);
+    graph.nodes[0].parameters = { width: { bindingKind: 'literal', value: '3' } };
+    const block = mapBlockDetailsDto(blockDetailsDtoSchema.parse({
+      ...dto, inputs: [{ ...collection, expected_port_count: 2 }],
+      parameters: [{ name: 'width', type: 'int', default: 2, one_of: [0, 2, 4] }],
+    }));
+    const ports = resolveGraphPorts(graph.nodes, [], new Map([[dto.id, block]]), {});
+    expect(ports.get('source')!.inputs).toMatchObject([{ inference: 'collapsed', connectable: false }]);
+  });
+
   it('uses a declared default when the binding is omitted', () => {
     const graph = snapshot(0);
     graph.nodes[0].parameters = {};
