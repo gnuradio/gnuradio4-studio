@@ -12,6 +12,7 @@ export const blockPortDtoSchema = z
     direction: z.string().optional(),
     cardinality_kind: z.string().optional(),
     current_port_count: z.number().optional(),
+    expected_port_count: z.number().int().nonnegative().safe().optional().catch(undefined),
     min_port_count: z.number().optional(),
     max_port_count: z.number().optional(),
     count_source: countSourceSchema,

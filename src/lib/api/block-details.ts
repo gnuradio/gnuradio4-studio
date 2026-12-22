@@ -32,6 +32,7 @@ export type BlockPortMeta = {
   direction: 'input' | 'output' | 'unknown';
   cardinalityKind: 'fixed' | 'dynamic';
   currentPortCount?: number;
+  expectedPortCount?: number;
   minPortCount?: number;
   maxPortCount?: number;
   countSource?: PortMetaDto['count_source'];
@@ -86,6 +87,7 @@ function normalizePort(port: PortMetaDto, direction: 'input' | 'output'): BlockP
     direction: normalizedDirection,
     cardinalityKind: normalizedCardinality,
     currentPortCount: port.current_port_count,
+    expectedPortCount: port.expected_port_count,
     minPortCount: port.min_port_count,
     maxPortCount: port.max_port_count,
     countSource: port.count_source,

@@ -78,7 +78,8 @@ export function resolveGraphPorts(
       const key = port.sizeParameter;
       if (port.countSource !== 'setting' || !key ||
           Object.prototype.hasOwnProperty.call(parameterValues, key)) continue;
-      const value = details?.parameters.find((parameter) => parameter.name === key)?.defaultValue;
+      const value = port.expectedPortCount?.toString() ??
+        details?.parameters.find((parameter) => parameter.name === key)?.defaultValue;
       if (value !== undefined) parameterValues[key] = value;
     }
     const ports = resolveRenderedPorts({ schemaPorts, parameterValues, connectedPortIds: connected });

@@ -10,6 +10,7 @@ export type SchemaPort = {
   description?: string;
   cardinalityKind: 'fixed' | 'dynamic';
   currentPortCount?: number;
+  expectedPortCount?: number;
   minPortCount?: number;
   maxPortCount?: number;
   countSource?: BlockPortMeta['countSource'];

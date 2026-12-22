@@ -63,6 +63,20 @@ describe('catalog to editor ports', () => {
     expect(render(graph).get('sink')!.inputs.find((p) => p.portId === 'in#23')?.connectable).toBe(true);
   });
 
+  it('uses predictions only for omitted bindings and keeps explicit zero', () => {
+    const graph = snapshot(0);
+    graph.nodes[0].parameters = {};
+    graph.nodes[1].parameters = { width: { bindingKind: 'literal', value: '0' } };
+    const block = mapBlockDetailsDto(blockDetailsDtoSchema.parse({
+      ...dto, inputs: [{ ...collection, current_port_count: undefined, expected_port_count: 3 }],
+      parameters: [{ name: 'width', type: 'int', default: null }],
+    }));
+    const ports = resolveGraphPorts(graph.nodes, [], new Map([[dto.id, block]]), {});
+    expect(ports.get('source')!.inputs.map(port => port.portId)).toEqual(['in#0', 'in#1', 'in#2']);
+    expect(ports.get('sink')!.inputs).toEqual([]);
+    expect(graph.nodes[0].parameters).toEqual({});
+  });
+
   it('uses a declared default when the binding is omitted', () => {
     const graph = snapshot(0);
     graph.nodes[0].parameters = {};
