@@ -36,3 +36,15 @@ it('leaves unavailable defaults out of newly authored parameters', () => {
     flag: { value: 'false', bindingKind: 'literal' },
   });
 });
+
+it('keeps explicit empty text when reopening settings without a declared default', () => {
+  const saved = { label: { value: '', bindingKind: 'literal' as const } };
+  const drafts = buildInitialParameterDrafts({
+    blockTypeId: 'type', displayName: 'type', inputPorts: [], outputPorts: [],
+    parameters: [
+      { name: 'label', label: 'Label', mutable: true, readOnly: false, valueKind: 'scalar', declaredType: 'str' },
+      { name: 'other', label: 'Other', mutable: true, readOnly: false, valueKind: 'scalar', valueType: 'string' },
+    ],
+  }, saved);
+  expect(drafts).toEqual(saved);
+});

@@ -59,11 +59,11 @@ export function buildInitialParameterDrafts(
   blockDetails: BlockDetails, persisted: EditorNodeParameterDrafts = {},
 ): EditorNodeParameterDrafts {
   const drafts = { ...persisted };
-  for (const { name, defaultValue, required } of blockDetails.parameters) {
+  for (const { name, defaultValue, required, declaredType, valueType } of blockDetails.parameters) {
     const saved = persisted[name];
     if (!required && defaultValue === undefined) {
-      // Older dialogs saved empty placeholders for missing defaults.
-      if (saved?.bindingKind === 'literal' && saved.value === '') {
+      // Migrate old blank placeholders only where empty text cannot be a value.
+      if (declaredType !== 'str' && valueType !== 'string' && saved?.bindingKind === 'literal' && saved.value === '') {
         delete drafts[name];
       }
       continue;
