@@ -30,7 +30,7 @@ export function SelectionHeader({ block, details }: { block: EditorGraphNode; de
         {toCanonicalBlockDisplayName(block.displayName, block.blockTypeId)}
       </h2>
       {signature && <p className="text-xs text-slate-300 [overflow-wrap:anywhere]">{signature}</p>}
-      {!signature && description && <p title={description} className="line-clamp-2 text-xs text-slate-300 [overflow-wrap:anywhere]">{description}</p>}
+      {description && <p title={description} className="line-clamp-2 text-xs text-slate-300 [overflow-wrap:anywhere]">{description}</p>}
       {namespace && <p className="text-xs text-slate-400 [overflow-wrap:anywhere]">{namespace}</p>}
     </header>
   );

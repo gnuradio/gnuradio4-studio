@@ -22,9 +22,10 @@ const parameter = (name: string, overrides: Partial<BlockParameterMeta> = {}): B
 
 describe('Inspector selection presentation', () => {
   it('prioritizes the readable name and derives a signature only from fixed reflected ports', () => {
-    const html = renderToStaticMarkup(<SelectionHeader block={block} details={details} />);
+    const html = renderToStaticMarkup(<SelectionHeader block={block} details={{ ...details, description: "Conversion documentation" }} />);
     expect(html).toContain('>Convert</h2>');
     expect(html).toContain('float32 → int16');
+    expect(html).toContain('Conversion documentation');
     expect(html).toContain('gr::blocks::basic</p>');
     expect(html).not.toContain(block.instanceId);
     expect(html).not.toContain('&lt;float32');
