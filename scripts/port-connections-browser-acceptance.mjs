@@ -22,7 +22,8 @@ if (base) {
     assert.equal(bank.type, 'float32');
     assert.equal(bank.count_source, 'setting');
     assert.equal(bank.size_parameter, 'n_' + direction);
-    assert.equal(bank.current_port_count, 0);
+    assert.equal(bank.expected_port_count, 0);
+    assert.equal(bank.current_port_count, undefined);
     assert.equal('render_port_count' in bank || 'handle_name_template' in bank, false);
     const setting = selector.parameters.find(parameter => parameter.name === bank.size_parameter);
     assert.equal(setting.default, 0);
