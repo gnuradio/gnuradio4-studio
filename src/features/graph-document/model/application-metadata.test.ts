@@ -25,8 +25,14 @@ it('leaves unavailable defaults out of newly authored parameters', () => {
     blockTypeId: 'type', displayName: 'type', inputPorts: [], outputPorts: [],
     parameters: [
       { name: 'unavailable', label: 'Unavailable', mutable: true, readOnly: false, valueKind: 'scalar' },
+      { name: 'empty', label: 'Empty', mutable: true, readOnly: false, valueKind: 'scalar', defaultValue: '' },
+      { name: 'flag', label: 'Flag', mutable: true, readOnly: false, valueKind: 'scalar', defaultValue: 'false' },
       { name: 'available', label: 'Available', mutable: true, readOnly: false, valueKind: 'scalar', defaultValue: '0' },
     ],
   });
-  expect(drafts).toEqual({ available: { value: '0', bindingKind: 'literal' } });
+  expect(drafts).toEqual({
+    available: { value: '0', bindingKind: 'literal' },
+    empty: { value: '', bindingKind: 'literal' },
+    flag: { value: 'false', bindingKind: 'literal' },
+  });
 });
