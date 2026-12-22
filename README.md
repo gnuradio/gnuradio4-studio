@@ -24,7 +24,7 @@ DCO signoff.
 
 ## Upgrading existing graphs
 
-Rebuild the control plane and plugins with the same Core ABI 17 SDK.
+Rebuild the control plane and plugins with the same Core ABI 18 SDK.
 Studio stores layout in its application documents. Older `.gr4s` files
 keep their node positions and dashboard layout when opened, and the
 redundant `ui_constraints` parameter is discarded.
