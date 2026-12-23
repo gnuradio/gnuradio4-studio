@@ -1422,7 +1422,7 @@ export function StudioPage() {
         <div className="min-w-0 flex items-center gap-3">
           <StudioMark className="h-9 w-9 shrink-0" />
           <div className="min-w-0">
-            <h1 className="text-xl font-semibold tracking-[0.22em] uppercase text-slate-100">gr4-studio</h1>
+            <h1 className="font-['Audiowide',sans-serif] text-xl tracking-wide text-slate-100">GR4-STUDIO</h1>
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
