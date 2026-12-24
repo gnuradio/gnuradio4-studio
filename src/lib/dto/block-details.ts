@@ -2,6 +2,8 @@ import { z } from 'zod';
 
 const scalarSchema = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 
+export const countSourceSchema = z.enum(['setting', 'snapshot', 'unknown']).catch('unknown').optional();
+
 export const blockPortDtoSchema = z
   .object({
     name: z.string(),
@@ -10,11 +12,11 @@ export const blockPortDtoSchema = z
     direction: z.string().optional(),
     cardinality_kind: z.string().optional(),
     current_port_count: z.number().optional(),
-    render_port_count: z.number().optional(),
+    expected_port_count: z.number().int().nonnegative().safe().optional().catch(undefined),
     min_port_count: z.number().optional(),
     max_port_count: z.number().optional(),
+    count_source: countSourceSchema,
     size_parameter: z.string().optional(),
-    handle_name_template: z.string().optional(),
     is_optional: z.boolean().optional(),
   })
   .passthrough();
@@ -31,10 +33,6 @@ export const blockParameterDtoSchema = z
     enum_options: z.array(z.string()).optional(),
     enum_choices: z.array(z.string()).optional(),
     enum_type: z.string().optional(),
-    enum_labels: z.record(z.string(), z.string()).optional(),
-    enum_source: z.string().optional(),
-    ui_hint: z.string().optional(),
-    allow_custom_value: z.boolean().optional(),
   })
   .passthrough();
 

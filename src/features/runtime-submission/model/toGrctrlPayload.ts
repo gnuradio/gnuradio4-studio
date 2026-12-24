@@ -1,4 +1,4 @@
-import type { GraphDocument, GraphDocumentEdge, GraphDocumentNode, GraphParameterValue } from '../../graph-document/model/types';
+import type { GraphDocument, GraphDocumentEdge, GraphDocumentNode, GraphParameterValue, MetadataValue } from '../../graph-document/model/types';
 import type { BlockDetails, BlockParameterMeta } from '../../../lib/api/block-details';
 import type { GrcExport } from './types';
 import { resolveGraphVariables } from '../../variables/model/resolveGraphVariables';
@@ -37,6 +37,15 @@ function encodeYamlString(value: string): string {
     yamlStringEscapes[character] ?? `\\x${character.charCodeAt(0).toString(16).padStart(2, '0')}`,
   );
   return `"${escaped}"`;
+}
+
+function encodeMetadata(value: MetadataValue): string {
+  if (typeof value === 'string') return encodeYamlString(value);
+  if (Array.isArray(value)) return `[${value.map(encodeMetadata).join(', ')}]`;
+  if (value !== null && typeof value === 'object') {
+    return `{${Object.entries(value).map(([key, entry]) => `${encodeYamlString(key)}: ${encodeMetadata(entry)}`).join(', ')}}`;
+  }
+  return String(value);
 }
 
 function sanitizeScalar(value: JsonPrimitive): string {
@@ -170,28 +179,10 @@ function shouldApplySequenceTag(trimmed: string): boolean {
 }
 
 function renderParameterValue(
-  name: string,
   rawValue: JsonPrimitive | undefined,
   parameterMeta?: BlockParameterMeta,
 ): string {
   const trimmed = typeof rawValue === 'string' ? rawValue.trim() : String(rawValue ?? '').trim();
-  if (name === 'ui_constraints') {
-    if (!trimmed) {
-      return '{}';
-    }
-
-    const wrappedInQuotes =
-      (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-      (trimmed.startsWith("'") && trimmed.endsWith("'"));
-
-    if (wrappedInQuotes) {
-      const inner = trimmed.slice(1, -1).trim();
-      if (inner.startsWith('{') || inner.startsWith('[')) {
-        return inner;
-      }
-    }
-  }
-
   const yamlTag = yamlTagForParameter(parameterMeta);
   if (yamlTag && shouldApplySequenceTag(trimmed)) {
     return `${yamlTag} ${trimmed}`;
@@ -394,9 +385,7 @@ function buildRuntimeGraph(document: GraphDocument): {
 }
 
 function shouldOmitParameter(name: string, rawValue: JsonPrimitive | undefined): boolean {
-  if (name === 'ui_constraints') {
-    return false;
-  }
+  if (name === 'ui_constraints') return true;
 
   if (rawValue === null || rawValue === undefined) {
     return true;
@@ -452,6 +441,9 @@ function serializeGraphDocumentToInlineGrc(
   } else {
     nodes.forEach((node) => {
       lines.push(...indent([`- id: ${sanitizeScalar(node.blockType)}`]));
+      if (node.meta_information !== undefined) {
+        lines.push(...indent([`  meta_information: ${encodeMetadata(node.meta_information)}`]));
+      }
       lines.push(...indent([`  parameters:`]));
       lines.push(...indent([`    name: ${encodeYamlString(node.id)}`]));
 
@@ -507,7 +499,7 @@ function serializeGraphDocumentToInlineGrc(
           if (parameterMeta && (parameterMeta.readOnly || !parameterMeta.mutable)) {
             return;
           }
-          lines.push(...indent([`    ${name}: ${renderParameterValue(name, parameterValue, parameterMeta)}`]));
+          lines.push(...indent([`    ${name}: ${renderParameterValue(parameterValue, parameterMeta)}`]));
         });
       }
     });

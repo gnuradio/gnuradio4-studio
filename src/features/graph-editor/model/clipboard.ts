@@ -9,6 +9,7 @@ export type GraphClipboardNode = {
   executionMode?: EditorGraphNode['executionMode'];
   rotation?: EditorGraphNode['rotation'];
   parameters: EditorGraphNode['parameters'];
+  meta_information?: EditorGraphNode['meta_information'];
   position: {
     x: number;
     y: number;
@@ -65,6 +66,7 @@ export function buildGraphClipboardPayload(
       category: node.category,
       executionMode: node.executionMode,
       rotation: node.rotation,
+      ...(node.meta_information === undefined ? {} : { meta_information: structuredClone(node.meta_information) }),
       parameters: Object.entries(node.parameters).reduce<EditorGraphNode['parameters']>(
         (acc, [name, draft]) => {
           acc[name] = { ...draft };
@@ -121,6 +123,7 @@ export function pasteGraphClipboardPayload(
       category: node.category,
       executionMode: node.executionMode,
       rotation: node.rotation,
+      ...(node.meta_information === undefined ? {} : { meta_information: structuredClone(node.meta_information) }),
       parameters: Object.entries(node.parameters).reduce<EditorGraphNode['parameters']>(
         (acc, [name, draft]) => {
           acc[name] = { ...draft };

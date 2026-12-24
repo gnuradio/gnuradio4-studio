@@ -1,6 +1,6 @@
 import type { RenderedPort } from '../../ports/model/types';
 import type { ParameterRow } from './presentation';
-import type { NodeExecutionMode, NodeRotation } from '../../graph-document/model/types';
+import type { BlockMetadata, NodeExecutionMode, NodeRotation } from '../../graph-document/model/types';
 
 export type GraphPoint = {
   x: number;
@@ -33,6 +33,7 @@ export type EditorGraphNode = {
   executionMode?: NodeExecutionMode;
   rotation?: NodeRotation;
   parameters: EditorNodeParameterDrafts;
+  meta_information?: BlockMetadata;
   position: GraphPoint;
 };
 

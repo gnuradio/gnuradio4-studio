@@ -58,6 +58,7 @@ import { resolveCurrentSessionStudioBindingView } from '../features/runtime-sess
 import { useRuntimeSessionStore } from '../features/runtime-session/store/runtimeSessionStore';
 import { buildCurrentGraphSubmissionFromEditorSnapshot } from '../features/runtime-submission/model/current-graph-submission';
 import { WorkspaceView, type WorkspacePanelViewModel } from '../features/workspace/workspace-view';
+import { resolveGraphPorts } from '../features/ports/model/resolveGraphPorts';
 import { resolveGraphVariables } from '../features/variables/model/resolveGraphVariables';
 import { deriveDefaultStudioPanelsFromNodes } from '../features/workspace/model/panel-derivation';
 import { buildEffectiveRenderedStudioLayout, shouldShowPanelInRenderedLayout } from '../features/workspace/model/layout';
@@ -154,7 +155,7 @@ function buildEffectiveParameterValues(
   }
 
   const fromDefaults = details.parameters.reduce<Record<string, string>>((acc, parameter) => {
-    acc[parameter.name] = parameter.defaultValue ?? '';
+    if (parameter.defaultValue !== undefined) acc[parameter.name] = parameter.defaultValue;
     return acc;
   }, {});
 
@@ -415,6 +416,10 @@ export function StudioPage() {
   const resolvedGraph = useMemo(
     () => resolveGraphVariables(serializedSnapshot.document),
     [serializedSnapshot.document],
+  );
+  const portsByNode = useMemo(
+    () => resolveGraphPorts(nodes, edges, blockDetailsByType, resolvedGraph.parametersByNodeId),
+    [nodes, edges, blockDetailsByType, resolvedGraph.parametersByNodeId],
   );
   const activeRuntimeVariableOverrides = useMemo(() => {
     if (!activeTabId || !activeRuntimeContext?.sessionId) {
@@ -1715,6 +1720,8 @@ export function StudioPage() {
           <div className="relative min-h-0 flex-1 overflow-hidden">
             {activeCenterView === 'graph' ? (
               <GraphEditorPanel
+                portsByNode={portsByNode}
+                blockDetailsByType={blockDetailsByType}
                 graphId={activeTabId ?? 'no-active-tab'}
                 key={`${activeTabId ?? 'no-active-tab'}:${activeTab?.document.internalDocumentId ?? 'no-document'}`}
                 onOpenBlockProperties={setEditingBlockId}
@@ -1775,7 +1782,7 @@ export function StudioPage() {
 
         <aside className="min-h-0 overflow-hidden border-l border-border bg-panel">
           <div className={isRightPanelCollapsed ? 'hidden' : 'h-full'}>
-            <InspectorPanel onCollapse={() => setIsRightPanelCollapsed(true)} />
+            <InspectorPanel portsByNode={portsByNode} onCollapse={() => setIsRightPanelCollapsed(true)} />
           </div>
           {isRightPanelCollapsed ? (
             <div className="flex h-full justify-center pt-2">

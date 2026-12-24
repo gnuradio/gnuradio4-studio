@@ -3,6 +3,7 @@ import {
   GRAPH_DOCUMENT_FORMAT,
   GRAPH_DOCUMENT_VERSION,
   type GraphDocument,
+  type MetadataValue,
 } from './types';
 import { deriveDefaultStudioPanelsFromNodes } from '../../workspace/model/panel-derivation';
 import { mergeSavedAndDerivedStudioPanels, resolveStudioPanelLayout } from '../../workspace/model/panel-merge';
@@ -174,7 +175,12 @@ const applicationSpecSchema = z.object({
   title: z.string().optional(),
 });
 
+const metadataValueSchema: z.ZodType<MetadataValue> = z.lazy(() =>
+  z.union([jsonPrimitiveSchema, z.array(metadataValueSchema), z.record(z.string(), metadataValueSchema)]),
+);
+
 const graphNodeSchema = z.object({
+  meta_information: z.record(z.string(), metadataValueSchema).optional(),
   id: z.string().min(1),
   blockType: z.string().min(1),
   title: z.string().optional(),
@@ -184,7 +190,14 @@ const graphNodeSchema = z.object({
     x: z.number(),
     y: z.number(),
   }),
-  parameters: z.record(z.string(), graphParameterValueSchema).default({}),
+  // Older Studio files copied layout into a framework parameter as well as
+  // storing the editor position on the node. Keep the document position.
+  parameters: z.preprocess((value) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value) || !('ui_constraints' in value)) return value;
+    const parameters: Record<string, unknown> = { ...value };
+    delete parameters.ui_constraints;
+    return parameters;
+  }, z.record(z.string(), graphParameterValueSchema).default({})),
 });
 
 const graphEdgeEndpointSchema = z.object({
