@@ -1,3 +1,5 @@
+import { runtimeContentType } from './runtime-content-type.mjs';
+import { serveExtensionAsset } from './extension-assets.mjs';
 import { createServer, request as httpRequest } from 'node:http';
 import fs from 'node:fs/promises';
 import { request as httpsRequest } from 'node:https';
@@ -169,9 +171,9 @@ async function proxyApiRequest(req, res, backendBaseUrl) {
   const contentType = Array.isArray(upstream.headers['content-type'])
     ? upstream.headers['content-type'][0]
     : upstream.headers['content-type'];
-  if (contentType) {
-    res.setHeader('content-type', contentType);
-  }
+  res.setHeader('content-type', runtimeContentType(contentType));
+  res.setHeader('x-content-type-options', 'nosniff');
+  res.setHeader('content-security-policy', "default-src 'none'; sandbox");
 
   const cacheControl = Array.isArray(upstream.headers['cache-control'])
     ? upstream.headers['cache-control'][0]
@@ -352,10 +354,12 @@ export async function probeBackendReady(
 export async function startDesktopAppServer({
   backendBaseUrl,
   staticRoot,
+  extensionRoot,
   host = '127.0.0.1',
 } = {}) {
   const server = createServer(async (req, res) => {
     try {
+      if (await serveExtensionAsset(req, res, extensionRoot)) return;
       const requestUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
       if (requestUrl.pathname === APP_API_BASE_PATH || requestUrl.pathname.startsWith(`${APP_API_BASE_PATH}/`)) {
         await proxyApiRequest(req, res, backendBaseUrl);

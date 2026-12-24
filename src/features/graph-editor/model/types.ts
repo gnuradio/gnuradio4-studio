@@ -1,5 +1,6 @@
 import type { RenderedPort } from '../../ports/model/types';
 import type { ParameterRow } from './presentation';
+import type { JsonPrimitive } from '../../variables/model/types';
 import type { NodeExecutionMode, NodeRotation } from '../../graph-document/model/types';
 
 export type GraphPoint = {
@@ -10,6 +11,8 @@ export type GraphPoint = {
 export type EditorNodeParameterDraft = {
   value: string;
   bindingKind: 'literal' | 'expression';
+  // The editor uses text inputs. Keep the saved JSON value until it is edited.
+  literalValue?: JsonPrimitive;
 };
 
 export type EditorNodeParameterDrafts = Record<string, EditorNodeParameterDraft>;
@@ -26,6 +29,7 @@ export const editorNodeIdentity = Symbol('editorNodeIdentity');
 
 export type EditorGraphNode = {
   [editorNodeIdentity]?: symbol;
+  stream?: import('../runtime/producer-contracts').ProducerStream;
   instanceId: string;
   blockTypeId: string;
   displayName: string;

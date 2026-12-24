@@ -9,7 +9,7 @@ import { toCanonicalBlockDisplayName } from '../graph-editor/model/presentation'
 import type { StudioPanelSpec } from '../graph-document/model/studio-workspace';
 import {
   addControlWidgetToPanels,
-  buildControlWidgetSpec,
+  buildControlWidgetDraft,
   isControlWidgetParameterTarget,
   removeControlWidgetFromPanel,
 } from '../control-panels/control-panel-authoring';
@@ -287,7 +287,7 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
       return;
     }
 
-    const widget = buildControlWidgetSpec({
+    const widget = buildControlWidgetDraft({
       nodeId: blockInstanceId,
       parameter,
     });

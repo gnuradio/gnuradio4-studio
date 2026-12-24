@@ -1,6 +1,6 @@
 {
   "format": "gr4-studio.graph",
-  "version": 1,
+  "version": 2,
   "metadata": {
     "name": "studio-blocks-waterfall.gr4s",
     "description": "Pulsed FM at −2.5 kHz with a 2–4 kHz noise band. Eight seconds of history; 32 Hz FFT bins.",
@@ -91,7 +91,8 @@
                 "#4ade80"
               ]
             }
-          }
+          },
+          "visualizationId": "builtin.waterfall"
         },
         {
           "id": "spectrum",
@@ -111,7 +112,8 @@
                 "#4ade80"
               ]
             }
-          }
+          },
+          "visualizationId": "builtin.spectrum"
         },
         {
           "id": "envelope",
@@ -131,7 +133,8 @@
                 "#22d3ee"
               ]
             }
-          }
+          },
+          "visualizationId": "builtin.series"
         }
       ],
       "variables": [
@@ -569,6 +572,20 @@
             "kind": "literal",
             "value": "Burst waterfall"
           }
+        },
+        "stream": {
+          "contracts": [
+            {
+              "transport": "http_poll",
+              "payloadFormat": "waterfall-spectrum-json-v1",
+              "wire": "json"
+            },
+            {
+              "transport": "websocket",
+              "payloadFormat": "waterfall-spectrum-json-v1",
+              "wire": "json"
+            }
+          ]
         }
       },
       {
@@ -638,6 +655,20 @@
             "kind": "literal",
             "value": false
           }
+        },
+        "stream": {
+          "contracts": [
+            {
+              "transport": "http_poll",
+              "payloadFormat": "dataset-xy-json-v1",
+              "wire": "json"
+            },
+            {
+              "transport": "websocket",
+              "payloadFormat": "dataset-xy-json-v1",
+              "wire": "binary"
+            }
+          ]
         }
       },
       {
@@ -691,6 +722,25 @@
             "kind": "literal",
             "value": "Envelope"
           }
+        },
+        "stream": {
+          "contracts": [
+            {
+              "transport": "http_snapshot",
+              "payloadFormat": "series-window-json-v1",
+              "wire": "json"
+            },
+            {
+              "transport": "http_poll",
+              "payloadFormat": "series-window-json-v1",
+              "wire": "json"
+            },
+            {
+              "transport": "websocket",
+              "payloadFormat": "series-window-json-v1",
+              "wire": "json"
+            }
+          ]
         }
       }
     ],

@@ -14,7 +14,7 @@ export async function runGraphSessionChecks({evaluate,waitFor,clickText,call,che
   await evaluate(`document.querySelector('#root').style.width='300px'`);
   await patchContext({sessionId:null,session:null,lastError:null,activity:[],lastSubmittedHash:null,graphSubmissionUpdatedAt:null});
   await clickText('Graph');
-  await evaluate(`window.inspectorTest.useEditorStore.getState().replaceGraph({metadata:{name:'Untitled.gr4s'},nodes:[],edges:[]})`);
+  await evaluate(`window.inspectorTest.useEditorStore.getState().replaceGraph({metadata:{name:'Untitled.gr4s',studioPanels:[],studioVariables:[]},nodes:[],edges:[]})`);
   await waitFor(`document.querySelector('.inspector-content h2').textContent === 'Untitled.gr4s'`);
   check('Graph: empty graph statistics', (await text()).includes('0 blocks · 0 connections'));
   check('Graph: empty description is editable', await evaluate(`document.querySelector('textarea[aria-label="Graph description"]').placeholder === 'Add description…'`));
@@ -166,7 +166,7 @@ export async function runInspectorEditingChecks({evaluate,waitFor,clickText,call
   await evaluate(`(() => {
     const {useEditorStore}=window.inspectorTest;
     const makeNode=(id,x)=>({instanceId:id,blockTypeId:'gr::blocks::math::Multiply<float32>',displayName:'Multiply',position:{x,y:30},parameters:{gain:{value:'2',bindingKind:'literal'}}});
-    useEditorStore.getState().replaceGraph({metadata:{name:'Rename test.gr4s'},nodes:[makeNode('one',30),makeNode('two',330)],edges:[{id:'one-two',sourceInstanceId:'one',targetInstanceId:'two',sourcePort:'out',targetPort:'in'}]});
+    useEditorStore.getState().replaceGraph({metadata:{name:'Rename test.gr4s',studioPanels:[],studioVariables:[]},nodes:[makeNode('one',30),makeNode('two',330)],edges:[{id:'one-two',sourceInstanceId:'one',targetInstanceId:'two',sourcePort:'out',targetPort:'in'}]});
     useEditorStore.getState().selectNode('one');
   })()`);
   await waitFor(`document.querySelectorAll('.studio-block').length === 2`);
@@ -248,7 +248,15 @@ export async function checkReopenedDisplay({evaluate, waitFor, call, check, orig
   await call('Page.addScriptToEvaluateOnNewDocument', {source: `
     window.sessionResponse = {id:'display-session', name:'Display', state:'running', last_error:null,
       created_at:'2026-11-15T15:00:00Z', updated_at:'2026-11-15T15:00:00Z'};
-    window.open = (url) => { window.openedDisplayUrl = url; return {}; };
+    window.open = () => ({
+      opener: null,
+      location: {
+        set href(url) {
+          window.openedDisplayUrl = url;
+        },
+      },
+      focus() {},
+    });
   `});
   await call('Page.navigate', {url:origin});
   await waitFor("!!document.querySelector('.inspector')");
@@ -260,7 +268,7 @@ export async function checkReopenedDisplay({evaluate, waitFor, call, check, orig
       parameters:{gain:{value:String(index + 2), bindingKind:'literal'}}
     }));
     useGraphTabsStore.getState().createTab({snapshot:{nodes, edges:[], metadata:{
-      name:'Display', application:{mode:'popout',renderer:'react'}, studioPanels:[{
+      name:'Display', application:{mode:'popout',renderer:'react'}, studioVariables:[], studioPanels:[{
         id:'controls', kind:'control', nodeId:'', visible:true, widgets:[{
           id:'gain', kind:'parameter', inputKind:'number',
           binding:{kind:'parameter', nodeId:'left', parameterName:'gain'}
@@ -277,9 +285,12 @@ export async function checkReopenedDisplay({evaluate, waitFor, call, check, orig
     const {getBlockDetails} = await import('/src/lib/api/block-details.ts');
     const editor = useEditorStore.getState();
     const snapshot = editor.getGraphSnapshot();
-    useGraphTabsStore.getState().updateActiveSnapshot(snapshot);
+    const tabs = useGraphTabsStore.getState();
+    const tabId = tabs.activeTabId;
+    if (!tabId) throw Error('The display fixture has no active graph tab.');
+    tabs.updateTabSnapshot(tabId, snapshot);
     const type = snapshot.nodes[0].blockTypeId;
-    const result = await useRuntimeSessionStore.getState().runTab(useGraphTabsStore.getState().activeTabId,
+    const result = await useRuntimeSessionStore.getState().runTab(tabId,
       graphDocumentFromEditor(snapshot), {editorNodes:snapshot.nodes, blockDetailsByType:new Map([[type, await getBlockDetails(type)]])});
     if (!result.ok) throw Error(result.error);
   })()`);

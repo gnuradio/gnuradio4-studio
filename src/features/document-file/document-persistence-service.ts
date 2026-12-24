@@ -1,8 +1,8 @@
-import { editorGraphFromDocument } from '../graph-document/model/toEditor';
 import type { EditorSnapshot } from '../graph-tabs/store/graphTabsStore';
 import {
   deserializeDocumentText,
   serializeEditorSnapshot,
+  STUDIO_DOCUMENT_FORMAT,
   STUDIO_UNTITLED_NAME,
   type SerializedStudioDocument,
 } from './document-serialization';
@@ -233,7 +233,7 @@ export function createUntitledDocumentIdentity(capabilities: DocumentPersistence
   return {
     internalDocumentId: createDocumentId(),
     displayName: STUDIO_UNTITLED_NAME,
-    documentFormat: 'gr4-studio.graph@1',
+    documentFormat: STUDIO_DOCUMENT_FORMAT,
     sourceKind: 'untitled',
     fileHandle: null,
     filePathHint: null,
@@ -266,9 +266,9 @@ export function createDocumentPersistenceService(deps: ServiceDeps = {}) {
           ? await nativeFiles.openRecent({ id: recent.id })
           : await nativeFiles.open({ token: currentDocument?.nativeFileToken });
         if (!file) return { kind: 'canceled', message: 'Open canceled.' };
-        const serialized = deserializeDocumentText(file.content);
+        const serialized = deserializeDocumentText(file.content, file.name);
         return { kind: 'success', value: {
-          replacement: editorGraphFromDocument(serialized.document),
+          replacement: serialized.snapshot,
           documentIdentity: {
             ...createUntitledDocumentIdentity(capabilities),
             internalDocumentId: nextDocumentId(),
@@ -309,14 +309,15 @@ export function createDocumentPersistenceService(deps: ServiceDeps = {}) {
           }
         }
         const file = await handle.getFile();
-        const serialized = deserializeDocumentText(await file.text());
+        const displayName = sanitizeDisplayName(file.name);
+        const serialized = deserializeDocumentText(await file.text(), displayName);
         return {
           kind: 'success',
           value: {
-            replacement: editorGraphFromDocument(serialized.document),
+            replacement: serialized.snapshot,
             documentIdentity: {
               internalDocumentId: nextDocumentId(),
-              displayName: sanitizeDisplayName(file.name),
+              displayName,
               documentFormat: serialized.documentFormat,
               sourceKind: 'file_handle',
               fileHandle: handle,
@@ -341,14 +342,15 @@ export function createDocumentPersistenceService(deps: ServiceDeps = {}) {
         };
       }
 
-      const serialized = deserializeDocumentText(await uploadedFile.text());
+      const displayName = sanitizeDisplayName(uploadedFile.name);
+      const serialized = deserializeDocumentText(await uploadedFile.text(), displayName);
       return {
         kind: 'success',
         value: {
-          replacement: editorGraphFromDocument(serialized.document),
+          replacement: serialized.snapshot,
           documentIdentity: {
             internalDocumentId: nextDocumentId(),
-            displayName: sanitizeDisplayName(uploadedFile.name),
+            displayName,
             documentFormat: serialized.documentFormat,
             sourceKind: 'imported_file',
             fileHandle: null,

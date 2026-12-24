@@ -88,7 +88,11 @@ try {
       instanceId: id, blockTypeId: type, displayName: name, position: {x,y}, rotation: 0, executionMode,
       parameters: Object.fromEntries(Object.entries(parameters).map(([key,value]) => [key, { value: String(value), bindingKind: 'literal' }]))
     });
-    useGraphTabsStore.getState().createTab({ snapshot: { metadata: {name: 'Theme acceptance diagram.gr4s'}, nodes: [
+    useGraphTabsStore.getState().createTab({ snapshot: { metadata: {
+      name: 'Theme acceptance diagram.gr4s',
+      studioPanels: [],
+      studioVariables: [],
+    }, nodes: [
       makeNode('signal', 'gr::blocks::basic::SignalGenerator<float32>', 'SignalGenerator', 70, 60, {frequency: 25, sample_rate: 1000}),
       makeNode('gain', 'gr::blocks::math::Multiply<float32>', 'Multiply', 430, 60, {gain: 2}),
       makeNode('sink', 'gr::studio::StudioSeriesSink<float32>', 'StudioSeriesSink', 790, 60, {transport: 'http_poll'}),

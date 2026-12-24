@@ -247,13 +247,24 @@ jobs:
           fi
 
   release-web:
-    name: Attach the web app to the release
+    name: Attach the web app and any approved visualization SDK to the release
     needs: studio-web
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - name: Check out the tagged source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install SDK build tools
+        run: npm ci --ignore-scripts
+
       - name: Download the web app
         uses: actions/download-artifact@v4
         with:
@@ -262,7 +273,7 @@ jobs:
 
       # A static deployment can then come from a release rather than a commit's bucket URL. When the
       # release does not exist yet it is created as a draft, for a maintainer to write up and publish.
-      - name: Upload the zip to the release
+      - name: Upload the web ZIP to the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
@@ -272,3 +283,19 @@ jobs:
           (cd dist && zip -qr "../${zip_name}" .)
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --verify-tag --title "$TAG" --notes ""
           gh release upload "$TAG" "$zip_name" --clobber
+
+      - name: Attach the reviewed SDK without replacing existing assets
+        if: vars.STUDIO_SDK_SHA256 != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          EXPECTED: ${{ vars.STUDIO_SDK_SHA256 }}
+        run: |
+          sdk_tarball=$(npm pack ./sdk --silent)
+          actual=$(sha256sum "$sdk_tarball" | cut -d' ' -f1)
+          if [ "$actual" != "$EXPECTED" ]; then
+            echo "::error::SDK tarball differs from the reviewed artifact"
+            exit 1
+          fi
+          gh release upload "$TAG" "$sdk_tarball"

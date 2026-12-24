@@ -49,7 +49,7 @@ async function launch(binary, args, env) {
   child.on('exit', () => children.delete(child));
   return child;
 }
-async function connect(profile, child) {
+async function connect(profile, child, native = false) {
   let port;
   for (let i = 0; i < 200; i++) {
     if (child.exitCode !== null) throw new Error(`Exited ${child.exitCode}: ${outputs.get(child)}`);
@@ -71,7 +71,12 @@ async function connect(profile, child) {
   let seq = 0;
   socket.onmessage = ({ data }) => {
     const message = JSON.parse(data);
-    if (message.method === 'Page.javascriptDialogOpening') void call('Page.handleJavaScriptDialog', { accept: true });
+    if (message.method === 'Page.javascriptDialogOpening') {
+      // Electron's main process handles beforeunload through will-prevent-unload.
+      if (!native || message.params.type !== 'beforeunload') {
+        void call('Page.handleJavaScriptDialog', { accept: true });
+      }
+    }
     if (!message.id) return;
     const item = pending.get(message.id);
     if (!item) return;
@@ -110,17 +115,89 @@ const imports = `
   const { detectDocumentPersistenceCapabilities: capabilities } = await import('/src/features/document-file/document-persistence-capabilities.ts');
 `;
 const state = `(async()=>JSON.stringify((await import('/src/features/graph-tabs/store/graphTabsStore.ts')).useGraphTabsStore.getState().tabs.map(t => ({name:t.title, dirty:t.document.isDirty, text:t.snapshot.nodes[0]?.parameters.text.value}))))()`;
+const commandsImport = "const { studioCommands } = await import('/src/lib/commands/studio-commands.ts');";
 async function ready(cdp) {
   await cdp.waitFor(`document.body.innerText.includes('+ New Tab')`);
   await cdp.waitFor(`(async()=>{ const m=await import('/src/features/graph-tabs/store/graphTabsStore.ts'); return m.useGraphTabsStore.getState().initialized; })()`);
   // Let Vite finish dependency discovery before issuing file-picker actions.
   await pause(500);
 }
+async function checkEmptyWorkspaceDocuments(browser, profile) {
+  const documents = [
+    ['explicit-workspace.gr4s', { panels: [], variables: [] }],
+    ['omitted-workspace.gr4s', undefined],
+  ];
+  let child = await browser(profile);
+  let cdp = await connect(profile, child);
+  await cdp.call('Page.navigate', { url: origin });
+  await ready(cdp);
+  const command = async (id) => {
+    await cdp.waitFor(`(async()=>{ ${commandsImport} return studioCommands.state()[${JSON.stringify(id)}]?.enabled; })()`);
+    assert.equal(await cdp.evaluate(`(async()=>{ ${commandsImport} return studioCommands.execute(${JSON.stringify(id)}); })()`), true);
+  };
+  const activeTab = (condition) => `(async()=>{ ${imports}
+    const s = tabs.getState(); const tab = s.tabs.find(t => t.id === s.activeTabId);
+    const {studioCommands} = await import('/src/lib/commands/studio-commands.ts');
+    return Boolean(tab && (${condition})); })()`;
+  for (const [name, studio] of documents) {
+    const file = JSON.stringify({ format: 'gr4-studio.graph', version: 2, metadata: { name, studio }, graph: { nodes: [], edges: [] } });
+    await cdp.evaluate(`(async()=>{
+      const dir = await navigator.storage.getDirectory();
+      const handle = await dir.getFileHandle(${JSON.stringify(name)}, {create:true});
+      const writable = await handle.createWritable();
+      await writable.write(${JSON.stringify(file)});
+      await writable.close();
+      window.showOpenFilePicker = async () => [handle];
+    })()`);
+    await command('open');
+    await cdp.waitFor(activeTab(`tab.title === ${JSON.stringify(name)} && !tab.document.isDirty && studioCommands.state().save?.enabled === false`));
+    await cdp.evaluate(`(async()=>{ ${imports}
+      editor.getState().addNodeFromCatalogItem({blockTypeId:'studio::Note', displayName:'Note'});
+      const [note] = editor.getState().nodes;
+      editor.getState().updateNodeParameter(note.instanceId, 'text', 'edited after open');
+    })()`);
+    await cdp.waitFor(activeTab(`tab.title === ${JSON.stringify(name)} && tab.document.isDirty &&
+      tab.snapshot.nodes[0]?.parameters.text.value === 'edited after open' && studioCommands.state().save?.enabled`));
+    await command('new');
+    await cdp.waitFor(activeTab(`tab.document.isUntitled`));
+    await cdp.evaluate(`Array.from(document.querySelectorAll('button[aria-label]'))
+      .find(button => button.getAttribute('aria-label') === ${JSON.stringify('Close ' + name)}).previousElementSibling.click()`);
+    await cdp.waitFor(activeTab(`tab.title === ${JSON.stringify(name)} && editor.getState().nodes[0]?.parameters.text.value === 'edited after open'`));
+    await command('save');
+    await cdp.waitFor(activeTab(`!tab.document.isDirty && studioCommands.state().save?.enabled === false`));
+    assert.equal(await cdp.evaluate(`(async()=>{ ${imports}
+      const tab = tabs.getState().tabs.find(t => t.id === tabs.getState().activeTabId);
+      const saved = JSON.parse(await (await tab.document.fileHandle.getFile()).text());
+      return saved.graph.nodes[0]?.parameters.text.value;
+    })()`), 'edited after open');
+    await command('closeTab');
+    await command('open');
+    await cdp.waitFor(activeTab(`tab.title === ${JSON.stringify(name)} && !tab.document.isDirty &&
+      editor.getState().nodes[0]?.parameters.text.value === 'edited after open'`));
+    await cdp.evaluate(`(async()=>{ ${imports}
+      const s = editor.getState(); s.updateNodeParameter(s.nodes[0].instanceId, 'text', 'unsaved after reopen');
+    })()`);
+    await cdp.waitFor(activeTab(`tab.document.isDirty && tab.snapshot.nodes[0]?.parameters.text.value === 'unsaved after reopen'`));
+  }
+  await stop(child, cdp, false);
+  await rm(path.join(profile, 'DevToolsActivePort'), { force: true });
+  child = await browser(profile);
+  cdp = await connect(profile, child);
+  await cdp.call('Page.navigate', { url: origin });
+  await ready(cdp);
+  const restored = JSON.parse(await cdp.evaluate(state));
+  for (const [name] of documents) {
+    assert.deepEqual(restored.find(tab => tab.name === name), { name, dirty: true, text: 'unsaved after reopen' });
+  }
+  await stop(child, cdp, false);
+  checks.push('Browser: documents with omitted and explicit empty workspaces survive Open, edits, tab switching, Save, reopen, and unsaved restart recovery.');
+}
 async function prepare(cdp, native) {
-  await cdp.evaluate(`(async () => { ${imports}
+  // Keep the promise reachable in the renderer while DevTools awaits it.
+  await cdp.evaluate(`window.workspacePreparation = (async () => { ${imports}
     const s = tabs.getState();
     const first = s.tabs[0];
-    const base = { metadata:{name:'restored.gr4s'}, nodes:[{instanceId:'note', blockTypeId:'studio::Note', displayName:'Note', position:{x:20,y:30}, parameters:{text:{value:'saved',bindingKind:'literal'}}}], edges:[] };
+    const base = { metadata:{name:'restored.gr4s',studioPanels:[],studioVariables:[]}, nodes:[{instanceId:'note', blockTypeId:'studio::Note', displayName:'Note', position:{x:20,y:30}, parameters:{text:{value:'saved',bindingKind:'literal'}}}], edges:[] };
     let identity;
     if (${native}) {
       const opened = await persistence().openDocument(capabilities());
@@ -140,6 +217,7 @@ async function prepare(cdp, native) {
     s.closeTab(third.id);
     s.setActiveTab(first.id);
   })()`);
+  await cdp.evaluate('delete window.workspacePreparation');
   await cdp.waitFor(`(async()=>{ ${imports} return tabs.getState().tabs.length===2 && editor.getState().nodes[0]?.parameters.text.value==='saved'; })()`);
   await cdp.evaluate(`(async()=>{ ${imports} const s=editor.getState(); s.updateNodeParameter('note','text','unsaved recovered text'); })()`);
 }
@@ -247,7 +325,8 @@ async function stop(child, cdp, native) {
 }
 try {
   const chromeProfile = path.join(root,'browser');
-  const browser = () => launch(chrome,['--headless=new','--no-sandbox','--disable-gpu',`--user-data-dir=${chromeProfile}`,'--remote-debugging-port=0','about:blank']);
+  const browser = (profile = chromeProfile) => launch(chrome,['--headless=new','--no-sandbox','--disable-gpu',`--user-data-dir=${profile}`,'--remote-debugging-port=0','about:blank']);
+  await checkEmptyWorkspaceDocuments(browser, path.join(root, 'document-persistence'));
   let child=await browser(); let cdp=await connect(chromeProfile,child);
   await cdp.call('Page.navigate',{url:origin}); await ready(cdp);
   await prepare(cdp,false);
@@ -269,7 +348,7 @@ try {
 
   const nativeProfile=path.join(root,'electron');
   const nativeFile=path.join(root,'restored.gr4s');
-  const base={format:'gr4-studio.graph',version:1,metadata:{name:'restored.gr4s'},graph:{nodes:[{id:'note',blockType:'studio::Note',title:'Note',executionMode:'active',rotation:0,position:{x:20,y:30},parameters:{text:{kind:'literal',value:'saved'}}}],edges:[]}};
+  const base={format:'gr4-studio.graph',version:2,metadata:{name:'restored.gr4s'},graph:{nodes:[{id:'note',blockType:'studio::Note',title:'Note',executionMode:'active',rotation:0,position:{x:20,y:30},parameters:{text:{kind:'literal',value:'saved'}}}],edges:[]}};
   await writeFile(nativeFile,JSON.stringify(base));
   const harness=path.join(root,'electron-harness.mjs');
   await writeFile(harness,`
@@ -306,14 +385,14 @@ try {
     await import(${JSON.stringify(pathToFileURL(path.join(repo,'desktop/main.mjs')).href)});
   `);
   const electron=()=>launch(path.join(repo,'node_modules/electron/dist/electron'),['--no-sandbox','--disable-gpu','--remote-debugging-port=0',harness]);
-  child=await electron(); cdp=await connect(nativeProfile,child); await ready(cdp);
+  child=await electron(); cdp=await connect(nativeProfile,child,true); await ready(cdp);
   const firstOrigin=await cdp.evaluate('location.origin');
   await prepare(cdp,true);
   await cdp.waitFor(`(async()=>{ ${imports} return tabs.getState().tabs[0].document.isDirty; })()`);
   await stop(child,cdp,true);
   assert.ok((await readFile(path.join(nativeProfile,'state/workspace.json'),'utf8')).includes('unsaved recovered text'));
   await rm(path.join(nativeProfile,'DevToolsActivePort'),{force:true});
-  child=await electron(); cdp=await connect(nativeProfile,child); await ready(cdp);
+  child=await electron(); cdp=await connect(nativeProfile,child,true); await ready(cdp);
   const secondOrigin=await cdp.evaluate('location.origin'); assert.notEqual(firstOrigin,secondOrigin);
   await cdp.waitFor(`(async()=>{ ${imports} return tabs.getState().tabs[0].snapshot.nodes[0]?.parameters.text.value==='unsaved recovered text'; })()`);
   await cdp.waitFor(`document.body.innerText.includes('unsaved recovered text')`);

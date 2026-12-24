@@ -38,6 +38,8 @@ describe('buildCurrentGraphSubmissionFromEditorSnapshot', () => {
     const snapshot = {
       metadata: {
         name: 'Example.gr4s',
+        studioPanels: [],
+        studioVariables: [],
       },
       nodes: [
         {
@@ -64,7 +66,7 @@ describe('buildCurrentGraphSubmissionFromEditorSnapshot', () => {
   it('preserves authored transport for descriptor-adapted Studio blocks in current-session submissions', () => {
     const document: GraphDocument = {
       format: 'gr4-studio.graph',
-      version: 1,
+      version: 2,
       metadata: {
         name: 'Managed.gr4s',
       },
@@ -73,6 +75,7 @@ describe('buildCurrentGraphSubmissionFromEditorSnapshot', () => {
           {
             id: 'series-1',
             blockType: 'gr::studio::StudioSeriesSink<complex<float32>>',
+            stream: { contracts: [{ transport: 'http_poll', wire: 'json', payloadFormat: 'series-window-json-v1' }] },
             position: { x: 0, y: 0 },
             parameters: {
               transport: { kind: 'literal', value: 'http_poll' },

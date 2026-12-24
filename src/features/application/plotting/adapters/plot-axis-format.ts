@@ -28,11 +28,11 @@ function axisName(name: string | undefined, fallback: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-export function buildPlotXAxis(spec: PlotViewSpec, metadata?: PlotAxisMetadata): uPlot.Axis {
+export function buildPlotXAxis(spec: Pick<PlotViewSpec, 'xMode' | 'xLabel' | 'yLabel'>, metadata?: PlotAxisMetadata): uPlot.Axis {
   const frequency = metadata?.axisUnit === 'Hz' || (!metadata?.axisUnit && spec.xMode === 'frequency');
-  const name = spec.xLabel ?? axisName(metadata?.axisName, frequency ? 'Frequency' : 'sample');
+  const name = spec.xLabel ?? axisName(metadata?.axisName, frequency ? 'Frequency' : spec.xMode === 'xy' ? 'X' : 'sample');
   if (!frequency) {
-    return { label: spec.xLabel ?? `${name}${metadata?.axisUnit ? ` (${metadata.axisUnit})` : ''}` };
+    return { space: 44, label: spec.xLabel ?? `${name}${metadata?.axisUnit ? ` (${metadata.axisUnit})` : ''}` };
   }
   return {
     label: (chart) => {
@@ -49,6 +49,8 @@ export function buildPlotXAxis(spec: PlotViewSpec, metadata?: PlotAxisMetadata):
   };
 }
 
-export function buildPlotYLabel(spec: PlotViewSpec, metadata?: PlotAxisMetadata): string {
-  return spec.yLabel ?? `${axisName(metadata?.signalName, 'value')}${metadata?.signalUnit ? ` (${metadata.signalUnit})` : ''}`;
+export function buildPlotYLabel(spec: Pick<PlotViewSpec, 'xMode' | 'xLabel' | 'yLabel'>, metadata?: PlotAxisMetadata): string {
+  if (spec.xMode === 'frequency' && spec.yLabel === 'Power' && !metadata?.signalUnit) return 'Power (unit unknown)';
+  if (spec.yLabel === 'Power' && metadata?.signalUnit && metadata.signalUnit !== 'power') return 'Power (' + metadata.signalUnit + ')';
+  return spec.yLabel ?? `${axisName(metadata?.signalName, spec.xMode === 'xy' ? 'Y' : 'value')}${metadata?.signalUnit ? ` (${metadata.signalUnit})` : ''}`;
 }

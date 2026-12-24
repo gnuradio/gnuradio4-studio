@@ -1,5 +1,6 @@
 import { isCollectionParameter, type BlockParameterMeta } from '../../lib/api/block-details';
 import type { JsonPrimitive } from '../variables/model/types';
+import { allocateWorkspaceId } from '../graph-document/model/studio-workspace';
 import type {
   StudioControlPanelSpec,
   StudioControlWidgetInputKind,
@@ -109,22 +110,7 @@ export function getCompatibleControlWidgetInputKinds(
   return kinds;
 }
 
-function makeUniqueId(existingIds: Set<string>, baseId: string): string {
-  if (!existingIds.has(baseId)) {
-    return baseId;
-  }
-
-  for (let index = 2; index < 10_000; index += 1) {
-    const nextId = `${baseId}-${index}`;
-    if (!existingIds.has(nextId)) {
-      return nextId;
-    }
-  }
-
-  return `${baseId}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-export function buildControlWidgetSpec(
+export function buildControlWidgetDraft(
   input:
     | {
         nodeId: string;
@@ -136,10 +122,9 @@ export function buildControlWidgetSpec(
         inputKind?: StudioControlWidgetInputKind;
         initialValue?: JsonPrimitive;
       },
-): StudioControlWidgetSpec {
+): Omit<StudioControlWidgetSpec, 'id'> {
   if ('nodeId' in input) {
     return {
-      id: `control-widget:${input.nodeId}:${input.parameter.name}`,
       kind: 'parameter',
       binding: {
         kind: 'parameter',
@@ -152,7 +137,6 @@ export function buildControlWidgetSpec(
   }
 
   return {
-    id: `control-widget:variable:${input.variableName}`,
     kind: 'parameter',
     binding: {
       kind: 'variable',
@@ -194,8 +178,7 @@ export function addEmptyControlPanelToPanels(
   title?: string,
 ): { panels: StudioPanelSpec[]; panelId: string } {
   const currentPanels = [...(panels ?? [])];
-  const existingIds = new Set(currentPanels.map((panel) => panel.id));
-  const panelId = makeUniqueId(existingIds, 'control-panel');
+  const panelId = allocateWorkspaceId('panel', currentPanels);
   return {
     panelId,
     panels: [...currentPanels, createEmptyControlPanelSpec({ panelId, title })],
@@ -205,22 +188,17 @@ export function addEmptyControlPanelToPanels(
 export function addControlWidgetToPanels(
   panels: readonly StudioPanelSpec[] | undefined,
   input: {
-    widget: StudioControlWidgetSpec;
+    widget: Omit<StudioControlWidgetSpec, 'id'>;
     targetPanelId?: string;
   },
 ): StudioPanelSpec[] {
   const currentPanels = [...(panels ?? [])];
-  const existingBindings = new Set(
-    currentPanels.flatMap((panel) =>
-      panel.kind === 'control'
-        ? panel.widgets.map((widget) =>
-            widget.binding.kind === 'parameter'
-              ? `parameter:${widget.binding.nodeId}:${widget.binding.parameterName}`
-              : `variable:${widget.binding.variableName}`,
-          )
-        : [],
-    ),
-  );
+  const controlPanels = currentPanels.filter((panel): panel is StudioControlPanelSpec => panel.kind === 'control');
+  const existingWidgets = controlPanels.flatMap(panel => panel.widgets);
+  const existingBindings = new Set(existingWidgets.map(widget =>
+    widget.binding.kind === 'parameter'
+      ? `parameter:${widget.binding.nodeId}:${widget.binding.parameterName}`
+      : `variable:${widget.binding.variableName}`));
   const widgetBindingKey =
     input.widget.binding.kind === 'parameter'
       ? `parameter:${input.widget.binding.nodeId}:${input.widget.binding.parameterName}`
@@ -229,7 +207,7 @@ export function addControlWidgetToPanels(
     return currentPanels;
   }
 
-  const controlPanels = currentPanels.filter((panel): panel is StudioControlPanelSpec => panel.kind === 'control');
+  const widget = { ...input.widget, id: allocateWorkspaceId('control-widget', existingWidgets) };
   const resolvedTargetPanelId = input.targetPanelId ?? controlPanels[controlPanels.length - 1]?.id;
 
   if (resolvedTargetPanelId) {
@@ -239,7 +217,7 @@ export function addControlWidgetToPanels(
     if (existingPanelIndex >= 0) {
       const existingPanel = currentPanels[existingPanelIndex];
       if (existingPanel.kind === 'control') {
-        const nextWidgets = [...existingPanel.widgets, input.widget];
+        const nextWidgets = [...existingPanel.widgets, widget];
         const nextPanels = [...currentPanels];
         nextPanels[existingPanelIndex] = withControlWidgets(existingPanel, nextWidgets);
         return nextPanels;
@@ -247,9 +225,8 @@ export function addControlWidgetToPanels(
     }
   }
 
-  const existingIds = new Set(currentPanels.map((panel) => panel.id));
-  const panelId = makeUniqueId(existingIds, 'control-panel');
-  return [...currentPanels, createControlPanelSpec({ panelId, widget: input.widget })];
+  const panelId = allocateWorkspaceId('panel', currentPanels);
+  return [...currentPanels, createControlPanelSpec({ panelId, widget })];
 }
 
 export function moveControlWidgetToPanel(
@@ -282,7 +259,7 @@ export function moveControlWidgetToPanel(
   }
 
   const widget = sourcePanel.widgets.find((entry) => entry.id === input.widgetId);
-  if (!widget) {
+  if (!widget || targetPanel.widgets.some(entry => entry.id === widget.id)) {
     return currentPanels;
   }
 

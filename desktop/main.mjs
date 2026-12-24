@@ -703,6 +703,7 @@ ipcMain.handle('gr4-studio:display-application:open', async (_event, input) => {
     attachWindowMenu(displayWindow);
     displayWindow.on('closed', () => {
       displayApplicationWindows.delete(displayWindow);
+      displayApplicationLaunchSnapshots.delete(launchId);
     });
     attachRendererDiagnostics(displayWindow, 'display-application');
 
@@ -712,6 +713,7 @@ ipcMain.handle('gr4-studio:display-application:open', async (_event, input) => {
     return { ok: true };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    displayApplicationLaunchSnapshots.delete(launchId);
     console.error('[gr4-studio] Failed to open display application:', message);
     return { ok: false, error: message };
   }
@@ -727,6 +729,7 @@ async function resolveWindowStartUrl(runtimeConfig) {
     desktopAppServer = await startDesktopAppServer({
       backendBaseUrl: runtimeConfig.controlPlaneBaseUrl,
       staticRoot: app.getAppPath(),
+      extensionRoot: path.join(app.getPath('userData'), 'extensions'),
     });
     logDesktop(`Desktop app server listening at ${desktopAppServer.origin}`);
   }

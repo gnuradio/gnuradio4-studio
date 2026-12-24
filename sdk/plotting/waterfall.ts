@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: MIT
+import { Matrix, validateRange, type Range, type WaterfallFrame } from './matrix.js';
+import { colorTable, type Palette } from './palette.js';
+import { canvasRaster } from './canvas.js';
+import { createSurface, type Renderer } from './surface.js';
+import { texturePainter, type Raster } from './texture.js';
+
+export interface WaterfallOptions {
+  renderer?: Renderer;
+  palette?: Palette;
+  range?: Range;
+  /** Borrow immutable Float32 values and Float64 frequencies until replacement or destroy. */
+  borrow?: boolean;
+}
+
+export function createWaterfall(root: HTMLElement, options: WaterfallOptions = {}) {
+  const defaultRange: Range = options.range ? [...options.range] : [-140, 10];
+  const borrow = options.borrow === true;
+  let destroyed = false;
+  validateRange(defaultRange);
+  const table = colorTable(options.palette ?? 'turbo');
+  let range = defaultRange;
+  let matrix: Matrix | undefined;
+  const surface = rasterSurface(root, options.renderer);
+  function paint(matrix: Matrix, changed: number) {
+    const frame = { matrix, range, table, changed };
+    surface.paint(frame, matrix.values.length >= 262144 || changed < matrix.rows);
+    frame.changed = 0;
+  }
+  return {
+    get renderer() { return surface.renderer; },
+    setFrame(frame: WaterfallFrame) {
+      if (destroyed) throw Error('Plot has been destroyed');
+      const bounds = frame.range ?? defaultRange;
+      validateRange(bounds);
+      matrix = new Matrix(frame, borrow);
+      range = [bounds[0], bounds[1]];
+      paint(matrix, matrix.rows);
+    },
+    appendRows(values: Float32Array) {
+      if (!matrix) throw Error('Set a waterfall frame before appending rows');
+      if (values.length) paint(matrix, matrix.append(values));
+    },
+    sample(column: number, row: number) {
+      return matrix?.sample(column, row);
+    },
+    resize: surface.resize,
+    destroy() {
+      destroyed = true;
+      matrix = undefined;
+      surface.destroy();
+    },
+  };
+}
+
+export function rasterSurface(root: HTMLElement, renderer: Renderer = 'auto') {
+  return createSurface<Raster>(root, renderer, canvas => {
+    const render = canvasRaster(canvas);
+    return {
+      draw({ matrix, range, table, changed }, full) {
+        render(matrix, range, table, full ? matrix.rows : changed);
+      },
+    };
+  }, texturePainter);
+}

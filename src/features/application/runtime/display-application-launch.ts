@@ -11,6 +11,8 @@ export type DisplayApplicationLaunchSnapshot = {
   launchId: string;
   sourceTabId: string;
   sessionId: string;
+  sessionKey?: string;
+  submitted?: Record<string, string>;
   title: string;
   mode: Extract<ApplicationMode, 'new_tab' | 'popout'>;
   executionState: ExecutionState;
@@ -22,6 +24,7 @@ export type DisplayApplicationLaunchSnapshot = {
 export type DisplayApplicationVariableUpdateCommand = {
   type: 'variable-update';
   commandId: string;
+  execution?: string;
   launchId: string;
   sourceTabId: string;
   variableName: string;
@@ -57,6 +60,17 @@ export function writeDisplayApplicationLaunchSnapshot(
   };
   storage.setItem(storageKey(snapshot.launchId), JSON.stringify(snapshot));
   return snapshot;
+}
+
+export function clearDisplayLaunch(launchId: string) {
+  window.localStorage.removeItem(storageKey(launchId));
+}
+
+// Move the handoff into this window so reload still works without leaving
+// every previously opened display in the origin's persistent storage.
+export function retainDisplayLaunch(snapshot: DisplayApplicationLaunchSnapshot) {
+  window.sessionStorage.setItem(storageKey(snapshot.launchId), JSON.stringify(snapshot));
+  clearDisplayLaunch(snapshot.launchId);
 }
 
 export function readDisplayApplicationLaunchSnapshot(
@@ -99,6 +113,7 @@ export function publishDisplayApplicationVariableUpdate(
   };
   const serialized = JSON.stringify(command);
   storage.setItem(commandStorageKey(command.commandId), serialized);
+  storage.removeItem(commandStorageKey(command.commandId));
 
   if (typeof BroadcastChannel !== 'undefined') {
     const channel = new BroadcastChannel(COMMAND_CHANNEL_NAME);
@@ -139,6 +154,7 @@ export function subscribeToDisplayApplicationCommands(
     if (!command || seenCommandIds.has(command.commandId)) {
       return;
     }
+    if (seenCommandIds.size >= 256) seenCommandIds.delete(seenCommandIds.values().next().value!);
     seenCommandIds.add(command.commandId);
     callback(command);
   };

@@ -1,0 +1,33 @@
+cmake_minimum_required(VERSION 3.28)
+project(DensityQualification VERSION 1.0.0 LANGUAGES CXX)
+include(GNUInstallDirs)
+find_package(GnuRadioBlockLib CONFIG REQUIRED)
+find_package(Boost REQUIRED)
+find_package(Threads REQUIRED)
+add_library(DensityQualification SHARED plugin.cpp Publisher.cpp)
+target_compile_features(DensityQualification PRIVATE cxx_std_23)
+target_link_libraries(DensityQualification PRIVATE gnuradio4::gnuradio-plugin Boost::headers Threads::Threads)
+target_compile_definitions(DensityQualification PRIVATE BOOST_ERROR_CODE_HEADER_ONLY)
+gr_generate_block_instantiations(DensityQualification HEADERS "${CMAKE_CURRENT_SOURCE_DIR}/DensitySink.hpp"
+  MODULE_NAME_BASE DensityQualification REGISTRY_HEADER plugin_instance.hpp REGISTRY_INSTANCE grPluginInstance)
+target_include_directories(DensityQualification PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+install(TARGETS DensityQualification LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}/gnuradio-4/plugins")
+enable_testing()
+add_executable(density-test density-test.cpp)
+target_compile_features(density-test PRIVATE cxx_std_23)
+add_test(NAME density-golden COMMAND density-test "${CMAKE_CURRENT_SOURCE_DIR}/golden")
+
+# Optional, prebuilt frontend component. No Node or deployment approval here.
+set(WIDGET_DIR "" CACHE PATH "Reviewed directory containing manifest.json, entry and LICENSE")
+if(WIDGET_DIR)
+  file(READ "${WIDGET_DIR}/manifest.json" manifest)
+  string(JSON package_id GET "${manifest}" id)
+  string(JSON package_version GET "${manifest}" version)
+  string(JSON entry GET "${manifest}" visualizations 0 entry)
+  if(NOT package_id MATCHES "^[a-z][a-z0-9-]*([.][a-z][a-z0-9-]*)+$" OR
+     NOT package_version MATCHES "^[0-9]+[.][0-9]+[.][0-9]+$" OR NOT entry MATCHES "^[A-Za-z0-9_-]+[.]mjs$")
+    message(FATAL_ERROR "Invalid widget identity or entry")
+  endif()
+  install(FILES "${WIDGET_DIR}/manifest.json" "${WIDGET_DIR}/${entry}" "${WIDGET_DIR}/LICENSE"
+    DESTINATION "${CMAKE_INSTALL_DATADIR}/studio-extensions/${package_id}/${package_version}" COMPONENT widget)
+endif()

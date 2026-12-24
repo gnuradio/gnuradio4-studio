@@ -1,0 +1,9 @@
+{
+  "name": "gr4-density-qualification",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node build-package.mjs",
+    "test": "node --test test-density.mjs"
+  }
+}

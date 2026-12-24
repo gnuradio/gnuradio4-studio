@@ -5,6 +5,7 @@
 #include <gnuradio-4.0/Block.hpp>
 #include <gnuradio-4.0/BlockRegistry.hpp>
 
+#include <gnuradio-4.0/studio/SpectrumAxis.hpp>
 #include <gnuradio-4.0/studio/StudioHttpSnapshot.hpp>
 #include <gnuradio-4.0/studio/StudioWebSocketTransport.hpp>
 
@@ -19,6 +20,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <iomanip>
 #include <mutex>
 #include <span>
 #include <sstream>
@@ -43,27 +45,6 @@ enum class PowerSpectrumTransport {
 template<typename T>
 concept SupportedPowerSpectrumSample = std::same_as<T, float> || std::same_as<T, std::complex<float>>;
 
-template<typename T>
-void appendLittleEndian(std::string& out, T value) {
-    static_assert(std::is_integral_v<T> || std::is_floating_point_v<T>);
-    if constexpr (std::is_floating_point_v<T>) {
-        if constexpr (sizeof(T) == sizeof(std::uint32_t)) {
-            appendLittleEndian(out, std::bit_cast<std::uint32_t>(value));
-        } else if constexpr (sizeof(T) == sizeof(std::uint64_t)) {
-            appendLittleEndian(out, std::bit_cast<std::uint64_t>(value));
-        } else {
-            static_assert(sizeof(T) == sizeof(std::uint32_t) || sizeof(T) == sizeof(std::uint64_t));
-        }
-    } else {
-        using Unsigned = std::make_unsigned_t<T>;
-        const Unsigned raw = static_cast<Unsigned>(value);
-        for (std::size_t index = 0UZ; index < sizeof(T); ++index) {
-            out.push_back(static_cast<char>((raw >> (8UZ * index)) & static_cast<Unsigned>(0xFFU)));
-        }
-    }
-}
-
-
 template<SupportedPowerSpectrumSample T>
 class PowerSpectrumWindow {
 public:
@@ -75,7 +56,7 @@ public:
         std::size_t fft_size,
         std::size_t num_averages,
         float sample_rate,
-        float center_freq,
+        double center_freq,
         std::uint32_t update_ms,
         gr::algorithm::window::Type window,
         bool output_in_db,
@@ -108,10 +89,21 @@ public:
         _currentSpectrum.assign(_spectrumSize(), value_type{});
         _spectrumSum.assign(_spectrumSize(), value_type{});
         _averagedSpectrum.assign(_spectrumSize(), value_type{});
-        _frequencies.assign(_spectrumSize(), value_type{});
         _sequence = 0UZ;
-        rebuildFrequencyAxisLocked();
+        _frequencies = spectrumAxis(_spectrumSize(), _fftSize, _sampleRate, _centerFreq, gr::meta::complex_like<T>);
         _history.clear();
+    }
+
+    // Compatibility metadata only. Never reset the FFT, averaging or sequence for a display edit.
+    void updateDisplay(std::uint32_t cadence, bool persistence, float intensity, float decay, bool autoscale, float min, float max) {
+        std::lock_guard lock(_mutex);
+        _updateMs = cadence;
+        _persistenceEnabled = persistence;
+        _phosphorIntensity = intensity;
+        _phosphorDecayMs = decay;
+        _autoscale = autoscale;
+        _yMin = min;
+        _yMax = max;
     }
 
     void processFrame(std::span<const T> input) {
@@ -189,7 +181,7 @@ public:
         std::ranges::fill(_averagedSpectrum, value_type{});
     }
 
-    [[nodiscard]] std::vector<value_type> frequencyAxis() const {
+    [[nodiscard]] std::vector<double> frequencyAxis() const {
         std::lock_guard lock(_mutex);
         return _frequencies;
     }
@@ -200,12 +192,12 @@ public:
     }
 
     [[nodiscard]] std::string snapshotJson() const {
-        std::vector<value_type> frequencies;
+        std::vector<double> frequencies;
         std::vector<value_type> spectrum;
         std::size_t fftSize = 0UZ;
         std::size_t numAverages = 0UZ;
         value_type sampleRate = static_cast<value_type>(1.0F);
-        value_type centerFreq = static_cast<value_type>(0.0F);
+        double centerFreq = static_cast<value_type>(0.0F);
         std::uint32_t updateMs = 0U;
         std::string window;
         bool outputInDb = false;
@@ -248,7 +240,7 @@ public:
             os << "\"fft_size\":" << fftSize << ",";
             os << "\"num_averages\":" << numAverages << ",";
             os << "\"sample_rate\":" << sampleRate << ",";
-            os << "\"center_freq\":" << centerFreq << ",";
+            os << "\"center_freq\":" << std::setprecision(17) << centerFreq << std::setprecision(9) << ",";
             os << "\"update_ms\":" << updateMs << ",";
             os << "\"window\":\"" << escapeJson(window) << "\",";
             os << "\"output_in_db\":" << (outputInDb ? "true" : "false") << ",";
@@ -276,7 +268,7 @@ public:
         os << "\"fft_size\":" << fftSize << ",";
         os << "\"num_averages\":" << numAverages << ",";
         os << "\"sample_rate\":" << sampleRate << ",";
-        os << "\"center_freq\":" << centerFreq << ",";
+        os << "\"center_freq\":" << std::setprecision(17) << centerFreq << std::setprecision(9) << ",";
         os << "\"update_ms\":" << updateMs << ",";
         os << "\"window\":\"" << escapeJson(window) << "\",";
         os << "\"output_in_db\":" << (outputInDb ? "true" : "false") << ",";
@@ -291,37 +283,39 @@ public:
             if (index > 0UZ) {
                 os << ',';
             }
-            os << '[' << frequencies[index] << ',' << spectrum[index] << ']';
+            os.precision(17);
+            os << '[' << frequencies[index] << ',';
+            os.precision(9);
+            os << spectrum[index] << ']';
         }
         os << "]}";
         return os.str();
     }
 
     [[nodiscard]] std::string snapshotWebSocketBinaryFrame() const {
-        std::vector<value_type> frequencies;
         std::vector<value_type> spectrum;
-        std::uint64_t seq = 0UZ;
-        value_type timestampSec = static_cast<value_type>(0.0F);
-
+        std::uint64_t seq;
+        double centerHz;
+        double spanHz;
         {
             std::lock_guard lock(_mutex);
-            frequencies = _frequencies;
+            if (_frequencies.empty()) {
+                return {};
+            }
             spectrum = _displaySpectrumLocked();
             seq = _sequence;
-            const auto now = std::chrono::system_clock::now().time_since_epoch();
-            timestampSec = std::chrono::duration_cast<std::chrono::duration<value_type>>(now).count();
+            centerHz = (_frequencies.front() + _frequencies.back()) / 2.0;
+            spanHz = _frequencies.back() - _frequencies.front();
+            if (spanHz <= 0.0) {
+                spanHz = _sampleRate;
+            }
         }
 
-        const std::size_t bins = std::min(frequencies.size(), spectrum.size());
+        const auto bins = spectrum.size();
         if (bins == 0UZ) {
             return {};
         }
-
-        const value_type centerHz = (frequencies.front() + frequencies.back()) / static_cast<value_type>(2.0F);
-        value_type spanHz = frequencies.back() - frequencies.front();
-        if (!(spanHz > static_cast<value_type>(0.0F))) {
-            spanHz = _sampleRate > 0.0F ? static_cast<value_type>(_sampleRate) : static_cast<value_type>(1.0F);
-        }
+        const double timestampSec = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
 
         std::string payload;
         payload.reserve(44UZ + bins * sizeof(value_type));
@@ -329,10 +323,10 @@ public:
         appendLittleEndian(payload, static_cast<std::uint16_t>(1U));
         appendLittleEndian(payload, static_cast<std::uint16_t>(0U));
         appendLittleEndian(payload, static_cast<std::uint32_t>(bins));
-        appendLittleEndian(payload, static_cast<double>(centerHz));
-        appendLittleEndian(payload, static_cast<double>(spanHz));
+        appendLittleEndian(payload, centerHz);
+        appendLittleEndian(payload, spanHz);
         appendLittleEndian(payload, static_cast<std::uint64_t>(seq));
-        appendLittleEndian(payload, static_cast<double>(timestampSec));
+        appendLittleEndian(payload, timestampSec);
         for (std::size_t index = 0UZ; index < bins; ++index) {
             appendLittleEndian(payload, static_cast<float>(spectrum[index]));
         }
@@ -348,33 +342,6 @@ private:
         // create() refuses a Kaiser window of one sample: it throws, or it returns an error and leaves the window of ones
         _window.assign(_fftSize, value_type{1});
         static_cast<void>(gr::algorithm::window::create(_window, _windowType));
-    }
-
-    void rebuildFrequencyAxisLocked() {
-        const std::size_t bins = _spectrumSize();
-        _frequencies.assign(bins, value_type{});
-        const value_type freqWidth = _sampleRate / static_cast<value_type>(_fftSize);
-
-        if constexpr (gr::meta::complex_like<T>) {
-            const value_type freqOffset = static_cast<value_type>(bins / 2UZ) * freqWidth;
-            std::generate(_frequencies.begin(), _frequencies.end(), [index = 0UZ, freqWidth, freqOffset]() mutable {
-                const auto next = static_cast<value_type>(index) * freqWidth - freqOffset;
-                ++index;
-                return next;
-            });
-        } else {
-            std::generate(_frequencies.begin(), _frequencies.end(), [index = 0UZ, freqWidth]() mutable {
-                const auto next = static_cast<value_type>(index) * freqWidth;
-                ++index;
-                return next;
-            });
-        }
-
-        if (_centerFreq != static_cast<value_type>(0.0F)) {
-            std::ranges::transform(_frequencies, _frequencies.begin(), [this](const value_type frequency) {
-                return frequency + _centerFreq;
-            });
-        }
     }
 
     [[nodiscard]] std::vector<value_type> _displaySpectrumLocked() const {
@@ -399,7 +366,7 @@ private:
     std::size_t _fftSize = 1024UZ;
     std::size_t _numAverages = 8UZ;
     float _sampleRate = 1.0F;
-    value_type _centerFreq = static_cast<value_type>(0.0F);
+    double _centerFreq = static_cast<value_type>(0.0F);
     std::uint32_t _updateMs = 250U;
     std::string _windowName = std::string(magic_enum::enum_name(gr::algorithm::window::Type::blackman_harris));
     bool _outputInDb = true;
@@ -418,7 +385,7 @@ private:
     std::vector<value_type> _currentSpectrum{};
     std::vector<value_type> _spectrumSum{};
     std::vector<value_type> _averagedSpectrum{};
-    std::vector<value_type> _frequencies{};
+    std::vector<double> _frequencies{};
     std::deque<std::vector<value_type>> _history{};
 };
 
@@ -448,7 +415,7 @@ struct StudioPowerSpectrumSink : Block<StudioPowerSpectrumSink<T>> {
         Annotated<gr::Size_t, Doc<"Number of FFT frames averaged into the displayed spectrum">, Visible> num_averages = 8UZ;
         Annotated<gr::algorithm::window::Type, Doc<"FFT window function">, Visible> window = gr::algorithm::window::Type::blackman_harris;
         Annotated<float, Doc<"Input sample rate in Hz">, Visible> sample_rate = 48000.0F;
-        Annotated<float, Doc<"Optional RF center frequency in Hz added to the displayed frequency axis">, Visible> center_freq = 0.0F;
+        Annotated<double, Doc<"Optional RF center frequency in Hz added to the displayed frequency axis">, Visible> center_freq = 0.0F;
         Annotated<bool, Doc<"Render the averaged power spectrum in dB">, Visible> output_in_db = true;
         Annotated<bool, Doc<"Keep a fading trail behind the spectrum">, Visible> persistence = false;
         Annotated<float, Doc<"Phosphor intensity multiplier when persistence is enabled">, Visible> phosphor_intensity = 1.1F;
@@ -510,7 +477,7 @@ struct StudioPowerSpectrumSink : Block<StudioPowerSpectrumSink<T>> {
             }
         }
 
-        if (s.fft_size.changed() || s.num_averages.changed() || s.window.changed() || s.sample_rate.changed() || s.center_freq.changed() || s.output_in_db.changed() || s.persistence.changed() || s.phosphor_intensity.changed() || s.phosphor_decay_ms.changed() || s.autoscale.changed() || s.y_min.changed() || s.y_max.changed()) {
+        if (s.fft_size.changed() || s.num_averages.changed() || s.window.changed() || s.sample_rate.changed() || s.center_freq.changed() || s.output_in_db.changed()) {
             _window.configure(
                 static_cast<std::size_t>(s.fft_size),
                 static_cast<std::size_t>(s.num_averages),
@@ -528,6 +495,8 @@ struct StudioPowerSpectrumSink : Block<StudioPowerSpectrumSink<T>> {
             _lastFrameProcessAt = {};
             _sampleCache.clear();
             syncInputPortConstraints();
+        } else {
+            _window.updateDisplay(s.update_ms, s.persistence, s.phosphor_intensity, s.phosphor_decay_ms, s.autoscale, s.y_min, s.y_max);
         }
     }
 

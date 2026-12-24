@@ -57,7 +57,7 @@ try {
       {id:'gr::blocks::basic::SignalGenerator<float32>',name:'SignalGenerator',category:'blocks/basic',outputs:[{name:'out',type:'float32'}],parameters:[{name:'sample_rate',type:'float32',default:48000},{name:'frequency',type:'float32',default:1000},{name:'amplitude',type:'float32',default:0.5}]},
       {id:'gr::blocks::math::Multiply<float32>',name:'Multiply',category:'blocks/math',inputs:[{name:'in',type:'float32'}],outputs:[{name:'out',type:'float32'}],parameters:[{name:'gain',type:'float32',default:2}]},
       {id:'gr::studio::StudioSeriesSink<float32>',name:'StudioSeriesSink',category:'studio',inputs:[{name:'in',type:'float32'}],parameters:[{name:'transport',type:'string',default:'http_poll'},{name:'window_size',type:'int32',default:1024}]},
-      {id:'example::VeryLongGeneratedBlockName<std::complex<float32>>',name:'VeryLongGeneratedBlockName',category:'cst',inputs:[{name:'in',type:'std::complex<float32>',cardinality_kind:'dynamic',render_port_count:4}],outputs:[{name:'out',type:'float32'}],parameters:[]}
+      {id:'example::VeryLongGeneratedBlockName<std::complex<float32>>',name:'VeryLongGeneratedBlockName',category:'examples',inputs:[{name:'in',type:'std::complex<float32>',cardinality_kind:'dynamic',render_port_count:4}],outputs:[{name:'out',type:'float32'}],parameters:[]}
     ];
     const realFetch=window.fetch;
     window.fetch=(input,init)=>{
@@ -77,7 +77,12 @@ try {
   await evaluate(`(async()=>{
     const {useGraphTabsStore}=await import('/src/features/graph-tabs/store/graphTabsStore.ts');
     const makeNode=(id,type,name,x,y,parameters={})=>({instanceId:id,blockTypeId:type,displayName:name,position:{x,y},parameters:Object.fromEntries(Object.entries(parameters).map(([k,v])=>[k,{value:String(v),bindingKind:'literal'}]))});
-    useGraphTabsStore.getState().createTab({snapshot:{metadata:{name:'Receiver typography.gr4s',description:'Compact engineering controls, readable metadata, and Unicode µs / Ω / →.'},nodes:[
+    useGraphTabsStore.getState().createTab({snapshot:{metadata:{
+      name:'Receiver typography.gr4s',
+      description:'Compact engineering controls, readable metadata, and Unicode µs / Ω / →.',
+      studioPanels:[],
+      studioVariables:[],
+    },nodes:[
       makeNode('source','gr::blocks::basic::SignalGenerator<float32>','SignalGenerator',80,80,{sample_rate:48000,frequency:1000,amplitude:0.5}),
       makeNode('gain','gr::blocks::math::Multiply<float32>','Multiply',420,80,{gain:2}),
       makeNode('sink','gr::studio::StudioSeriesSink<float32>','StudioSeriesSink',760,80,{transport:'http_poll',window_size:1024})
@@ -175,7 +180,8 @@ try {
     await waitFor(`!!document.querySelector('section[aria-label="Last error"]')`);
     check('Long runtime errors remain compact at the new type scale',await evaluate(`document.querySelector('.inspector-content').scrollHeight<1100`));
     await capture('session-error-dark');
-    await clickText('Technical details');
+    await evaluate(`document.querySelector('section[aria-label="Last error"] details > summary').click()`);
+    await waitFor(`document.querySelector('details[open] pre[aria-label="Complete error diagnostics"]')?.clientHeight > 0`);
     check('Raw error stays selectable, bounded and monospace at 12px',await evaluate(`(()=>{const el=document.querySelector('pre[aria-label="Complete error diagnostics"]');const s=getComputedStyle(el);return s.fontSize==='12px'&&s.fontFamily.includes('monospace')&&s.userSelect==='text'&&el.clientHeight<=240&&el.scrollHeight>el.clientHeight;})()`));
     await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
     await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
@@ -197,13 +203,21 @@ try {
 
     // Serve the built app below a prefix to exercise the shipped relative asset paths.
     assetServer=createServer(async(req,res)=>{
+      let data;
+      let type;
       try {
         const relative=new URL(req.url,'http://localhost').pathname.replace(/^\/studio\//,'');
         const file=path.resolve('dist',relative||'index.html');
         if(!file.startsWith(path.resolve('dist')+path.sep)) throw Error('Invalid fixture path');
-        const type={'.html':'text/html','.css':'text/css','.js':'text/javascript','.woff2':'font/woff2'}[path.extname(file)]??'application/octet-stream';
-        res.writeHead(200,{'Content-Type':type});res.end(await readFile(file));
-      } catch {res.writeHead(404);res.end();}
+        type={'.html':'text/html','.css':'text/css','.js':'text/javascript','.woff2':'font/woff2'}[path.extname(file)]??'application/octet-stream';
+        data=await readFile(file);
+      } catch {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
+      res.writeHead(200,{'Content-Type':type});
+      res.end(data);
     });
     await new Promise(resolve=>assetServer.listen(0,'127.0.0.1',resolve));
     const prefix='http://127.0.0.1:'+assetServer.address().port+'/studio/';

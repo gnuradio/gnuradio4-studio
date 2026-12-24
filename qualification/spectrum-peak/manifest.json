@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 2,
+  "id": "org.gnuradio.spectrum-peak",
+  "version": "1.0.0",
+  "studioApi": { "major": 1, "minMinor": 1 },
+  "visualizations": [
+    { "id": "peak", "title": "Spectrum peak", "entry": "peak.mjs", "configVersion": 1 }
+  ],
+  "bindings": [
+    {
+      "id": "peak",
+      "blockType": "gr::studio::StudioPowerSpectrumSink<float32>",
+      "visualization": "peak",
+      "contracts": [
+        { "transport": "http_poll", "wire": "json", "payloadFormat": "dataset-xy-json-v1" },
+        { "transport": "websocket", "wire": "binary", "payloadFormat": "dataset-xy-json-v1" }
+      ]
+    }
+  ]
+}

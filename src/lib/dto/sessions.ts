@@ -19,6 +19,9 @@ export const sessionDtoSchema = z
     created_at: z.string(),
     updated_at: z.string(),
     last_error: z.string().nullable(),
+    server_instance_id: z.string().optional(),
+    execution_id: z.string().nullish(),
+    completion_reason: z.string().nullish(),
     scheduler_id: z.string().optional(),
     streams: z.array(sessionStreamDtoSchema).optional(),
   })

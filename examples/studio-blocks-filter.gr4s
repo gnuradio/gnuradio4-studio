@@ -1,6 +1,6 @@
 {
   "format": "gr4-studio.graph",
-  "version": 1,
+  "version": 2,
   "metadata": {
     "name": "studio-blocks-filter.gr4s",
     "description": "White noise through a 1.2–2.4 kHz FIR band-pass filter. Compare input/output power spectra and the linear FFT magnitude DataSet.",
@@ -30,7 +30,8 @@
                 "#4ade80"
               ]
             }
-          }
+          },
+          "visualizationId": "builtin.spectrum"
         },
         {
           "id": "output_spectrum",
@@ -50,7 +51,8 @@
                 "#4ade80"
               ]
             }
-          }
+          },
+          "visualizationId": "builtin.spectrum"
         },
         {
           "id": "time",
@@ -70,7 +72,8 @@
                 "#4ade80"
               ]
             }
-          }
+          },
+          "visualizationId": "builtin.series"
         },
         {
           "id": "dataset",
@@ -90,7 +93,8 @@
                 "#4ade80"
               ]
             }
-          }
+          },
+          "visualizationId": "builtin.dataset"
         }
       ],
       "variables": [
@@ -323,6 +327,20 @@
             "kind": "literal",
             "value": false
           }
+        },
+        "stream": {
+          "contracts": [
+            {
+              "transport": "http_poll",
+              "payloadFormat": "dataset-xy-json-v1",
+              "wire": "json"
+            },
+            {
+              "transport": "websocket",
+              "payloadFormat": "dataset-xy-json-v1",
+              "wire": "binary"
+            }
+          ]
         }
       },
       {
@@ -392,6 +410,20 @@
             "kind": "literal",
             "value": false
           }
+        },
+        "stream": {
+          "contracts": [
+            {
+              "transport": "http_poll",
+              "payloadFormat": "dataset-xy-json-v1",
+              "wire": "json"
+            },
+            {
+              "transport": "websocket",
+              "payloadFormat": "dataset-xy-json-v1",
+              "wire": "binary"
+            }
+          ]
         }
       },
       {
@@ -445,6 +477,25 @@
             "kind": "literal",
             "value": "Input,Filtered"
           }
+        },
+        "stream": {
+          "contracts": [
+            {
+              "transport": "http_snapshot",
+              "payloadFormat": "series-window-json-v1",
+              "wire": "json"
+            },
+            {
+              "transport": "http_poll",
+              "payloadFormat": "series-window-json-v1",
+              "wire": "json"
+            },
+            {
+              "transport": "websocket",
+              "payloadFormat": "series-window-json-v1",
+              "wire": "json"
+            }
+          ]
         }
       },
       {
@@ -543,6 +594,20 @@
             "kind": "literal",
             "value": "0.04"
           }
+        },
+        "stream": {
+          "contracts": [
+            {
+              "transport": "http_snapshot",
+              "payloadFormat": "dataset-xy-json-v1",
+              "wire": "json"
+            },
+            {
+              "transport": "http_poll",
+              "payloadFormat": "dataset-xy-json-v1",
+              "wire": "json"
+            }
+          ]
         }
       }
     ],

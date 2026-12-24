@@ -6,6 +6,7 @@ export type GraphClipboardNode = {
   blockTypeId: string;
   displayName: string;
   category?: string;
+  stream?: EditorGraphNode['stream'];
   executionMode?: EditorGraphNode['executionMode'];
   rotation?: EditorGraphNode['rotation'];
   parameters: EditorGraphNode['parameters'];
@@ -63,6 +64,7 @@ export function buildGraphClipboardPayload(
       blockTypeId: node.blockTypeId,
       displayName: node.displayName,
       category: node.category,
+      stream: node.stream && structuredClone(node.stream),
       executionMode: node.executionMode,
       rotation: node.rotation,
       parameters: Object.entries(node.parameters).reduce<EditorGraphNode['parameters']>(
@@ -92,6 +94,7 @@ export function pasteGraphClipboardPayload(
   payload: GraphClipboardPayload,
   input: {
     existingNodeIds: readonly string[];
+    existingStreamIds?: readonly string[];
     pasteSequence: number;
     targetPosition?: { x: number; y: number };
   },
@@ -100,7 +103,7 @@ export function pasteGraphClipboardPayload(
   edges: EditorGraphEdge[];
   selectedNodeIds: string[];
 } {
-  const existingIds = new Set(input.existingNodeIds);
+  const existingIds = new Set([...input.existingNodeIds, ...(input.existingStreamIds ?? [])]);
   const idMap = new Map<string, string>();
   const offset = (input.pasteSequence + 1) * 24;
   const origin = {
@@ -114,20 +117,19 @@ export function pasteGraphClipboardPayload(
     const nextId = makeUniqueCopyId(existingIds, node.instanceId);
     existingIds.add(nextId);
     idMap.set(node.instanceId, nextId);
+    const parameters = structuredClone(node.parameters);
+    if (node.stream && parameters.stream_id) {
+      parameters.stream_id = { value: nextId, bindingKind: 'literal' };
+    }
     return {
       instanceId: nextId,
       blockTypeId: node.blockTypeId,
       displayName: node.displayName,
       category: node.category,
+      stream: node.stream && structuredClone(node.stream),
       executionMode: node.executionMode,
       rotation: node.rotation,
-      parameters: Object.entries(node.parameters).reduce<EditorGraphNode['parameters']>(
-        (acc, [name, draft]) => {
-          acc[name] = { ...draft };
-          return acc;
-        },
-        {},
-      ),
+      parameters,
       position: {
         x: node.position.x + translation.x + offset,
         y: node.position.y + translation.y + offset,

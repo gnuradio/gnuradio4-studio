@@ -36,6 +36,7 @@ export type WorkspacePanelViewModel = {
   nodePanelTitle?: string;
   nodeDisplayName?: string;
   nodeBlockTypeId?: string;
+  producerStream?: import('../graph-editor/runtime/producer-contracts').ProducerStream;
   nodeParameters?: Readonly<Record<string, string | number | boolean | null>>;
   controlWidgets?: readonly ResolvedControlWidget[];
   bindingStatus?: 'unsupported' | 'unconfigured' | 'configured' | 'invalid';
@@ -46,7 +47,9 @@ export type WorkspacePanelViewModel = {
   bindingSampleRate?: number;
   bindingChannels?: number;
   bindingBufferMs?: number;
+  source?: import('../runtime-session/model/stream-identity').StreamSource;
   bindingSessionId?: string;
+  bindingParameters?: Record<string, string>;
   bindingReason?: string;
 };
 
@@ -75,6 +78,7 @@ type WorkspaceViewProps = {
   layout: StudioLayoutSpec;
   onSplitDrop?: (draggedPanelId: string, targetPanelId: string, position: SplitDropPosition) => void;
   onSplitSizesChange?: (splitPath: SplitNodePath, sizes: number[]) => void;
+  onVisualizationAction?: (panelId: string, action: 'duplicate' | 'remove') => void;
   onOpenPanelPlotStyleEditor?: (entry: WorkspacePanelViewModel) => void;
   onCreateControlPanel?: () => void;
 } & WorkspacePanelEditHandlers;
@@ -109,6 +113,7 @@ function LayoutEditorPane({
   isActive,
   dragHandleProps,
   controlPanelOptions,
+  onVisualizationAction,
   onOpenPanelPlotStyleEditor,
   onRenameControlPanel,
   onUpdateControlPanelLayout,
@@ -124,6 +129,7 @@ function LayoutEditorPane({
   isActive: boolean;
   dragHandleProps?: Record<string, unknown>;
   controlPanelOptions: readonly { id: string; title?: string; widgetCount: number }[];
+  onVisualizationAction?: (panelId: string, action: 'duplicate' | 'remove') => void;
   onOpenPanelPlotStyleEditor?: (entry: WorkspacePanelViewModel) => void;
   onRenameControlPanel?: (panelId: string, title: string) => void;
   onUpdateControlPanelLayout?: (panelId: string, layout: StudioLayoutSpec) => void;
@@ -144,10 +150,10 @@ function LayoutEditorPane({
   onUpdateVariableValue?: (variableName: string, binding: ExpressionBinding) => void;
 }) {
   const { panel } = entry;
-  const blockTitle = entry.nodePanelTitle ?? panel.title ?? entry.nodeDisplayName ?? panel.nodeId;
+  const blockTitle = panel.title ?? entry.nodePanelTitle ?? entry.nodeDisplayName ?? panel.nodeId;
   const plotTitle = readExplicitPlotPanelTitle(entry.nodeParameters);
-  const paneTitle = plotTitle && blockTitle ? `${blockTitle}: ${plotTitle}` : plotTitle ?? blockTitle;
-  const isPlotPanel = panel.kind === 'series' || panel.kind === 'series2d' || panel.kind === 'histogram';
+  const paneTitle = plotTitle && blockTitle && plotTitle !== blockTitle ? `${blockTitle}: ${plotTitle}` : plotTitle ?? blockTitle;
+  const isPlotPanel = panel.kind === 'series' || panel.kind === 'series2d' || panel.kind === 'histogram' || panel.kind === 'waterfall';
 
   return (
     <article
@@ -227,6 +233,16 @@ function LayoutEditorPane({
                 </button>
               </div>
             ) : null}
+            {onVisualizationAction && (
+              <div className="flex flex-wrap gap-2 text-sm">
+                <button type="button" className="underline" onClick={() => onVisualizationAction(panel.id, 'duplicate')}>
+                  Duplicate visualization
+                </button>
+                <button type="button" className="underline" onClick={() => onVisualizationAction(panel.id, 'remove')}>
+                  Remove visualization
+                </button>
+              </div>
+            )}
             <span className="text-xs text-slate-400">Pane preview</span>
             <span className="text-xs text-slate-500 truncate" title={panel.nodeId}>
               {panel.nodeId}
@@ -244,6 +260,7 @@ function LayoutTreePaneNode({
   activePanelId,
   activeDragPanelId,
   controlPanelOptions,
+  onVisualizationAction,
   onOpenPanelPlotStyleEditor,
   onRenameControlPanel,
   onUpdateControlPanelLayout,
@@ -259,6 +276,7 @@ function LayoutTreePaneNode({
   activePanelId?: string;
   activeDragPanelId: string | null;
   controlPanelOptions: readonly { id: string; title?: string; widgetCount: number }[];
+  onVisualizationAction?: (panelId: string, action: 'duplicate' | 'remove') => void;
   onOpenPanelPlotStyleEditor?: (entry: WorkspacePanelViewModel) => void;
   onRenameControlPanel?: (panelId: string, title: string) => void;
   onUpdateControlPanelLayout?: (panelId: string, layout: StudioLayoutSpec) => void;
@@ -292,6 +310,7 @@ function LayoutTreePaneNode({
         isActive={activePanelId === entry.panel.id}
         dragHandleProps={{ ...listeners, ...attributes }}
         controlPanelOptions={controlPanelOptions}
+        onVisualizationAction={onVisualizationAction}
         onOpenPanelPlotStyleEditor={onOpenPanelPlotStyleEditor}
         onRenameControlPanel={onRenameControlPanel}
         onUpdateControlPanelLayout={onUpdateControlPanelLayout}
@@ -319,6 +338,7 @@ function renderLayoutTreeNode({
   activeDragPanelId,
   controlPanelOptions,
   onSplitSizesChange,
+  onVisualizationAction,
   onOpenPanelPlotStyleEditor,
   onRenameControlPanel,
   onUpdateControlPanelLayout,
@@ -337,6 +357,7 @@ function renderLayoutTreeNode({
   activeDragPanelId: string | null;
   controlPanelOptions: readonly { id: string; title?: string; widgetCount: number }[];
   onSplitSizesChange?: (splitPath: SplitNodePath, sizes: number[]) => void;
+  onVisualizationAction?: (panelId: string, action: 'duplicate' | 'remove') => void;
   onOpenPanelPlotStyleEditor?: (entry: WorkspacePanelViewModel) => void;
   onRenameControlPanel?: (panelId: string, title: string) => void;
   onUpdateControlPanelLayout?: (panelId: string, layout: StudioLayoutSpec) => void;
@@ -367,6 +388,7 @@ function renderLayoutTreeNode({
         activePanelId={activePanelId}
         activeDragPanelId={activeDragPanelId}
         controlPanelOptions={controlPanelOptions}
+        onVisualizationAction={onVisualizationAction}
         onOpenPanelPlotStyleEditor={onOpenPanelPlotStyleEditor}
         onRenameControlPanel={onRenameControlPanel}
         onUpdateControlPanelLayout={onUpdateControlPanelLayout}
@@ -393,7 +415,8 @@ function renderLayoutTreeNode({
         activeDragPanelId,
         controlPanelOptions,
         onSplitSizesChange,
-        onOpenPanelPlotStyleEditor,
+        onVisualizationAction,
+    onOpenPanelPlotStyleEditor,
         onRenameControlPanel,
         onUpdateControlPanelLayout,
         onUpdateControlWidgetLabel,
@@ -497,6 +520,7 @@ export function WorkspaceView({
   layout,
   onSplitDrop,
   onSplitSizesChange,
+  onVisualizationAction,
   onOpenPanelPlotStyleEditor,
   onCreateControlPanel,
   onRenameControlPanel,
@@ -542,6 +566,7 @@ export function WorkspaceView({
     activePanelId: layout.activePanelId,
     activeDragPanelId,
     onSplitSizesChange,
+    onVisualizationAction,
     onOpenPanelPlotStyleEditor,
     onRenameControlPanel,
     onUpdateControlPanelLayout,

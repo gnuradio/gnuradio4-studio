@@ -1,0 +1,58 @@
+import { derivePlotPanelSpec } from './plotting/model/panel-spec';
+import type { PlotDecoder, PlotPanelSpec } from './plotting/model/types';
+import { spectrumPlotParameters } from '../workspace/model/declarative-contracts';
+import { isBuiltinRenderer, resolveVisualization, unavailableReason, type RendererId, type VisualizationAssociation } from '../workspace/model/visualization-registry';
+import type { WorkspacePanelViewModel } from '../workspace/workspace-view';
+
+type External = { external?: VisualizationAssociation };
+export type PanelPlan =
+  | { unavailable: string }
+  | { rendererId: Exclude<RendererId, 'plot'> | 'control' }
+  | { rendererId: 'module'; external: VisualizationAssociation; wire: 'binary' | 'text' | 'json' }
+  | (External & { rendererId: 'plot'; spec: PlotPanelSpec; decoderId: PlotDecoder; wire: 'binary' | 'json' });
+
+function plotDecoder(id?: string): id is PlotDecoder {
+  return id === 'series-window-json-v1' || id === 'series2d-xy-json-v1' || id === 'dataset-xy-json-v1' ||
+    id === 'spectrum-binary-v1' || id === 'waterfall-spectrum-json-v1' || id === 'waterfall-spectrum-binary-v1';
+}
+
+export function planPanel(entry: WorkspacePanelViewModel, audioOwners: Set<string>): PanelPlan {
+  const { panel, nodeBlockTypeId, bindingTransport, producerStream } = entry;
+  if (panel.kind === 'control') return { rendererId: 'control' };
+  const view = resolveVisualization(nodeBlockTypeId ?? '', panel);
+  if (!view) {
+    const id = panel.bindingId ?? panel.visualizationId ?? panel.kind;
+    return { unavailable: 'Visualization unavailable · ' + id + ' · ' + unavailableReason(id) };
+  }
+  if (!isBuiltinRenderer(view.rendererId) && !(view.rendererId === 'module' && view.module)) {
+    return { unavailable: `Visualization implementation unavailable: ${view.rendererId}` };
+  }
+  if (!view.module && (panel.invalidPlotStyle !== undefined || panel.config !== undefined || panel.configVersion !== undefined)) {
+    return { unavailable: 'Unsupported visualization configuration. The original settings are preserved.' };
+  }
+  const saved = producerStream?.contracts.find(contract => contract.transport === bindingTransport);
+  const accepted = view.contracts.find(contract => contract.transport === bindingTransport &&
+    (!saved || saved.wire === contract.wire && saved.payloadFormat === contract.payloadFormat));
+  if (entry.bindingStatus === 'configured' || view.bindingId) {
+    if (!accepted || !saved) {
+      return { unavailable: 'The saved stream contract does not match this visualization.' };
+    }
+    if (view.rendererId === 'audio' && bindingTransport === 'websocket') {
+      const key = JSON.stringify([entry.bindingSessionId, panel.nodeId]);
+      if (audioOwners.has(key)) return { unavailable: 'Another panel is displaying this WebSocket stream.' };
+      audioOwners.add(key);
+    }
+  }
+  if (view.rendererId === 'module') {
+    return accepted ? { rendererId: 'module', external: view, wire: accepted.wire } : { unavailable: 'No module contract.' };
+  }
+  if (view.rendererId !== 'plot') return { rendererId: view.rendererId as Exclude<RendererId, 'plot'> };
+  const contract = accepted ?? view.contracts[0];
+  const spec = derivePlotPanelSpec(view.bindingId ? {
+    ...entry, nodeDisplayName: view.title ?? entry.nodeDisplayName,
+    nodeParameters: spectrumPlotParameters(view.parameters ?? {}, entry.bindingParameters ?? {}),
+  } : entry);
+  if (!spec || !plotDecoder(contract?.decoderId) || contract.wire === 'text') return { unavailable: 'Unsupported plot decoder.' };
+  return { rendererId: 'plot', spec, decoderId: contract.decoderId, wire: contract.wire,
+    ...(view.bindingId ? { external: view } : {}) };
+}

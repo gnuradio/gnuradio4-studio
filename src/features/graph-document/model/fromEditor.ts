@@ -1,25 +1,8 @@
-import type { EditorGraphEdge, EditorGraphNode } from '../../graph-editor/model/types';
-import type { ApplicationSpec, StudioLayoutSpec, StudioPanelSpec, StudioPlotPaletteSpec, StudioVariable } from './studio-workspace';
+import type { EditorGraphNode } from '../../graph-editor/model/types';
+import type { EditorSnapshot } from '../../graph-tabs/store/graphTabsStore';
 import type { GraphDocument, GraphParameterValue } from './types';
 import { GRAPH_DOCUMENT_FORMAT, GRAPH_DOCUMENT_VERSION } from './types';
 import type { ExpressionBinding, JsonPrimitive } from '../../variables/model/types';
-import { deriveDefaultStudioPanelsFromNodes } from '../../workspace/model/panel-derivation';
-import { mergeSavedAndDerivedStudioPanels, resolveStudioPanelLayout } from '../../workspace/model/panel-merge';
-
-type EditorSnapshot = {
-  metadata: {
-    name: string;
-    description?: string;
-    schedulerId?: string;
-    studioPanels?: StudioPanelSpec[];
-    studioVariables?: StudioVariable[];
-    studioLayout?: StudioLayoutSpec;
-    studioPlotPalettes?: StudioPlotPaletteSpec[];
-    application?: ApplicationSpec;
-  };
-  nodes: EditorGraphNode[];
-  edges: EditorGraphEdge[];
-};
 
 function coerceLiteralValue(value: string): JsonPrimitive {
   const trimmed = value.trim();
@@ -39,16 +22,15 @@ function toGraphParameterValue(value: EditorGraphNode['parameters'][string]): Ex
   if (value.bindingKind === 'expression') {
     return { kind: 'expression', expr: value.value };
   }
-  return { kind: 'literal', value: coerceLiteralValue(value.value) };
+  const original = value.literalValue;
+  return {
+    kind: 'literal',
+    value: original !== undefined && String(original) === value.value ? original : coerceLiteralValue(value.value),
+  };
 }
 
 export function graphDocumentFromEditor(snapshot: EditorSnapshot): GraphDocument {
-  const derivedPanels = deriveDefaultStudioPanelsFromNodes(snapshot.nodes);
-  const studioPanels = snapshot.metadata.studioPanels !== undefined || derivedPanels.length > 0
-    ? mergeSavedAndDerivedStudioPanels({ savedPanels: snapshot.metadata.studioPanels, derivedPanels, preserveSavedPanels: true })
-    : undefined;
-  const studioVariables = snapshot.metadata.studioVariables;
-  const studioLayout = resolveStudioPanelLayout(snapshot.metadata.studioLayout, studioPanels ?? [], derivedPanels);
+  const { studioPanels, studioVariables, studioLayout } = snapshot.metadata;
   const studioPlotPalettes = snapshot.metadata.studioPlotPalettes;
 
   return {
@@ -59,19 +41,18 @@ export function graphDocumentFromEditor(snapshot: EditorSnapshot): GraphDocument
       description: snapshot.metadata.description,
       schedulerId: snapshot.metadata.schedulerId,
       application: snapshot.metadata.application,
-      studio: studioPanels || studioVariables || studioLayout || studioPlotPalettes
-        ? {
-            panels: studioPanels ?? [],
-            variables: studioVariables ?? [],
-            layout: studioLayout,
-            plotPalettes: studioPlotPalettes,
-          }
-        : undefined,
+      studio: {
+        panels: studioPanels,
+        variables: studioVariables,
+        layout: studioLayout,
+        plotPalettes: studioPlotPalettes,
+      },
     },
     graph: {
       nodes: snapshot.nodes.map((node) => ({
         id: node.instanceId,
         blockType: node.blockTypeId,
+        stream: node.stream,
         title: node.displayName,
         executionMode: node.executionMode ?? 'active',
         rotation: node.rotation ?? 0,

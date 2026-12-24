@@ -1,4 +1,4 @@
-export type PlotKind = 'timeseries' | 'fft' | 'waterfall' | 'histogram' | 'scatter';
+export type PlotKind = 'timeseries' | 'waterfall' | 'histogram';
 
 export type PhosphorSpectrumTuning = {
   intensity: number;
@@ -14,7 +14,9 @@ export type PlotViewSpec = {
   seriesLabels?: string[];
   legend?: boolean;
   streaming?: boolean;
-  xMode?: 'time' | 'sample-index' | 'frequency';
+  equalAspect?: boolean;
+  colorMap?: string;
+  xMode?: 'xy' | 'time' | 'sample-index' | 'frequency';
   windowSize?: number;
   xRange?: {
     min?: number;
@@ -59,6 +61,9 @@ export type PlotImageFrame = {
   minValue?: number;
   maxValue?: number;
   timeSpan?: number;
+  validRows?: number;
+  rowSeconds?: number;
+  autoscale?: boolean;
   sampleType?: string;
   signalName?: string;
   signalUnit?: string;
@@ -83,6 +88,10 @@ export type PlotDataFrame = {
   image?: PlotImageFrame;
   meta?: {
     sequence?: number;
+    receivedAt?: number;
+    received?: number;
+    replacements?: number;
+    sequenceDelta?: number;
     emittedAtMs?: number;
     sampleRateHz?: number;
     liveIngressFpsHz?: number;
@@ -102,16 +111,16 @@ export type PlotDataFrame = {
 export type PlotPanelSpec = {
   panelId: string;
   kind: PlotKind;
-  source: {
-    sinkId: string;
-    channel?: string;
-    field?: string;
-    payloadFormat?: 'series-window-json-v1' | 'series2d-xy-json-v1' | 'dataset-xy-json-v1' | 'waterfall-spectrum-json-v1';
-  };
   view: PlotViewSpec;
 };
 
+export type JsonDecoder = 'series-window-json-v1' | 'series2d-xy-json-v1' | 'dataset-xy-json-v1' | 'waterfall-spectrum-json-v1';
+export type PlotDecoder = JsonDecoder | 'spectrum-binary-v1' | 'waterfall-spectrum-binary-v1';
+
 export type PlotRuntimeBinding = {
+  source?: import('../../../runtime-session/model/stream-identity').StreamSource;
+  decoderId?: PlotDecoder;
+  requireText?: boolean;
   status: 'unsupported' | 'unconfigured' | 'configured' | 'invalid';
   transport?: string;
   endpoint?: string;

@@ -9,6 +9,7 @@ export type WorkspaceLivePanelIdentity = {
 
 export type WorkspaceLiveBindingInfo = {
   status: 'unsupported' | 'unconfigured' | 'configured' | 'invalid';
+  source?: import('../../runtime-session/model/stream-identity').StreamSource;
   transport?: string;
   endpoint?: string;
   showEndpointInUi?: boolean;

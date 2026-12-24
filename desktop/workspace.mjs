@@ -6,22 +6,27 @@ import { randomUUID } from 'node:crypto';
 export function createDesktopWorkspace({ getPath, resolveToken, rememberFile }) {
   return {
     async load() {
-      let workspace;
+      let content;
       try {
-        workspace = JSON.parse(await fs.promises.readFile(getPath(), 'utf8'));
+        content = await fs.promises.readFile(getPath(), 'utf8');
       } catch (error) {
         if (error.code === 'ENOENT') return null;
         throw error;
       }
-      if (workspace?.version !== 1 || !Array.isArray(workspace.tabs)) throw new Error('Invalid workspace recovery file.');
-      const tabs = await Promise.all(workspace.tabs.map(async ({ backingPath, ...tab }) => {
+      // Pass an invalid envelope to the renderer without exposing file contents or backing paths.
+      let workspace;
+      try { workspace = JSON.parse(content); } catch { return false; }
+      if (workspace?.version !== 1 || !Array.isArray(workspace.tabs)) return false;
+      const tabs = await Promise.all(workspace.tabs.map(async (entry) => {
+        if (typeof entry?.content !== 'string' || !entry.document || typeof entry.document !== 'object') return null;
+        const { content, document, backingPath } = entry;
         let nativeFileToken;
         if (typeof backingPath === 'string' && path.isAbsolute(backingPath)) {
           try {
             if ((await fs.promises.stat(backingPath)).isFile()) nativeFileToken = rememberFile(backingPath).token;
           } catch { /* Recover the snapshot even when its original file is missing. */ }
         }
-        return { ...tab, document: { ...tab.document, fileHandle: null, nativeFileToken } };
+        return { content, document: { ...document, fileHandle: null, nativeFileToken } };
       }));
       return { version: 1, activeTabIndex: workspace.activeTabIndex, tabs };
     },

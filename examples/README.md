@@ -1,6 +1,6 @@
 # Studio examples
 
-Open a `.gr4s` file, press **Run**, and select **In-app**. These graphs generate their own signals and need no hardware.
+Each `.gr4s` file uses Studio graph document version 2. The graphs in the table generate their own signals and need no hardware. Open one, press **Run**, and select **In-app**.
 
 | Flowgraph | Displays | Live controls |
 | --- | --- | --- |

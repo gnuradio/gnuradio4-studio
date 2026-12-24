@@ -37,6 +37,7 @@ function useVisibleRefreshFps(params: {
     seenAtMs: null,
     fpsHz: null,
   });
+  const lastBadgeUpdate = useRef(0);
   const [fpsHz, setFpsHz] = useState<number | null>(null);
 
   useEffect(() => {
@@ -70,7 +71,10 @@ function useVisibleRefreshFps(params: {
       seenAtMs: nowMs,
       fpsHz: nextFpsHz,
     };
-    setFpsHz(nextFpsHz);
+    if (nextFpsHz !== null && nowMs - lastBadgeUpdate.current >= 500) {
+      lastBadgeUpdate.current = nowMs;
+      setFpsHz(nextFpsHz);
+    }
   }, [params.sequence, params.state]);
 
   return fpsHz;
@@ -79,10 +83,10 @@ function useVisibleRefreshFps(params: {
 function formatRateBadge(params: { renderFps: number | null; ingressFps: number | null }): string | null {
   const parts: string[] = [];
   if (typeof params.renderFps === 'number' && Number.isFinite(params.renderFps) && params.renderFps > 0) {
-    parts.push(`render ${params.renderFps.toFixed(1)} fps`);
+    parts.push(`view ≈ ${params.renderFps.toFixed(1)}/s`);
   }
   if (typeof params.ingressFps === 'number' && Number.isFinite(params.ingressFps) && params.ingressFps > 0) {
-    parts.push(`ingress ${params.ingressFps.toFixed(1)} fps`);
+    parts.push(`delivery ≈ ${params.ingressFps.toFixed(1)}/s`);
   }
   return parts.length > 0 ? parts.join(' · ') : null;
 }
@@ -100,6 +104,11 @@ export function PlotSurface({
 }: PlotSurfaceProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
+  const [, refreshAge] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => refreshAge(v => v + 1), 1000);
+    return () => clearInterval(timer);
+  }, []);
   const [diagnosticsCollapsed, setDiagnosticsCollapsed] = useState(true);
   const [contextMenu, setContextMenu] = useState<ContextMenuState>(null);
 
@@ -155,11 +164,12 @@ export function PlotSurface({
   });
   const showAdapter =
     visibleState === 'live' || (visibleState === 'loading' && (hasRenderableSeries(frame) || hasRenderableImage(frame)));
-  const isCompactPlaceholder = size.width < 300 || size.height < 180;
-  const statusLabel = frame.meta?.state ?? 'no-data';
+  const age = frame.meta?.receivedAt === undefined ? undefined : Math.max(0, (Date.now() - frame.meta.receivedAt) / 1000);
+  const stale = age !== undefined && (frame.meta?.state !== 'ready' ||
+    (binding?.transport !== 'http_snapshot' && age > Math.max(3, (binding?.updateMs ?? 500) * .005)));
+  const statusLabel = isPaused ? 'Paused' : stale ? 'Stale' : visibleState;
   const transportLabel = binding?.transport?.trim() || 'n/a';
   const endpointLabel = binding?.showEndpointInUi === false ? '' : shortenEndpoint(binding?.endpoint);
-  const sequenceLabel = typeof frame.meta?.sequence === 'number' ? `#${frame.meta.sequence}` : null;
   const rateLabel = formatRateBadge({
     renderFps: useVisibleRefreshFps({
       sequence: frame.meta?.sequence,
@@ -169,26 +179,10 @@ export function PlotSurface({
   });
   const statusText =
     frame.meta?.errorMessage ?? frame.meta?.statusMessage ?? (visibleState === 'loading' ? 'Connecting live source...' : null);
-  const showDiagnostics = Boolean(binding?.transport || endpointLabel || frame.meta?.state);
-
-  const titleByState: Record<Exclude<typeof visibleState, 'live'>, string> = {
-    loading: 'Connecting',
-    'no-data': 'No Data Yet',
-    'invalid-binding': 'Invalid Binding',
-    'runtime-error': 'Runtime Error',
-    'too-small': 'Panel Too Small',
-  };
-
-  const message =
-    visibleState === 'loading'
-      ? 'Connecting to live source...'
-      : visibleState === 'invalid-binding'
-        ? frame.meta?.errorMessage ?? 'Invalid plot binding. Check transport and runtime stream availability.'
-        : visibleState === 'runtime-error'
-        ? frame.meta?.errorMessage ?? 'Unable to load live data.'
-        : visibleState === 'too-small'
-      ? 'Panel is too small to render plot.'
-      : 'Waiting for live data.';
+  const navigation = spec.kind !== 'waterfall' && showAdapter;
+  const fixedAspect = spec.equalAspect && frame.meta?.xyRenderMode === 'scatter';
+  const message = visibleState === 'too-small' ? 'Enlarge panel to plot' :
+    statusText || (visibleState === 'loading' ? 'Connecting…' : 'Waiting for measurements…');
 
   const openContextMenu = (event: ReactMouseEvent<HTMLDivElement>) => {
     if (!onPausedChange && !onViewReset && !onAxisModeChange) {
@@ -224,7 +218,22 @@ export function PlotSurface({
   };
 
   return (
-    <div ref={hostRef} className="relative h-full w-full min-h-0 min-w-0" onContextMenu={openContextMenu}>
+    <div className="relative flex h-full w-full min-h-0 min-w-0 flex-col" onContextMenu={openContextMenu}
+      onKeyDown={event => {
+        if (event.key === 'Escape') setDiagnosticsCollapsed(true);
+        if (navigation && event.key === 'Home') { event.preventDefault(); resetView(); }
+      }}>
+      <div className="flex h-7 shrink-0 items-center gap-2 px-2 text-xs">
+        <span className="min-w-0 flex-1 truncate font-semibold" title={spec.title}>{spec.title}</span>
+        <span role="status">{isPaused ? 'Paused' : stale ? 'Stale' : ''}</span>
+        <button type="button" className="px-1 hover:underline" aria-expanded={!diagnosticsCollapsed}
+          aria-label={diagnosticsCollapsed ? 'Expand diagnostics' : 'Collapse diagnostics'}
+          onClick={() => setDiagnosticsCollapsed(value => !value)}>Info</button>
+        <button type="button" className="px-1 font-bold" aria-label="Plot actions" title="Plot actions"
+          aria-expanded={!!contextMenu} onPointerDown={e => e.stopPropagation()}
+          onClick={() => setContextMenu(contextMenu ? null : { x: Math.max(0, size.width - 194), y: 28 })}>•••</button>
+      </div>
+      <div ref={hostRef} className="relative min-h-0 flex-1">
       {showAdapter ? (
         <PlotAdapterSwitch
           spec={spec}
@@ -235,14 +244,13 @@ export function PlotSurface({
           viewResetKey={viewResetKey}
         />
       ) : null}
-      {isPaused ? (
-        <div className="pointer-events-none absolute left-2 top-2 z-20 rounded border border-amber-500/50 bg-slate-950/85 px-2 py-1 text-xs font-semibold uppercase tracking-wide text-amber-200 shadow-lg shadow-slate-950/30">
-          Paused
-        </div>
-      ) : null}
+      {!showAdapter && <div role="status" className="absolute inset-0 grid place-items-center overflow-auto break-words p-2 text-center text-sm">
+        {message}
+      </div>}
+      </div>
       {contextMenu ? (
         <div
-          className="absolute z-40 w-48 rounded border border-slate-700 bg-slate-950 py-1 text-xs text-slate-100 shadow-xl shadow-slate-950/50"
+          className="absolute z-40 max-h-[85%] overflow-auto w-48 rounded border border-slate-700 bg-slate-950 py-1 text-xs text-slate-100 shadow-xl shadow-slate-950/50"
           style={{ left: contextMenu.x, top: contextMenu.y }}
           role="menu"
           onContextMenu={(event) => event.preventDefault()}
@@ -256,10 +264,9 @@ export function PlotSurface({
               onClick={togglePaused}
             >
               <span>{isPaused ? 'Resume updates' : 'Pause updates'}</span>
-              <span className="text-xs text-slate-500">{isPaused ? 'running' : 'freeze'}</span>
             </button>
           ) : null}
-          {onViewReset ? (
+          {navigation && onViewReset ? (
             <button
               type="button"
               className="flex w-full items-center justify-between px-3 py-1.5 text-left transition hover:bg-slate-800 focus:bg-slate-800 focus:outline-none"
@@ -267,10 +274,10 @@ export function PlotSurface({
               onClick={resetView}
             >
               <span>Reset view</span>
-              <span className="text-xs text-slate-500">autoscale</span>
+              <span className="text-xs text-slate-500">Home</span>
             </button>
           ) : null}
-          {onAxisModeChange ? (
+          {navigation && !fixedAspect && onAxisModeChange ? (
             <div className="my-1 border-t border-slate-800 pt-1" role="group" aria-label="Navigation axes">
               {(['x', 'y', 'xy'] as const).map((mode) => (
                 <button
@@ -289,85 +296,18 @@ export function PlotSurface({
           ) : null}
         </div>
       ) : null}
-      {showDiagnostics ? (
-        <div
-          className={
-            diagnosticsCollapsed
-              ? 'absolute right-2 top-2 z-20 rounded border border-slate-700/80 bg-slate-950/90 p-1 text-xs text-slate-200 shadow-lg shadow-slate-950/40 backdrop-blur'
-              : 'absolute right-2 top-2 z-20 max-w-[70%] rounded border border-slate-700/80 bg-slate-950/90 px-2 py-1 text-xs text-slate-200 shadow-lg shadow-slate-950/40 backdrop-blur'
-          }
-        >
-          {diagnosticsCollapsed ? (
-            <button
-              type="button"
-              className="flex h-5 w-5 items-center justify-center rounded border border-slate-700/70 bg-slate-950/70 text-sm leading-none text-slate-300/90 opacity-70 shadow-sm shadow-slate-950/30 transition hover:opacity-100 hover:border-slate-500 hover:bg-slate-900/90"
-              onClick={() => setDiagnosticsCollapsed(false)}
-              aria-label="Expand diagnostics"
-              title="Expand diagnostics"
-            >
-              +
-            </button>
-          ) : (
-            <div className="flex items-start gap-2">
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <span className="font-semibold uppercase tracking-wide text-slate-400">{statusLabel}</span>
-                  <span className="rounded border border-slate-700 bg-slate-900/80 px-1.5 py-0.5 text-slate-100">
-                    {transportLabel}
-                  </span>
-                  {sequenceLabel ? <span className="text-slate-400">{sequenceLabel}</span> : null}
-                  {rateLabel ? <span className="text-slate-400">{rateLabel}</span> : null}
-                </div>
-                {endpointLabel ? (
-                  <div className="mt-0.5 truncate text-slate-400" title={binding?.endpoint}>
-                    {endpointLabel}
-                  </div>
-                ) : null}
-                {statusText ? <div className="mt-0.5 truncate text-slate-300">{statusText}</div> : null}
-              </div>
-              <button
-                type="button"
-                className="shrink-0 rounded border border-slate-700 bg-slate-900/80 px-1.5 py-0.5 text-sm leading-none text-slate-200 transition hover:border-slate-500 hover:bg-slate-800"
-                onClick={() => setDiagnosticsCollapsed(true)}
-                aria-label="Collapse diagnostics"
-                title="Collapse diagnostics"
-              >
-                -
-              </button>
-            </div>
-          )}
+      {!diagnosticsCollapsed && (
+        <div className="absolute top-7 right-1 z-30 max-h-[80%] max-w-full overflow-auto rounded border border-slate-700 bg-slate-950 p-2 text-xs">
+          <p>{statusLabel} · {transportLabel}</p>
+          {rateLabel && <p>{rateLabel}</p>}
+          {age !== undefined && <p>Last valid receipt {age.toFixed(1)} s ago</p>}
+          {frame.meta?.received !== undefined && <p>Received {frame.meta.received} · local replacements {frame.meta.replacements}</p>}
+          {frame.meta?.sequenceDelta !== undefined && <p>Producer sequence Δ {frame.meta.sequenceDelta} (includes publication pacing)</p>}
+          {spec.phosphor && <p>Persistence · {spec.phosphor.colorMap} · {spec.phosphor.decayMs} ms</p>}
+          {endpointLabel && <p title={binding?.endpoint}>{endpointLabel}</p>}
+          {statusText && <p>{statusText}</p>}
         </div>
-      ) : null}
-      {!showAdapter ? (
-        <div className="absolute inset-0 flex items-center justify-center rounded border border-slate-800/90 bg-slate-950/70 p-3 text-center">
-          <div className="max-w-full">
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-              {titleByState[visibleState]}
-            </p>
-            {!isCompactPlaceholder ? (
-              <div
-                className={
-                  visibleState === 'invalid-binding' || visibleState === 'runtime-error'
-                    ? 'mt-1 text-xs text-rose-300 break-words'
-                    : 'mt-1 text-xs text-slate-300'
-                }
-              >
-                <p>{message}</p>
-                {binding?.transport || endpointLabel ? (
-                  <p className="mt-1 text-xs uppercase tracking-wide text-slate-500">
-                    {endpointLabel ? `${binding?.transport ?? 'n/a'} · ${binding?.endpoint ?? 'n/a'}` : (binding?.transport ?? 'n/a')}
-                  </p>
-                ) : null}
-                {frame.meta?.state ? (
-                  <p className="mt-1 text-xs uppercase tracking-wide text-slate-500">
-                    frame state: {frame.meta.state}
-                  </p>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
+      )}
     </div>
   );
 }

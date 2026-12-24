@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   STUDIO_KNOWN_BLOCK_BINDINGS,
-  STUDIO_PHASE1_SUPPORTED_TRANSPORTS,
+  STUDIO_HTTP_TRANSPORTS,
   buildStudioBindingView,
   lookupStudioKnownBlockBinding,
   resolveStudioBindingFromParameters,
@@ -18,7 +18,7 @@ describe('known Studio block bindings', () => {
     expect(lookupStudioKnownBlockBinding('gr::studio::StudioPhosphorSpectrumSink<float32>')).toBeNull();
   });
 
-  it('contains placeholder entries for the registered Studio families', () => {
+  it('includes bindings for each registered Studio family', () => {
     const counts = STUDIO_KNOWN_BLOCK_BINDINGS.reduce<Record<string, number>>((acc, binding) => {
       acc[binding.family] = (acc[binding.family] ?? 0) + 1;
       return acc;
@@ -35,7 +35,7 @@ describe('known Studio block bindings', () => {
     });
   });
 
-  it('uses a consistent phase-1 transport contract across all known blocks', () => {
+  it('lists the supported transports for each Studio sink family', () => {
     for (const binding of STUDIO_KNOWN_BLOCK_BINDINGS) {
       if (binding.blockTypeId.startsWith('gr::studio::StudioSeriesSink<')) {
         expect(binding.supportedTransports).toEqual([
@@ -81,7 +81,7 @@ describe('known Studio block bindings', () => {
         continue;
       }
 
-      expect(binding.supportedTransports).toEqual(STUDIO_PHASE1_SUPPORTED_TRANSPORTS);
+      expect(binding.supportedTransports).toEqual(STUDIO_HTTP_TRANSPORTS);
     }
   });
 

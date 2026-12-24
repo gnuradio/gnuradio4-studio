@@ -2,11 +2,13 @@ import { create } from 'zustand';
 import { rotateGraphNodes } from '../model/node-rotation';
 import type { EdgeChange, NodeChange } from '@xyflow/react';
 import type { ExpressionBinding } from '../../variables/model/types';
+import type { EditorSnapshot } from '../../graph-tabs/store/graphTabsStore';
 import { createNextVariableName, createUniqueVariableName } from '../../variables/model/variable-binding';
 import type { BlockDetails } from '../../../lib/api/block-details';
-import { deriveDefaultStudioPanelsFromNodes } from '../../workspace/model/panel-derivation';
-import { mergeSavedAndDerivedStudioPanels, resolveStudioPanelLayout } from '../../workspace/model/panel-merge';
-import type { ApplicationSpec, StudioLayoutSpec, StudioPanelSpec, StudioPlotPaletteSpec, StudioVariable } from '../../graph-document/model/studio-workspace';
+import { defaultVisualization } from '../../workspace/model/visualization-registry';
+import { normalizeStudioLayoutSpec } from '../../graph-document/model/studio-layout';
+import { toShortBlockName } from '../model/presentation';
+import { allocateWorkspaceId, type ApplicationSpec, type StudioLayoutSpec, type StudioPanelSpec, type StudioPlotPaletteSpec, type StudioVariable } from '../../graph-document/model/studio-workspace';
 import {
   buildInitialParameterDrafts,
   createEditorNode,
@@ -47,14 +49,37 @@ function ensureEditorNodeIdentity(node: EditorGraphNode): EditorGraphNode {
   return node[editorNodeIdentity] ? node : { ...node, [editorNodeIdentity]: Symbol() };
 }
 
+// Create default views when inserting nodes. Saved panels are independent of the node list.
+function panelsAfterInsertion(state: EditorState, added: EditorGraphNode[]) {
+  const panels = [...state.studioPanels];
+  for (const node of added) {
+    const view = defaultVisualization(node.blockTypeId, node.parameters.persistence?.value);
+    if (!view || !node.stream) continue;
+    panels.push({
+      id: allocateWorkspaceId('panel', panels), nodeId: node.instanceId,
+      kind: view.kind, visualizationId: view.visualizationId,
+      title: toShortBlockName(node.displayName, node.blockTypeId),
+      visible: true, previewOnCanvas: false,
+    });
+  }
+  return updatePanelLayout(state, panels);
+}
+
+function updatePanelLayout(state: EditorState, studioPanels: StudioPanelSpec[]) {
+  const studioLayout = state.studioLayout && studioPanels.length !== state.studioPanels.length
+    ? normalizeStudioLayoutSpec(state.studioLayout, studioPanels.map(panel => panel.id))
+    : state.studioLayout;
+  return { studioPanels, studioLayout };
+}
+
 type EditorState = {
   nodes: EditorGraphNode[];
   edges: EditorGraphEdge[];
   documentName: string;
   documentDescription?: string;
   schedulerId?: string;
-  studioPanels?: StudioPanelSpec[];
-  studioVariables?: StudioVariable[];
+  studioPanels: StudioPanelSpec[];
+  studioVariables: StudioVariable[];
   studioLayout?: StudioLayoutSpec;
   studioPlotPalettes?: StudioPlotPaletteSpec[];
   application?: ApplicationSpec;
@@ -63,30 +88,7 @@ type EditorState = {
   selectedNodeId: string | null;
   nextNodeSequence: number;
   getNodeById: (instanceId: string) => EditorGraphNode | undefined;
-  getGraphSnapshot: () => {
-    nodes: EditorGraphNode[];
-    edges: EditorGraphEdge[];
-    metadata: {
-      name: string;
-      description?: string;
-      schedulerId?: string;
-      studioPanels?: StudioPanelSpec[];
-      studioVariables?: StudioVariable[];
-      studioLayout?: StudioLayoutSpec;
-      studioPlotPalettes?: StudioPlotPaletteSpec[];
-      application?: ApplicationSpec;
-    };
-  };
-  setDocumentMetadata: (metadata: {
-    name: string;
-    description?: string;
-    schedulerId?: string;
-    studioPanels?: StudioPanelSpec[];
-    studioVariables?: StudioVariable[];
-    studioLayout?: StudioLayoutSpec;
-    studioPlotPalettes?: StudioPlotPaletteSpec[];
-    application?: ApplicationSpec;
-  }) => void;
+  getGraphSnapshot: () => EditorSnapshot;
   setStudioPanels: (panels: StudioPanelSpec[]) => void;
   setDocumentSchedulerId: (schedulerId?: string) => void;
   setDocumentDescription: (description: string) => void;
@@ -95,20 +97,7 @@ type EditorState = {
   setStudioLayout: (layout: StudioLayoutSpec) => void;
   setApplication: (application: ApplicationSpec | undefined) => void;
   clearGraph: () => void;
-  replaceGraph: (input: {
-    nodes: EditorGraphNode[];
-    edges: EditorGraphEdge[];
-    metadata: {
-      name: string;
-      description?: string;
-      schedulerId?: string;
-      studioPanels?: StudioPanelSpec[];
-      studioVariables?: StudioVariable[];
-      studioLayout?: StudioLayoutSpec;
-      studioPlotPalettes?: StudioPlotPaletteSpec[];
-      application?: ApplicationSpec;
-    };
-  }) => void;
+  replaceGraph: (input: EditorSnapshot) => void;
   addNodeFromCatalogItem: (block: EditorCatalogBlock, position?: GraphPoint) => void;
   applyFlowNodeChanges: (changes: NodeChange[]) => void;
   applyFlowEdgeChanges: (changes: EdgeChange[]) => void;
@@ -139,8 +128,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   documentName: 'Untitled Graph',
   documentDescription: undefined,
   schedulerId: undefined,
-  studioPanels: undefined,
-  studioVariables: undefined,
+  studioPanels: [],
+  studioVariables: [],
   studioLayout: undefined,
   studioPlotPalettes: undefined,
   application: undefined,
@@ -167,18 +156,6 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         application: state.application,
       },
     };
-  },
-  setDocumentMetadata: ({ name, description, schedulerId, studioPanels, studioVariables, studioLayout, studioPlotPalettes, application }) => {
-    set((state) => ({
-      documentName: name,
-      documentDescription: description,
-      schedulerId: schedulerId ?? state.schedulerId,
-      studioPanels: studioPanels ?? state.studioPanels,
-      studioVariables: studioVariables ?? state.studioVariables,
-      studioLayout: studioLayout ?? state.studioLayout,
-      studioPlotPalettes: studioPlotPalettes ?? state.studioPlotPalettes,
-      application: application ?? state.application,
-    }));
   },
   setStudioPanels: (panels) => {
     set({
@@ -215,8 +192,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set({
       nodes: [],
       edges: [],
-      studioPanels: undefined,
-      studioVariables: undefined,
+      studioPanels: [],
+      studioVariables: [],
       studioLayout: undefined,
       studioPlotPalettes: undefined,
       application: undefined,
@@ -261,6 +238,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
       return {
         nodes: [...state.nodes, ensureEditorNodeIdentity(node)],
+        ...panelsAfterInsertion(state, [node]),
         selectedNodeId: node.instanceId,
         nextNodeSequence: advanceNodeSequence(sequence),
       };
@@ -352,6 +330,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
       return {
         nodes: nextNodes,
+        ...(removedNodeIds.size ? updatePanelLayout(state, state.studioPanels.filter(panel =>
+          panel.kind === 'control' || !removedNodeIds.has(panel.nodeId))) : {}),
         edges: nextEdges,
         selectedNodeId: nextSelectedNodeId,
       };
@@ -389,12 +369,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     if (instanceId === nodeId) return { ok: true, instanceId };
     if (state.nodes.some((node) => node.instanceId === instanceId)) return { ok: false, error: 'Another block already uses this instance ID.' };
 
-    // Keep panel/widget identities stable, including generated panels that only exist
-    // implicitly so far. Layouts refer to those identities, not the block instance ID.
-    const derivedPanels = deriveDefaultStudioPanelsFromNodes(state.nodes);
-    const panels = mergeSavedAndDerivedStudioPanels({ savedPanels: state.studioPanels, derivedPanels, preserveSavedPanels: true });
-    const studioLayout = resolveStudioPanelLayout(state.studioLayout, panels, derivedPanels);
-    const studioPanels = panels.map((panel) => ({
+    const studioPanels = state.studioPanels.map((panel) => ({
       ...panel,
       ...(panel.nodeId === nodeId ? { nodeId: instanceId } : {}),
       ...(panel.kind === 'control' ? { widgets: panel.widgets.map((widget) =>
@@ -414,8 +389,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         return { ...edge, id, sourceInstanceId, targetInstanceId };
       }),
       selectedNodeId: state.selectedNodeId === nodeId ? instanceId : state.selectedNodeId,
-      studioPanels: studioPanels.length > 0 ? studioPanels : state.studioPanels,
-      studioLayout,
+      studioPanels,
       nextNodeSequence: Math.max(state.nextNodeSequence, nodeSequenceAfterInstanceId(instanceId)),
     });
     return { ok: true, instanceId };
@@ -463,6 +437,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   removeNode: (nodeId) => {
     set((state) => ({
       nodes: state.nodes.filter((node) => node.instanceId !== nodeId),
+      ...updatePanelLayout(state, state.studioPanels.filter(panel => panel.kind === 'control' || panel.nodeId !== nodeId)),
       edges: state.edges.filter(
         (edge) => edge.sourceInstanceId !== nodeId && edge.targetInstanceId !== nodeId,
       ),
@@ -605,14 +580,14 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   addVariable: (input) => {
     let createdId = '';
     set((state) => {
-      const variables = state.studioVariables ?? [];
+      const variables = state.studioVariables;
       const existingNames = new Set(variables.map((variable) => variable.name));
       const nextName =
         input?.name !== undefined
           ? createUniqueVariableName(existingNames, input.name)
           : createNextVariableName(existingNames);
 
-      createdId = `variable-${variables.length + 1}`;
+      createdId = allocateWorkspaceId('variable', variables);
       return {
         studioVariables: [
           ...variables,
@@ -628,7 +603,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
   updateVariable: (variableId, patch) => {
     set((state) => {
-      const variables = state.studioVariables ?? [];
+      const variables = state.studioVariables;
       const index = variables.findIndex((variable) => variable.id === variableId);
       if (index < 0) {
         return state;
@@ -648,12 +623,17 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
       return {
         studioVariables: nextVariables,
+        studioPanels: nextName === current.name ? state.studioPanels : state.studioPanels.map(panel =>
+          panel.kind === 'control' ? { ...panel, widgets: panel.widgets.map(widget =>
+            widget.binding.kind === 'variable' && widget.binding.variableName === current.name
+              ? { ...widget, binding: { ...widget.binding, variableName: nextName } }
+              : widget) } : panel),
       };
     });
   },
   removeVariable: (variableId) => {
     set((state) => ({
-      studioVariables: (state.studioVariables ?? []).filter((variable) => variable.id !== variableId),
+      studioVariables: state.studioVariables.filter((variable) => variable.id !== variableId),
     }));
   },
   copyNodesToClipboard: (nodeIds, sourceGraphId) => {
@@ -677,6 +657,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
     const pasted = pasteGraphClipboardPayload(state.clipboard, {
       existingNodeIds: state.nodes.map((node) => node.instanceId),
+      existingStreamIds: state.nodes.flatMap(node =>
+        node.stream && node.parameters.stream_id ? [node.parameters.stream_id.value] : []),
       pasteSequence: state.clipboardPasteSequence,
       targetPosition,
     });
@@ -687,6 +669,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
     set((current) => ({
       nodes: [...current.nodes, ...pasted.nodes.map(ensureEditorNodeIdentity)],
+      ...panelsAfterInsertion(current, pasted.nodes),
       edges: [...current.edges, ...pasted.edges],
       selectedNodeId: pasted.selectedNodeIds[0] ?? current.selectedNodeId,
       clipboardPasteSequence: current.clipboardPasteSequence + 1,

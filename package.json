@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite",
     "dev:wasm": "vite --mode wasm",
+    "migrate:graph": "esbuild scripts/migrate-graph.ts --bundle --platform=node --outfile=build/migrate-graph.cjs && node build/migrate-graph.cjs",
     "sync:wasm": "node scripts/sync-control-plane-wasm.mjs",
     "build": "node scripts/build.mjs",
     "build:web": "tsc -b && vite build",
@@ -42,8 +43,10 @@
     "@typescript-eslint/eslint-plugin": "^8.19.1",
     "@typescript-eslint/parser": "^8.19.1",
     "@vitejs/plugin-react": "^4.3.4",
+    "ajv": "^8.20.0",
     "autoprefixer": "^10.4.20",
     "electron": "35.6.0",
+    "esbuild": "^0.25.12",
     "eslint": "^9.17.0",
     "eslint-plugin-react-hooks": "^5.1.0",
     "eslint-plugin-react-refresh": "^0.4.16",

@@ -91,7 +91,7 @@ try {
     await evaluate(`(() => {
       const block = window.acceptanceCatalog[${index}];
       const drafts = Object.fromEntries(Object.entries(${JSON.stringify(parameters)}).map(([name,value]) => [name,{value:String(value),bindingKind:'literal'}]));
-      window.inspectorTest.useEditorStore.getState().replaceGraph({metadata:{name:'Inspector acceptance'},nodes:[{
+      window.inspectorTest.useEditorStore.getState().replaceGraph({metadata:{name:'Inspector acceptance',studioPanels:[],studioVariables:[]},nodes:[{
         instanceId:${JSON.stringify(id)},blockTypeId:block.id,displayName:block.name,position:{x:0,y:0},parameters:drafts
       }],edges:[]});
       window.inspectorTest.useEditorStore.getState().selectNode(${JSON.stringify(id)});
@@ -181,6 +181,7 @@ try {
       created_at:'2026-11-15T15:00:00Z',updated_at:'2026-11-15T15:00:00Z'};
     const snapshot = useEditorStore.getState().getGraphSnapshot();
     const type = snapshot.nodes[0].blockTypeId;
+    useRuntimeSessionStore.getState().setActiveTab(tabId);
     const result = await useRuntimeSessionStore.getState().runTab(tabId, graphDocumentFromEditor(snapshot),
       {editorNodes:snapshot.nodes, blockDetailsByType:new Map([[type, await getBlockDetails(type)]])});
     if (!result.ok) throw Error(result.error);

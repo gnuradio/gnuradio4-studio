@@ -127,6 +127,7 @@ describe('waterfall frame parsing', () => {
     });
 
     expect(image).toEqual({
+      autoscale: false,
       width: 2,
       height: 1,
       values: new Float32Array([7, 8]),
@@ -142,4 +143,12 @@ describe('waterfall frame parsing', () => {
       colorMap: 'magma',
     });
   });
+});
+
+it('validates declared width against rows before allocating and skips synthetic axes on empty frames', () => {
+  const payload = { ...WATERFALL_NORMAL_FIXTURE, columns: 2 ** 40, frequencies: undefined };
+  expect(() => parseHttpWaterfallSnapshot(payload)).toThrow('row 0 must contain');
+  expect(parseHttpWaterfallSnapshot({ ...payload, rows: 0, data: [] }).frequencyBins).toEqual([]);
+  expect(() => parseHttpWaterfallSnapshot({ ...WATERFALL_SMALLEST_VALID_FIXTURE, data: [[1e80]] }))
+    .toThrow('float32 range');
 });
