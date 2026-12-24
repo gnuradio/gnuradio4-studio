@@ -1,7 +1,10 @@
-import type { GraphDocument, GraphDocumentEdge, GraphDocumentNode, GraphParameterValue } from '../../graph-document/model/types';
+import type { GraphDocument, GraphDocumentEdge, GraphDocumentNode, GraphParameterValue, MetadataValue } from '../../graph-document/model/types';
 import type { BlockDetails, BlockParameterMeta } from '../../../lib/api/block-details';
 import type { GrcExport } from './types';
-import { resolveGraphVariables } from '../../variables/model/resolveGraphVariables';
+import { editorGraphFromDocument } from '../../graph-document/model/toEditor';
+import { isLinearBypassableBlock } from '../../graph-editor/model/node-execution';
+import { resolveGraphPorts } from '../../ports/model/resolveGraphPorts';
+import { resolveGraphVariables, type ResolvedGraphVariables } from '../../variables/model/resolveGraphVariables';
 import type { JsonPrimitive } from '../../variables/model/types';
 import { createEdgeId } from '../../graph-editor/model/nodeFactory';
 import { lookupStudioKnownBlockBinding } from '../../graph-editor/runtime/known-block-bindings';
@@ -37,6 +40,15 @@ function encodeYamlString(value: string): string {
     yamlStringEscapes[character] ?? `\\x${character.charCodeAt(0).toString(16).padStart(2, '0')}`,
   );
   return `"${escaped}"`;
+}
+
+function encodeMetadata(value: MetadataValue): string {
+  if (typeof value === 'string') return encodeYamlString(value);
+  if (Array.isArray(value)) return `[${value.map(encodeMetadata).join(', ')}]`;
+  if (value !== null && typeof value === 'object') {
+    return `{${Object.entries(value).map(([key, entry]) => `${encodeYamlString(key)}: ${encodeMetadata(entry)}`).join(', ')}}`;
+  }
+  return String(value);
 }
 
 function sanitizeScalar(value: JsonPrimitive): string {
@@ -170,28 +182,10 @@ function shouldApplySequenceTag(trimmed: string): boolean {
 }
 
 function renderParameterValue(
-  name: string,
   rawValue: JsonPrimitive | undefined,
   parameterMeta?: BlockParameterMeta,
 ): string {
   const trimmed = typeof rawValue === 'string' ? rawValue.trim() : String(rawValue ?? '').trim();
-  if (name === 'ui_constraints') {
-    if (!trimmed) {
-      return '{}';
-    }
-
-    const wrappedInQuotes =
-      (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-      (trimmed.startsWith("'") && trimmed.endsWith("'"));
-
-    if (wrappedInQuotes) {
-      const inner = trimmed.slice(1, -1).trim();
-      if (inner.startsWith('{') || inner.startsWith('[')) {
-        return inner;
-      }
-    }
-  }
-
   const yamlTag = yamlTagForParameter(parameterMeta);
   if (yamlTag && shouldApplySequenceTag(trimmed)) {
     return `${yamlTag} ${trimmed}`;
@@ -304,7 +298,11 @@ function expandVirtualRoutes(params: {
   };
 }
 
-function buildRuntimeGraph(document: GraphDocument): {
+function buildRuntimeGraph(
+  document: GraphDocument,
+  resolved: ResolvedGraphVariables,
+  blockDetailsByType?: ReadonlyMap<string, BlockDetails>,
+): {
   nodes: GraphDocumentNode[];
   edges: GraphDocumentEdge[];
 } {
@@ -341,52 +339,45 @@ function buildRuntimeGraph(document: GraphDocument): {
       !omittedEditorNodeIds.has(edge.target.nodeId),
   );
 
-  const existingEdgeIds = new Set(edges.map((edge) => edge.id));
-  while (bypassedNodeIds.size > 0) {
-    let progressed = false;
-    for (const nodeId of Array.from(bypassedNodeIds)) {
-      const incoming = edges.filter((edge) => edge.target.nodeId === nodeId);
-      const outgoing = edges.filter((edge) => edge.source.nodeId === nodeId);
-      if (incoming.length === 0 && outgoing.length === 0) {
-        bypassedNodeIds.delete(nodeId);
-        progressed = true;
-        continue;
+  if (bypassedNodeIds.size > 0) {
+    // Saved bypasses may predate the current declarations or a change to a count expression.
+    // Check every bypass before rewriting any wires, including chains of bypassed blocks.
+    const editor = editorGraphFromDocument(document);
+    const portsByNode = resolveGraphPorts(
+      editor.nodes.filter(node => bypassedNodeIds.has(node.instanceId)),
+      editor.edges, blockDetailsByType ?? new Map(), resolved.parametersByNodeId,
+    );
+    for (const nodeId of bypassedNodeIds) {
+      const ports = portsByNode.get(nodeId);
+      if (!ports || !isLinearBypassableBlock(ports)) {
+        throw new Error(`Cannot bypass "${nodeId}". Resolve exactly one input and one output or enable the block.`);
       }
+      const incoming = edges.filter(edge => edge.target.nodeId === nodeId);
+      const outgoing = edges.filter(edge => edge.source.nodeId === nodeId);
+      if (incoming.length > 1 || incoming.some(edge => (edge.target.portId ?? 'in') !== ports.inputs[0].portId) ||
+          outgoing.some(edge => (edge.source.portId ?? 'out') !== ports.outputs[0].portId)) {
+        throw new Error(`Cannot bypass "${nodeId}". Check the saved input and output connections.`);
+      }
+    }
+  }
 
-      edges = edges.filter((edge) => edge.source.nodeId !== nodeId && edge.target.nodeId !== nodeId);
-      incoming.forEach((inputEdge) => {
-        outgoing.forEach((outputEdge) => {
-          const nextEdgeId = createEdgeId(
-            inputEdge.source.nodeId,
-            outputEdge.target.nodeId,
-            inputEdge.source.portId,
-            outputEdge.target.portId,
-          );
-          if (existingEdgeIds.has(nextEdgeId)) {
-            return;
-          }
-
-          existingEdgeIds.add(nextEdgeId);
-          edges.push({
-            id: nextEdgeId,
-            source: {
-              nodeId: inputEdge.source.nodeId,
-              portId: inputEdge.source.portId,
-            },
-            target: {
-              nodeId: outputEdge.target.nodeId,
-              portId: outputEdge.target.portId,
-            },
-          });
-        });
-      });
-
-      bypassedNodeIds.delete(nodeId);
-      progressed = true;
+  const existingEdgeIds = new Set(edges.map((edge) => edge.id));
+  for (const nodeId of bypassedNodeIds) {
+    const input = edges.find(edge => edge.target.nodeId === nodeId);
+    const outgoing = edges.filter(edge => edge.source.nodeId === nodeId);
+    edges = edges.filter(edge => edge.source.nodeId !== nodeId && edge.target.nodeId !== nodeId);
+    if (!input) continue;
+    if (input.source.nodeId === nodeId) {
+      throw new Error(`Cannot bypass "${nodeId}". Enable a block in the bypass cycle.`);
     }
 
-    if (!progressed) {
-      break;
+    // One output can feed several destinations. All must share the same upstream endpoint.
+    const { source } = input;
+    for (const { target } of outgoing) {
+      const id = createEdgeId(source.nodeId, target.nodeId, source.portId, target.portId);
+      if (existingEdgeIds.has(id)) continue;
+      existingEdgeIds.add(id);
+      edges.push({ id, source, target });
     }
   }
 
@@ -394,9 +385,7 @@ function buildRuntimeGraph(document: GraphDocument): {
 }
 
 function shouldOmitParameter(name: string, rawValue: JsonPrimitive | undefined): boolean {
-  if (name === 'ui_constraints') {
-    return false;
-  }
+  if (name === 'ui_constraints') return true;
 
   if (rawValue === null || rawValue === undefined) {
     return true;
@@ -433,12 +422,12 @@ function indent(lines: string[], spaces = 2): string[] {
 function serializeGraphDocumentToInlineGrc(
   document: GraphDocument,
   runtimeGraph: ReturnType<typeof buildRuntimeGraph>,
+  resolved: ResolvedGraphVariables,
   options?: ToGrctrlContentSubmissionOptions,
 ): string {
   const nodes = [...runtimeGraph.nodes].sort((left, right) => left.id.localeCompare(right.id));
   const edges = [...runtimeGraph.edges].sort((left, right) => left.id.localeCompare(right.id));
   const blockDetailsByType = options?.blockDetailsByType;
-  const resolved = resolveGraphVariables(document);
 
   const lines: string[] = [];
   lines.push(`# gr4-studio inline grc`);
@@ -452,6 +441,9 @@ function serializeGraphDocumentToInlineGrc(
   } else {
     nodes.forEach((node) => {
       lines.push(...indent([`- id: ${sanitizeScalar(node.blockType)}`]));
+      if (node.meta_information !== undefined) {
+        lines.push(...indent([`  meta_information: ${encodeMetadata(node.meta_information)}`]));
+      }
       lines.push(...indent([`  parameters:`]));
       lines.push(...indent([`    name: ${encodeYamlString(node.id)}`]));
 
@@ -507,7 +499,7 @@ function serializeGraphDocumentToInlineGrc(
           if (parameterMeta && (parameterMeta.readOnly || !parameterMeta.mutable)) {
             return;
           }
-          lines.push(...indent([`    ${name}: ${renderParameterValue(name, parameterValue, parameterMeta)}`]));
+          lines.push(...indent([`    ${name}: ${renderParameterValue(parameterValue, parameterMeta)}`]));
         });
       }
     });
@@ -535,8 +527,9 @@ export function toGrctrlContentSubmission(
   document: GraphDocument,
   options?: ToGrctrlContentSubmissionOptions,
 ): GrcExport & { blockInstanceIds: string[] } {
-  const runtimeGraph = buildRuntimeGraph(document);
-  const content = serializeGraphDocumentToInlineGrc(document, runtimeGraph, options);
+  const resolved = resolveGraphVariables(document);
+  const runtimeGraph = buildRuntimeGraph(document, resolved, options?.blockDetailsByType);
+  const content = serializeGraphDocumentToInlineGrc(document, runtimeGraph, resolved, options);
 
   return {
     graphName: document.metadata.name,

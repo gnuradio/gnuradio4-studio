@@ -22,6 +22,22 @@ DCO signoff.
 - Use live visualization panels for time series, XY data, power spectra, phosphor spectra, waterfall plots, images, and audio.
 - Adjust running block parameters and variable-backed controls while keeping saved graph defaults intact.
 
+## Upgrading existing graphs
+
+Core [#285](https://github.com/gnuradio/gnuradio4-core/pull/285), or a revision
+providing `gr:port_schema` version 1, is required for declared port shapes and
+element types on the headless ABI 18 SDK.
+Rebuild the control-plane host and all plugins with the same qualifying Core
+ABI 18 SDK. Older documents retain their canonical node positions and dashboard
+layout, discarding the redundant `ui_constraints` parameter. Upgrade Studio and the control plane together for setting-based port
+counts. Deploy Studio with fixed-array support before or alongside the version
+1 port catalog, then refresh open Studio tabs.
+
+Back up `.gr4s` files and refresh open Studio tabs. Keep scalar names and
+indexed endpoints such as `in#0` unchanged. If a wire names an array without
+an index, reconnect it to the intended element. Out-of-range wires become
+valid again when the collection grows.
+
 ## Included Studio Blocks
 
 This repository includes first-party Studio-compatible GR4 blocks under `blocks/studio`, including:

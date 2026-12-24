@@ -1,31 +1,39 @@
 import { describe, expect, it } from 'vitest';
 import { isLinearBypassableBlock } from './node-execution';
-import type { BlockDetails } from '../../../lib/api/block-details';
+import { resolveRenderedPorts } from '../../ports/model/resolveRenderedPorts';
+import type { SchemaPort } from '../../ports/model/types';
 
-function makeBlockDetails(inputPorts: number, outputPorts: number): BlockDetails {
-  return {
-    blockTypeId: 'test.block',
-    displayName: 'Test Block',
-    parameters: [],
-    inputPorts: Array.from({ length: inputPorts }, (_, index) => ({
-      name: `in${index}`,
-      direction: 'input',
-      cardinalityKind: 'fixed',
-    })),
-    outputPorts: Array.from({ length: outputPorts }, (_, index) => ({
-      name: `out${index}`,
-      direction: 'output',
-      cardinalityKind: 'fixed',
-    })),
-  };
+function resolve(input: Partial<SchemaPort>, output: Partial<SchemaPort>) {
+  return resolveRenderedPorts({
+    schemaPorts: [
+      { name: 'in', direction: 'input', cardinalityKind: 'fixed', ...input },
+      { name: 'out', direction: 'output', cardinalityKind: 'fixed', ...output },
+    ],
+    parameterValues: { width: '1' },
+  });
 }
 
 describe('node execution helpers', () => {
-  it('only treats single-input single-output blocks as bypassable', () => {
-    expect(isLinearBypassableBlock(makeBlockDetails(1, 1))).toBe(true);
-    expect(isLinearBypassableBlock(makeBlockDetails(0, 1))).toBe(false);
-    expect(isLinearBypassableBlock(makeBlockDetails(1, 2))).toBe(false);
+  it('permits one resolved endpoint on each side, including singleton collections', () => {
+    expect(isLinearBypassableBlock(resolve({}, {}))).toBe(true);
+    expect(isLinearBypassableBlock(resolve(
+      { collectionKind: 'fixed', fixedExtent: 1 },
+      { cardinalityKind: 'dynamic', countSource: 'setting', sizeParameter: 'width' },
+    ))).toBe(true);
+  });
+
+  it('rejects missing, unresolved, empty, and multi-lane ports in both directions', () => {
     expect(isLinearBypassableBlock(undefined)).toBe(false);
+    const invalid: Partial<SchemaPort>[] = [
+      { collectionKind: 'unknown' },
+      { collectionKind: 'fixed', fixedExtent: 0 },
+      { collectionKind: 'fixed', fixedExtent: 2 },
+      { cardinalityKind: 'dynamic', countSource: 'unknown' },
+      { cardinalityKind: 'dynamic', countSource: 'snapshot', currentPortCount: 32 },
+    ];
+    for (const port of invalid) {
+      expect(isLinearBypassableBlock(resolve(port, {}))).toBe(false);
+      expect(isLinearBypassableBlock(resolve({}, port))).toBe(false);
+    }
   });
 });
-

@@ -1,24 +1,26 @@
+import type { BlockPortMeta } from '../../../lib/api/block-details';
+
 export type PortDirection = 'input' | 'output';
 
-export type SchemaPort = {
-  name: string;
-  direction: PortDirection;
+type PortAttributes = Pick<BlockPortMeta, 'collectionKind' | 'fixedExtent' | 'portKind' | 'isSynchronous' | 'isOptional' | 'description'> & {
   typeName?: string;
-  isOptional?: boolean;
-  description?: string;
-  cardinalityKind: 'fixed' | 'dynamic';
-  isExplicitDynamicCollection?: boolean;
-  currentPortCount?: number;
-  renderPortCount?: number;
-  minPortCount?: number;
-  maxPortCount?: number;
-  sizeParameter?: string;
-  handleNameTemplate?: string;
 };
 
-export type RenderedPortInference = 'authoritative' | 'inferred' | 'collapsed';
+export type SchemaPort = PortAttributes & {
+  name: string;
+  direction: PortDirection;
+  cardinalityKind: 'fixed' | 'dynamic';
+  currentPortCount?: number;
+  expectedPortCount?: number;
+  minPortCount?: number;
+  maxPortCount?: number;
+  countSource?: BlockPortMeta['countSource'];
+  sizeParameter?: string;
+};
 
-export type RenderedPort = {
+export type RenderedPortInference = 'authoritative' | 'pending' | 'snapshot' | 'collapsed' | 'invalid';
+
+export type RenderedPort = PortAttributes & {
   key: string;
   direction: PortDirection;
   displayLabel: string;
@@ -28,14 +30,13 @@ export type RenderedPort = {
   cardinalityKind: 'fixed' | 'dynamic';
   inference: RenderedPortInference;
   connectable: boolean;
-  typeName?: string;
-  isOptional?: boolean;
-  description?: string;
+  semanticPortCount?: number;
 };
 
 export type ResolveRenderedPortsInput = {
   schemaPorts: SchemaPort[];
   parameterValues: Record<string, string>;
+  connectedPortIds?: Partial<Record<PortDirection, ReadonlySet<string>>>;
 };
 
 export type ResolveRenderedPortsResult = {

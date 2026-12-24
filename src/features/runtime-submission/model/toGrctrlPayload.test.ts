@@ -1,3 +1,4 @@
+import { parseGraphDocument } from '../../graph-document/model/schema';
 import { describe, expect, it } from 'vitest';
 import { toGrctrlContentSubmission } from './toGrctrlPayload';
 import type { GraphDocument } from '../../graph-document/model/types';
@@ -327,15 +328,18 @@ describe('toGrctrlContentSubmission', () => {
     expect(submission.content).not.toContain('  title:');
   });
 
-  it('normalizes quoted ui_constraints map expressions into inline YAML map values', () => {
-    const submission = toGrctrlContentSubmission(makeDocument('graph', '"{}"'));
-    expect(submission.content).toContain('ui_constraints: {}');
-  });
-
-  it('serializes blank ui_constraints as an empty map instead of an empty string', () => {
-    const submission = toGrctrlContentSubmission(makeDocument('graph', ''));
-    expect(submission.content).toContain('ui_constraints: {}');
-    expect(submission.content).not.toContain('ui_constraints: ""');
+  it('keeps layout in Studio when reopening and exporting legacy documents', () => {
+    const legacy = makeDocument('graph', 'invalid layout expression');
+    legacy.graph.nodes[0].position = { x: 23, y: -17 };
+    const reopened = parseGraphDocument(legacy);
+    expect(reopened.graph.nodes[0].position).toEqual({ x: 23, y: -17 });
+    expect(reopened.graph.nodes[0].parameters).not.toHaveProperty('ui_constraints');
+    expect(reopened.graph.nodes[0].parameters).toHaveProperty('bind_port');
+    for (const graph of [legacy, reopened]) {
+      const { content } = toGrctrlContentSubmission(graph);
+      expect(content).not.toContain('ui_constraints');
+      expect(content).not.toContain('position:');
+    }
   });
 
   it('omits blank parameters from export instead of sending empty strings', () => {
@@ -618,6 +622,81 @@ describe('toGrctrlContentSubmission', () => {
     expect(left.contentHash).not.toBe(right.contentHash);
   });
 
+  function bypassOptions(port: Partial<BlockDetails['inputPorts'][number]> = {}) {
+    const middle: BlockDetails = {
+      blockTypeId: 'gr::testing::Middle<float32>', displayName: 'Middle', parameters: [],
+      inputPorts: [{ name: 'in', direction: 'input', cardinalityKind: 'fixed', ...port }],
+      outputPorts: [{ name: 'out', direction: 'output', cardinalityKind: 'fixed', ...port }],
+    };
+    return { blockDetailsByType: new Map([[middle.blockTypeId, middle]]) };
+  }
+
+  function bypassGraph(lanes: number): GraphDocument {
+    const node = (id: string) => ({ id, blockType: 'test', parameters: {}, position: { x: 0, y: 0 } });
+    const indices = Array.from({ length: lanes }, (_, i) => i);
+    return {
+      format: 'gr4-studio.graph', version: 1, metadata: { name: 'saved bypass' },
+      graph: {
+        nodes: [
+          { ...node('mid'), blockType: 'gr::testing::Middle<float32>', executionMode: 'bypassed' },
+          ...indices.flatMap(i => [node('s' + i), node('d' + i)]),
+        ],
+        edges: indices.flatMap(i => [
+          { id: 'a' + i, source: { nodeId: 's' + i, portId: 'out' }, target: { nodeId: 'mid', portId: 'in#' + i } },
+          { id: 'b' + i, source: { nodeId: 'mid', portId: 'out#' + i }, target: { nodeId: 'd' + i, portId: 'in' } },
+        ]),
+      },
+    };
+  }
+
+  it('refuses a saved two-lane bypass before generating cross-connections', () => {
+    const document = bypassGraph(2);
+    const two = bypassOptions({ collectionKind: 'fixed', fixedExtent: 2 });
+    expect(() => toGrctrlContentSubmission(document, two)).toThrow('Cannot bypass "mid"');
+    expect(() => toGrctrlContentSubmission(document)).toThrow('Cannot bypass "mid"');
+    expect(() => toGrctrlContentSubmission(bypassGraph(1), two)).toThrow('Cannot bypass "mid"');
+    expect(document).toEqual(bypassGraph(2));
+  });
+
+  it('rechecks a bypass against evaluated counts and retained dangling endpoints', () => {
+    const document = bypassGraph(1);
+    const options = bypassOptions({ cardinalityKind: 'dynamic', countSource: 'setting', sizeParameter: 'width' });
+    for (const expr of ['0', '2', 'missing']) {
+      document.graph.nodes[0].parameters.width = { kind: 'expression', expr };
+      expect(() => toGrctrlContentSubmission(document, options)).toThrow('Cannot bypass "mid"');
+    }
+    document.graph.nodes[0].parameters.width = { kind: 'expression', expr: '2 - 1' };
+    expect(toGrctrlContentSubmission(document, options).content).toContain('- ["s0", out, "d0", in]');
+    document.graph.edges[0].target.portId = 'in#1';
+    expect(() => toGrctrlContentSubmission(document, options)).toThrow('Cannot bypass "mid"');
+  });
+
+  it('rewires a linear bypass chain but rejects a cycle without an upstream source', () => {
+    const document = bypassGraph(1);
+    const options = bypassOptions({ collectionKind: 'fixed', fixedExtent: 1 });
+    const { nodes, edges } = document.graph;
+    nodes.push({ ...nodes[0], id: 'next' });
+    edges[1].source.nodeId = 'next';
+    edges.push({ id: 'chain', source: { nodeId: 'mid', portId: 'out#0' }, target: { nodeId: 'next', portId: 'in#0' } });
+    expect(toGrctrlContentSubmission(document, options).content).toContain('- ["s0", out, "d0", in]');
+    edges[0].source = { nodeId: 'next', portId: 'out#0' };
+    expect(() => toGrctrlContentSubmission(document, options)).toThrow('bypass cycle');
+  });
+
+  it('keeps fan-out on a singleton array but refuses two upstream sources', () => {
+    const document = bypassGraph(2);
+    const options = bypassOptions({ collectionKind: 'fixed', fixedExtent: 1 });
+    const [input, first, extra, second] = document.graph.edges;
+    second.source.portId = 'out#0';
+    document.graph.edges = [input, first, second];
+    const { content } = toGrctrlContentSubmission(document, options);
+    expect(content).toContain('- ["s0", out, "d0", in]');
+    expect(content).toContain('- ["s0", out, "d1", in]');
+    extra.target.portId = 'in#0';
+    document.graph.edges.push(extra);
+    expect(() => toGrctrlContentSubmission(document, options)).toThrow('Cannot bypass "mid"');
+  });
+
   it('omits disabled nodes and rewires bypassed linear nodes in the runtime export', () => {
     const document: GraphDocument = {
       format: 'gr4-studio.graph',
@@ -688,7 +767,7 @@ describe('toGrctrlContentSubmission', () => {
       },
     };
 
-    const submission = toGrctrlContentSubmission(document);
+    const submission = toGrctrlContentSubmission(document, bypassOptions());
     expect(submission.content).not.toContain('mid');
     expect(submission.content).not.toContain('disabled');
     expect(submission.content).toContain('- ["source", out, "sink", in]');

@@ -282,10 +282,6 @@
             "kind": "literal",
             "value": "websocket"
           },
-          "ui_constraints": {
-            "kind": "literal",
-            "value": ""
-          },
           "unique_name": {
             "kind": "literal",
             "value": "gr::studio::StudioPowerSpectrumSink<complex<float32>>#0"
@@ -371,10 +367,6 @@
             "kind": "literal",
             "value": "0"
           },
-          "ui_constraints": {
-            "kind": "literal",
-            "value": ""
-          },
           "unique_name": {
             "kind": "literal",
             "value": "gr::blocks::math::Rotator<complex<float32>>#0"
@@ -419,10 +411,6 @@
           "stride": {
             "kind": "literal",
             "value": "0"
-          },
-          "ui_constraints": {
-            "kind": "literal",
-            "value": ""
           },
           "unique_name": {
             "kind": "literal",
@@ -472,10 +460,6 @@
           "tau": {
             "kind": "expression",
             "expr": "deemphasis_tau"
-          },
-          "ui_constraints": {
-            "kind": "literal",
-            "value": ""
           },
           "unique_name": {
             "kind": "literal",
@@ -534,10 +518,6 @@
             "kind": "literal",
             "value": ""
           },
-          "ui_constraints": {
-            "kind": "literal",
-            "value": ""
-          },
           "unique_name": {
             "kind": "literal",
             "value": "gr::blocks::filter::ArbitraryRateResampler<float32>#0"
@@ -590,10 +570,6 @@
           "stride": {
             "kind": "literal",
             "value": "0"
-          },
-          "ui_constraints": {
-            "kind": "literal",
-            "value": ""
           },
           "unique_name": {
             "kind": "literal",
@@ -675,10 +651,6 @@
           "stride": {
             "kind": "literal",
             "value": "0"
-          },
-          "ui_constraints": {
-            "kind": "literal",
-            "value": ""
           },
           "unique_name": {
             "kind": "literal",
@@ -861,10 +833,6 @@
             "kind": "literal",
             "value": "60000"
           },
-          "ui_constraints": {
-            "kind": "literal",
-            "value": ""
-          },
           "unique_name": {
             "kind": "literal",
             "value": "gr::blocks::filter::DesignedFilter<complex<float32>, float32>#0"
@@ -970,10 +938,6 @@
             "kind": "literal",
             "value": "websocket"
           },
-          "ui_constraints": {
-            "kind": "literal",
-            "value": ""
-          },
           "unique_name": {
             "kind": "literal",
             "value": "gr::studio::StudioPowerSpectrumSink<complex<float32>>#0"
@@ -1074,10 +1038,6 @@
           "transport": {
             "kind": "literal",
             "value": "websocket"
-          },
-          "ui_constraints": {
-            "kind": "literal",
-            "value": ""
           },
           "unique_name": {
             "kind": "literal",
@@ -1200,10 +1160,6 @@
             "kind": "literal",
             "value": "websocket"
           },
-          "ui_constraints": {
-            "kind": "literal",
-            "value": ""
-          },
           "unique_name": {
             "kind": "literal",
             "value": "gr::studio::StudioPowerSpectrumSink<float32>#0"
@@ -1305,10 +1261,6 @@
             "kind": "literal",
             "value": "websocket"
           },
-          "ui_constraints": {
-            "kind": "literal",
-            "value": ""
-          },
           "unique_name": {
             "kind": "literal",
             "value": "gr::studio::StudioSeriesSink<float32>#0"
@@ -1409,10 +1361,6 @@
           "transport": {
             "kind": "literal",
             "value": "websocket"
-          },
-          "ui_constraints": {
-            "kind": "literal",
-            "value": ""
           },
           "unique_name": {
             "kind": "literal",

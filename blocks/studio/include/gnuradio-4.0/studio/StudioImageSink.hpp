@@ -132,17 +132,17 @@ struct StudioImageSink : Block<StudioImageSink<T>> {
     PortIn<T> in;
 
     struct Settings {
-        Annotated<std::string, Doc<"Connection method">, Visible> transport = "http_poll";
-        Annotated<std::string, Doc<"Transport endpoint URL/path">, Visible> endpoint = "http://127.0.0.1:18082/snapshot";
-        Annotated<std::uint32_t, Doc<"Display polling interval in milliseconds">, Visible> poll_ms = 50U;
-        Annotated<gr::Size_t, Doc<"Frame width in pixels">, Visible> width = 256UZ;
-        Annotated<gr::Size_t, Doc<"Frame height in pixels">, Visible> height = 256UZ;
-        Annotated<gr::Size_t, Doc<"Pixel format: 1 = grayscale, 3 = RGB, 4 = RGBA">, Visible> channels = 1UZ;
-        Annotated<bool, Doc<"Scale the plotted values automatically">, Visible> autoscale = true;
-        Annotated<float, Doc<"Horizontal axis minimum with automatic scaling off">, Visible> x_min = 0.0F;
-        Annotated<float, Doc<"Horizontal axis maximum with automatic scaling off">, Visible> x_max = 256.0F;
-        Annotated<float, Doc<"Vertical axis minimum with automatic scaling off">, Visible> y_min = 0.0F;
-        Annotated<float, Doc<"Vertical axis maximum with automatic scaling off">, Visible> y_max = 256.0F;
+        Annotated<std::string, Doc<"Connection method">> transport = "http_poll";
+        Annotated<std::string, Doc<"Transport endpoint URL/path">> endpoint = "http://127.0.0.1:18082/snapshot";
+        Annotated<std::uint32_t, Doc<"Display polling interval in milliseconds">> poll_ms = 50U;
+        Annotated<gr::Size_t, Doc<"Frame width in pixels">> width = 256UZ;
+        Annotated<gr::Size_t, Doc<"Frame height in pixels">> height = 256UZ;
+        Annotated<gr::Size_t, Doc<"Pixel format: 1 = grayscale, 3 = RGB, 4 = RGBA">> channels = 1UZ;
+        Annotated<bool, Doc<"Scale the plotted values automatically">> autoscale = true;
+        Annotated<float, Doc<"Horizontal axis minimum with automatic scaling off">> x_min = 0.0F;
+        Annotated<float, Doc<"Horizontal axis maximum with automatic scaling off">> x_max = 256.0F;
+        Annotated<float, Doc<"Vertical axis minimum with automatic scaling off">> y_min = 0.0F;
+        Annotated<float, Doc<"Vertical axis maximum with automatic scaling off">> y_max = 256.0F;
         Annotated<std::string, Doc<"Reserved topic setting">> topic = "";
 
         GR_MAKE_REFLECTABLE(Settings, transport, endpoint, poll_ms, width, height, channels, autoscale, x_min, x_max, y_min, y_max, topic);

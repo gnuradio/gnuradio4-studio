@@ -164,19 +164,19 @@ struct Studio2DSeriesSink : Block<Studio2DSeriesSink<T>> {
     PortIn<T> in;
 
     struct Settings {
-        Annotated<detail::Series2DTransport, Doc<"Connection method">, Visible> transport = detail::Series2DTransport::websocket;
-        Annotated<std::string, Doc<"Transport endpoint URL/path">, Visible> endpoint = "http://127.0.0.1:18081/snapshot";
-        Annotated<std::uint32_t, Doc<"Display update interval in milliseconds; independent of the input sample rate">, Visible> update_ms = 50U;
-        Annotated<gr::Size_t, Doc<"Number of XY points displayed">, Visible> window_size = 1024UZ;
-        Annotated<std::string, Doc<"Plot style: line or scatter">, Visible> render_mode = "line";
-        Annotated<float, Doc<"Scatter point diameter in pixels">, Visible> point_size = 4.0F;
-        Annotated<float, Doc<"Scatter point opacity from 0 (transparent) to 1 (opaque)">, Visible> point_alpha = 0.9F;
-        Annotated<gr::Size_t, Doc<"Maximum number of displayed tag labels">, Visible> max_labels = 100UZ;
-        Annotated<bool, Doc<"Scale the plotted values automatically">, Visible> autoscale = true;
-        Annotated<float, Doc<"Horizontal axis minimum with automatic scaling off">, Visible> x_min = -2.0F;
-        Annotated<float, Doc<"Horizontal axis maximum with automatic scaling off">, Visible> x_max = 2.0F;
-        Annotated<float, Doc<"Vertical axis minimum with automatic scaling off">, Visible> y_min = -2.0F;
-        Annotated<float, Doc<"Vertical axis maximum with automatic scaling off">, Visible> y_max = 2.0F;
+        Annotated<detail::Series2DTransport, Doc<"Connection method">> transport = detail::Series2DTransport::websocket;
+        Annotated<std::string, Doc<"Transport endpoint URL/path">> endpoint = "http://127.0.0.1:18081/snapshot";
+        Annotated<std::uint32_t, Doc<"Display update interval in milliseconds; independent of the input sample rate">> update_ms = 50U;
+        Annotated<gr::Size_t, Doc<"Number of XY points displayed">> window_size = 1024UZ;
+        Annotated<std::string, Doc<"Plot style: line or scatter">> render_mode = "line";
+        Annotated<float, Doc<"Scatter point diameter in pixels">> point_size = 4.0F;
+        Annotated<float, Doc<"Scatter point opacity from 0 (transparent) to 1 (opaque)">> point_alpha = 0.9F;
+        Annotated<gr::Size_t, Doc<"Maximum number of displayed tag labels">> max_labels = 100UZ;
+        Annotated<bool, Doc<"Scale the plotted values automatically">> autoscale = true;
+        Annotated<float, Doc<"Horizontal axis minimum with automatic scaling off">> x_min = -2.0F;
+        Annotated<float, Doc<"Horizontal axis maximum with automatic scaling off">> x_max = 2.0F;
+        Annotated<float, Doc<"Vertical axis minimum with automatic scaling off">> y_min = -2.0F;
+        Annotated<float, Doc<"Vertical axis maximum with automatic scaling off">> y_max = 2.0F;
         Annotated<std::string, Doc<"Reserved topic setting">> topic = "";
 
         GR_MAKE_REFLECTABLE(Settings, transport, endpoint, update_ms, window_size, render_mode, point_size, point_alpha, max_labels, autoscale, x_min, x_max, y_min, y_max, topic);

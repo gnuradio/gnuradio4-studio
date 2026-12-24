@@ -3,9 +3,8 @@ import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from
 import { useQueries } from '@tanstack/react-query';
 import { PanelHeader } from '../../components/panel-header';
 import { StatusPill } from '../../components/status-pill';
-import { isAdvancedParameterName, isAdvancedUiHint } from '../../lib/utils/parameter-groups';
-import { resolveRenderedPorts } from '../ports/model/resolveRenderedPorts';
-import type { SchemaPort } from '../ports/model/types';
+import { isAdvancedParameterName } from '../../lib/utils/parameter-groups';
+import type { ResolveRenderedPortsResult } from '../ports/model/types';
 import { useBlockDetailsQuery } from './hooks/use-block-details-query';
 import { useRuntimeBlockSettings } from './hooks/use-runtime-block-settings';
 import { useSchedulersQuery } from './hooks/use-schedulers-query';
@@ -64,26 +63,6 @@ function EmptyState({ children }: { children: ReactNode }) {
       {children}
     </div>
   );
-}
-
-function toSchemaPorts(details: NonNullable<ReturnType<typeof useBlockDetailsQuery>['data']>): SchemaPort[] {
-  return [...details.inputPorts, ...details.outputPorts]
-    .filter((port) => port.direction === 'input' || port.direction === 'output')
-    .map((port) => ({
-      name: port.name,
-      direction: port.direction as 'input' | 'output',
-      cardinalityKind: port.cardinalityKind,
-      isExplicitDynamicCollection: port.isExplicitDynamicCollection,
-      currentPortCount: port.currentPortCount,
-      renderPortCount: port.renderPortCount,
-      minPortCount: port.minPortCount,
-      maxPortCount: port.maxPortCount,
-      sizeParameter: port.sizeParameter,
-      handleNameTemplate: port.handleNameTemplate,
-      typeName: port.valueType,
-      isOptional: port.isOptional,
-      description: port.description,
-    }));
 }
 
 function RuntimeSettingsSection({
@@ -195,8 +174,7 @@ function RuntimeSettingsSection({
       if (isDescriptorBindingHiddenParameter(selectedBlock?.blockTypeId ?? '', name)) return;
       const parameterMeta = parameterMetaByName.get(name);
       const advanced =
-        isAdvancedParameterName(name) ||
-        (parameterMeta ? isAdvancedUiHint(parameterMeta.uiHint) : false);
+        isAdvancedParameterName(name);
 
       if (advanced) {
         advancedEntries.push([name, value]);
@@ -491,7 +469,9 @@ function RuntimeSettingsSection({
 function SelectionTab({
   runtimeContext,
   graphDriftState,
+  portsByNode,
 }: {
+  portsByNode: ReadonlyMap<string, ResolveRenderedPortsResult>;
   runtimeContext: ReturnType<typeof useRuntimeSessionStore.getState>['contextsByTabId'][string] | undefined;
   graphDriftState: GraphDriftState | null | undefined;
 }) {
@@ -514,8 +494,8 @@ function SelectionTab({
 
     if (blockDetailsQuery.data) {
       for (const parameter of blockDetailsQuery.data.parameters) {
-        if (!(parameter.name in values)) {
-          values[parameter.name] = parameter.defaultValue ?? '';
+        if (!(parameter.name in values) && parameter.defaultValue !== undefined) {
+          values[parameter.name] = parameter.defaultValue;
         }
       }
     }
@@ -530,14 +510,7 @@ function SelectionTab({
     [effectiveParameterValues, selectedBlock],
   );
 
-  const renderedPorts =
-    blockDetailsQuery.data && selectedBlock
-      ? resolveRenderedPorts({
-          schemaPorts: toSchemaPorts(blockDetailsQuery.data),
-          parameterValues: effectiveParameterValues,
-        })
-      : { inputs: [], outputs: [] };
-
+  const renderedPorts = portsByNode.get(selectedBlock?.instanceId ?? '') ?? { inputs: [], outputs: [] };
   if (!selectedBlock) {
     return (
       <EmptyState>
@@ -568,7 +541,7 @@ function SelectionTab({
         <h3 className="inspector-heading">Ports</h3>
         {blockDetailsQuery.isPending && <p className="text-xs text-slate-400">Loading ports…</p>}
         {blockDetailsQuery.isError && <p className="text-xs text-slate-400">Ports unavailable.</p>}
-        {blockDetailsQuery.data && <SelectionPorts ports={renderedPorts} />}
+        {blockDetailsQuery.data && <SelectionPorts ports={renderedPorts} details={blockDetailsQuery.data} />}
       </InspectorSection>
 
       {isVirtualRouting || isNote ? (
@@ -596,7 +569,10 @@ function SelectionTab({
   );
 }
 
-export function InspectorPanel({ onCollapse }: { onCollapse?: () => void }) {
+export function InspectorPanel({ onCollapse, portsByNode }: {
+  onCollapse?: () => void;
+  portsByNode: ReadonlyMap<string, ResolveRenderedPortsResult>;
+}) {
   const [activeTab, setActiveTab] = useState<InspectorTabId>('selection');
   const activeGraphTabId = useGraphTabsStore((state) => state.activeTabId);
   const activeGraphTab = useGraphTabsStore((state) =>
@@ -775,6 +751,7 @@ export function InspectorPanel({ onCollapse }: { onCollapse?: () => void }) {
       <div className="inspector-content min-h-0 min-w-0 flex-1 px-3 py-3 overflow-y-auto [overflow-wrap:anywhere]">
         {activeTab === 'selection' && (
           <SelectionTab
+            portsByNode={portsByNode}
             runtimeContext={runtimeContext}
             graphDriftState={runtimeView?.graphDriftState}
           />
