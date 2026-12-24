@@ -154,7 +154,7 @@ function buildEffectiveParameterValues(
   }
 
   const fromDefaults = details.parameters.reduce<Record<string, string>>((acc, parameter) => {
-    acc[parameter.name] = parameter.defaultValue ?? '';
+    if (parameter.defaultValue !== undefined) acc[parameter.name] = parameter.defaultValue;
     return acc;
   }, {});
 

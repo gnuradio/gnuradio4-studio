@@ -2,7 +2,7 @@ import { lookupStudioKnownBlockBinding } from '../graph-editor/runtime/known-blo
 import { studioFftSummary, studioPropertyChoices, studioPropertyGroup, validateStudioProperties } from './studio-properties';
 import { Fragment, useEffect, useMemo, useState, type MouseEvent } from 'react';
 import type { BlockDetails, BlockParameterMeta } from '../../lib/api/block-details';
-import { isAdvancedParameterName, isAdvancedUiHint } from '../../lib/utils/parameter-groups';
+import { isAdvancedParameterName } from '../../lib/utils/parameter-groups';
 import { useEditorStore } from '../graph-editor/store/editorStore';
 import { useBlockDetailsQuery } from '../inspector/hooks/use-block-details-query';
 import { toCanonicalBlockDisplayName } from '../graph-editor/model/presentation';
@@ -44,7 +44,7 @@ const EMPTY_STUDIO_PANELS: readonly StudioPanelSpec[] = [];
 const PARAMETER_ROW_GRID = 'grid grid-cols-[minmax(0,9.5rem)_6rem_minmax(0,1fr)_4rem_1.75rem] items-center gap-1.5';
 
 function isAdvancedParameterMeta(parameter: BlockParameterMeta): boolean {
-  return isAdvancedParameterName(parameter.name) || isAdvancedUiHint(parameter.uiHint);
+  return isAdvancedParameterName(parameter.name);
 }
 
 export function getBlockParameterTypeLabel(parameter: BlockParameterMeta): string {
@@ -101,8 +101,10 @@ function buildInitialDraftValues(
   blockDetails: BlockDetails,
 ): DraftMap {
   const fromMetadata = blockDetails.parameters.reduce<DraftMap>((acc, parameter) => {
+    const value = persistedValues[parameter.name]?.value ?? parameter.defaultValue;
+    if (value === undefined) return acc;
     acc[parameter.name] = {
-      value: persistedValues[parameter.name]?.value ?? parameter.defaultValue ?? '',
+      value,
       bindingKind: persistedValues[parameter.name]?.bindingKind ?? 'literal',
     };
     return acc;
@@ -437,7 +439,7 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
         >
           {visibleOptions.map((option) => (
             <option key={option} value={option}>
-              {parameter.enumLabels?.[option] ?? option}
+              {option}
             </option>
           ))}
         </select>
