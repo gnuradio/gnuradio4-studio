@@ -1,5 +1,8 @@
+import { mapBlockDetailsDto } from '../../../lib/api/block-details';
+import { blockDetailsDtoSchema } from '../../../lib/dto/block-details';
 import { describe, expect, it } from 'vitest';
 import { toGrctrlContentSubmission } from './toGrctrlPayload';
+import { parseGraphDocument } from '../../graph-document/model/schema';
 import type { GraphDocument } from '../../graph-document/model/types';
 import {
   NOTE_BLOCK_TYPE,
@@ -175,7 +178,8 @@ function makeSoapySourceDetails(): BlockDetails {
         label: 'float_taps',
         mutable: true,
         readOnly: false,
-        valueType: 'float32_vector',
+        valueType: 'float_vector',
+        declaredType: 'float32_vector',
         valueKind: 'scalar',
         isCollectionLike: true,
       },
@@ -327,15 +331,18 @@ describe('toGrctrlContentSubmission', () => {
     expect(submission.content).not.toContain('  title:');
   });
 
-  it('normalizes quoted ui_constraints map expressions into inline YAML map values', () => {
-    const submission = toGrctrlContentSubmission(makeDocument('graph', '"{}"'));
-    expect(submission.content).toContain('ui_constraints: {}');
-  });
-
-  it('serializes blank ui_constraints as an empty map instead of an empty string', () => {
-    const submission = toGrctrlContentSubmission(makeDocument('graph', ''));
-    expect(submission.content).toContain('ui_constraints: {}');
-    expect(submission.content).not.toContain('ui_constraints: ""');
+  it('keeps layout in Studio when reopening and exporting legacy documents', () => {
+    const legacy = makeDocument('graph', 'invalid layout expression');
+    legacy.graph.nodes[0].position = { x: 23, y: -17 };
+    const reopened = parseGraphDocument(legacy);
+    expect(reopened.graph.nodes[0].position).toEqual({ x: 23, y: -17 });
+    expect(reopened.graph.nodes[0].parameters).not.toHaveProperty('ui_constraints');
+    expect(reopened.graph.nodes[0].parameters).toHaveProperty('bind_port');
+    for (const graph of [legacy, reopened]) {
+      const { content } = toGrctrlContentSubmission(graph);
+      expect(content).not.toContain('ui_constraints');
+      expect(content).not.toContain('position:');
+    }
   });
 
   it('omits blank parameters from export instead of sending empty strings', () => {
@@ -403,6 +410,51 @@ describe('toGrctrlContentSubmission', () => {
     expect(submission.content).toContain('sample_rate: 400000.0');
     expect(submission.content).toContain('gain: 0.8488263631567752');
     expect(submission.content).toContain('count: 400000');
+  });
+
+  it('submits map, complex and complex vector defaults with their declared types', () => {
+    const block = mapBlockDetailsDto(blockDetailsDtoSchema.parse({
+      id: 'example', name: 'Example', parameters: [
+        { name: 'coeff', declared_type: 'complex32', default: { real: 1, imag: -1 } },
+        { name: 'values', declared_type: 'complex64_vector', default: [{ real: 2, imag: 3 }] },
+        { name: 'options', declared_type: 'map', default: { enabled: true } },
+      ],
+    }));
+    const { content } = toGrctrlContentSubmission({
+      format: 'gr4-studio.graph', version: 1, metadata: { name: 'structured defaults' },
+      graph: { nodes: [{ id: 'a', blockType: 'example', position: { x: 0, y: 0 }, parameters: {} }], edges: [] },
+    }, { blockDetailsByType: new Map([['example', block]]) });
+    expect(content).toContain('coeff: !!complex32 (1, -1)');
+    expect(content).toContain('values: !!complex64\n        - (2, 3)');
+    expect(content).toContain('options: {"enabled":true}');
+  });
+
+  it('preserves typed strings and exact wide integers in executable YAML', () => {
+    const block = mapBlockDetailsDto(blockDetailsDtoSchema.parse({
+      id: 'example', name: 'Example', parameters: [
+        { name: 'empty', declared_type: 'str', default: 'nonempty' },
+        { name: 'numeric_text', declared_type: 'str', default: '0xFF' },
+        { name: 'boolean_text', declared_type: 'str', default: 'true' },
+        { name: 'spaces', declared_type: 'str', default: ' text\n' },
+        { name: 'count', declared_type: 'uint64', default: '18446744073709551615' },
+        { name: 'signed', declared_type: 'int64', default: '-9223372036854775808' },
+      ],
+    }));
+    const document: GraphDocument = {
+      format: 'gr4-studio.graph', version: 1, metadata: { name: 'typed defaults' },
+      graph: { nodes: [{ id: 'a', blockType: 'example', position: { x: 0, y: 0 },
+        parameters: { empty: { kind: 'literal', value: '' } } }], edges: [] },
+    };
+    const options = { blockDetailsByType: new Map([['example', block]]) };
+    const { content } = toGrctrlContentSubmission(document, options);
+    expect(content).toContain('empty: ""');
+    expect(content).toContain('numeric_text: "0xFF"');
+    expect(content).toContain('boolean_text: "true"');
+    expect(content).toContain('spaces: " text\\n"');
+    expect(content).toContain('count: !!uint64 18446744073709551615');
+    expect(content).toContain('signed: !!int64 -9223372036854775808');
+    document.graph.nodes[0].parameters.count = { kind: 'literal', value: 9007199254740992 };
+    expect(() => toGrctrlContentSubmission(document, options)).toThrow('exact decimal text');
   });
 
   it('adds YAML sequence type tags for typed vector parameters from block metadata', () => {
@@ -565,9 +617,9 @@ describe('toGrctrlContentSubmission', () => {
     });
 
     expect(submission.content).not.toContain('endpoint:');
-    expect(submission.content).toContain('transport: websocket');
-    expect(submission.content).toContain('x_label: Horizontal position');
-    expect(submission.content).toContain('y_label: Vertical position');
+    expect(submission.content).toContain('transport: "websocket"');
+    expect(submission.content).toContain('x_label: "Horizontal position"');
+    expect(submission.content).toContain('y_label: "Vertical position"');
     expect(submission.content).toContain('series_labels: Observed point');
     expect(submission.content).toContain('render_mode: scatter');
     expect(submission.content).toContain('x_min: 0');
@@ -616,6 +668,81 @@ describe('toGrctrlContentSubmission', () => {
     const right = toGrctrlContentSubmission(makeDocument('graph-b', '"{}"'));
 
     expect(left.contentHash).not.toBe(right.contentHash);
+  });
+
+  function bypassOptions(port: Partial<BlockDetails['inputPorts'][number]> = {}) {
+    const middle: BlockDetails = {
+      blockTypeId: 'gr::testing::Middle<float32>', displayName: 'Middle', parameters: [],
+      inputPorts: [{ name: 'in', direction: 'input', cardinalityKind: 'fixed', ...port }],
+      outputPorts: [{ name: 'out', direction: 'output', cardinalityKind: 'fixed', ...port }],
+    };
+    return { blockDetailsByType: new Map([[middle.blockTypeId, middle]]) };
+  }
+
+  function bypassGraph(lanes: number): GraphDocument {
+    const node = (id: string) => ({ id, blockType: 'test', parameters: {}, position: { x: 0, y: 0 } });
+    const indices = Array.from({ length: lanes }, (_, i) => i);
+    return {
+      format: 'gr4-studio.graph', version: 1, metadata: { name: 'saved bypass' },
+      graph: {
+        nodes: [
+          { ...node('mid'), blockType: 'gr::testing::Middle<float32>', executionMode: 'bypassed' },
+          ...indices.flatMap(i => [node('s' + i), node('d' + i)]),
+        ],
+        edges: indices.flatMap(i => [
+          { id: 'a' + i, source: { nodeId: 's' + i, portId: 'out' }, target: { nodeId: 'mid', portId: 'in#' + i } },
+          { id: 'b' + i, source: { nodeId: 'mid', portId: 'out#' + i }, target: { nodeId: 'd' + i, portId: 'in' } },
+        ]),
+      },
+    };
+  }
+
+  it('refuses a saved two-lane bypass before generating cross-connections', () => {
+    const document = bypassGraph(2);
+    const two = bypassOptions({ collectionKind: 'fixed', fixedExtent: 2 });
+    expect(() => toGrctrlContentSubmission(document, two)).toThrow('Cannot bypass "mid"');
+    expect(() => toGrctrlContentSubmission(document)).toThrow('Cannot bypass "mid"');
+    expect(() => toGrctrlContentSubmission(bypassGraph(1), two)).toThrow('Cannot bypass "mid"');
+    expect(document).toEqual(bypassGraph(2));
+  });
+
+  it('rechecks a bypass against evaluated counts and retained dangling endpoints', () => {
+    const document = bypassGraph(1);
+    const options = bypassOptions({ cardinalityKind: 'dynamic', countSource: 'setting', sizeParameter: 'width' });
+    for (const expr of ['0', '2', 'missing']) {
+      document.graph.nodes[0].parameters.width = { kind: 'expression', expr };
+      expect(() => toGrctrlContentSubmission(document, options)).toThrow('Cannot bypass "mid"');
+    }
+    document.graph.nodes[0].parameters.width = { kind: 'expression', expr: '2 - 1' };
+    expect(toGrctrlContentSubmission(document, options).content).toContain('- ["s0", out, "d0", in]');
+    document.graph.edges[0].target.portId = 'in#1';
+    expect(() => toGrctrlContentSubmission(document, options)).toThrow('Cannot bypass "mid"');
+  });
+
+  it('rewires a linear bypass chain but rejects a cycle without an upstream source', () => {
+    const document = bypassGraph(1);
+    const options = bypassOptions({ collectionKind: 'fixed', fixedExtent: 1 });
+    const { nodes, edges } = document.graph;
+    nodes.push({ ...nodes[0], id: 'next' });
+    edges[1].source.nodeId = 'next';
+    edges.push({ id: 'chain', source: { nodeId: 'mid', portId: 'out#0' }, target: { nodeId: 'next', portId: 'in#0' } });
+    expect(toGrctrlContentSubmission(document, options).content).toContain('- ["s0", out, "d0", in]');
+    edges[0].source = { nodeId: 'next', portId: 'out#0' };
+    expect(() => toGrctrlContentSubmission(document, options)).toThrow('bypass cycle');
+  });
+
+  it('keeps fan-out on a singleton array but refuses two upstream sources', () => {
+    const document = bypassGraph(2);
+    const options = bypassOptions({ collectionKind: 'fixed', fixedExtent: 1 });
+    const [input, first, extra, second] = document.graph.edges;
+    second.source.portId = 'out#0';
+    document.graph.edges = [input, first, second];
+    const { content } = toGrctrlContentSubmission(document, options);
+    expect(content).toContain('- ["s0", out, "d0", in]');
+    expect(content).toContain('- ["s0", out, "d1", in]');
+    extra.target.portId = 'in#0';
+    document.graph.edges.push(extra);
+    expect(() => toGrctrlContentSubmission(document, options)).toThrow('Cannot bypass "mid"');
   });
 
   it('omits disabled nodes and rewires bypassed linear nodes in the runtime export', () => {
@@ -688,7 +815,7 @@ describe('toGrctrlContentSubmission', () => {
       },
     };
 
-    const submission = toGrctrlContentSubmission(document);
+    const submission = toGrctrlContentSubmission(document, bypassOptions());
     expect(submission.content).not.toContain('mid');
     expect(submission.content).not.toContain('disabled');
     expect(submission.content).toContain('- ["source", out, "sink", in]');

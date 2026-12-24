@@ -20,7 +20,25 @@ DCO signoff.
 - Build application layouts with live panels and control widgets.
 - Open application views in-app, in a new tab, or in a popout window.
 - Use live visualization panels for time series, XY data, power spectra, phosphor spectra, waterfall plots, images, and audio.
-- Adjust running block parameters and variable-backed controls while keeping saved graph defaults intact.
+- Adjust live settings without changing saved defaults. **Apply to graph** copies
+  editable values into the graph as literals. For settings that require a stopped
+  block or change the graph topology, edit the graph and start a new run.
+
+## Upgrading existing graphs
+
+Core [#285](https://github.com/gnuradio/gnuradio4-core/pull/285), or a revision
+providing `gr:port_schema` version 1, is required for declared port shapes and
+element types on the headless ABI 18 SDK.
+Rebuild the control-plane host and all plugins with the same qualifying Core
+ABI 18 SDK. Older documents retain their canonical node positions and dashboard
+layout, discarding the redundant `ui_constraints` parameter. Upgrade Studio and the control plane together for setting-based port
+counts. Deploy Studio with fixed-array support before or alongside the version
+1 port catalog, then refresh open Studio tabs.
+
+Back up `.gr4s` files and refresh open Studio tabs. Keep scalar names and
+indexed endpoints such as `in#0` unchanged. If a wire names an array without
+an index, reconnect it to the intended element. Out-of-range wires become
+valid again when the collection grows.
 
 ## Included Studio Blocks
 
@@ -240,6 +258,21 @@ Example flowgraphs live in `examples`, including an FM Radio demodulator.  More 
 ## Current Status
 
 Studio is an active prototype. The graph editor, runtime session workflow, application layout surface, live plots, audio playback path, and runtime controls are functional, but the control-plane contract is intentionally small and still evolving.
+
+Graph literals, including plot settings, edit authored defaults for the next
+submission. Editing a literal in a running graph no longer automatically
+synchronizes that setting to the plot or the runtime. The live Inspector edits
+the linked running session, and plots use confirmed runtime values. Click
+**Apply to graph** to copy editable runtime values into the graph as literals.
+Eligible changes to variable-backed expressions continue to update the running
+session.
+
+The Advanced group is a presentation choice. Runtime writes depend on reflected
+policy, so `disconnect_on_done` can be edited where Core allows it.
+`stride`, `input_chunk_size` and `output_chunk_size` are editable only
+on blocks where Core exposes writable settings. Read-only settings and settings
+requiring a stopped or topology-changing operation cannot be edited live.
+Unknown policy and missing metadata also disable live writes.
 
 Some behavior is deliberately runtime-local:
 

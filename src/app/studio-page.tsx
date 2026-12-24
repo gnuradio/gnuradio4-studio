@@ -2,14 +2,16 @@ import { executeStudioCommand, hasDesktopMenus } from '../lib/commands/studio-co
 import { useDesktopCommands, useStudioCommands } from '../lib/commands/use-studio-commands';
 import { DesktopStatusBarContent } from '../components/desktop-status-bar';
 import { ControlPlaneDiagnostics } from '../components/control-plane-diagnostics';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useQueries } from '@tanstack/react-query';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { StatusPill } from '../components/status-pill';
 import { StudioMark } from '../components/studio-mark';
 import { StatusBadge } from '../components/status-badge';
 import { WasmBackendPill } from '../components/wasm-backend-pill';
 import { BackendConsoleDrawer } from '../components/backend-console-drawer';
 import { isControlPlaneWasmEnabled } from '../lib/wasm/control-plane-wasm';
+import { editorNodeIdentity } from '../features/graph-editor/model/types';
+import { useRuntimePlotSettings } from '../features/application/plotting/use-runtime-plot-settings';
 import { ApplicationView } from '../features/application/application-view';
 import { useAudioSessionStore } from '../features/application/audio/audio-session-store';
 import { VariablesView } from '../features/variables/variables-view';
@@ -53,11 +55,12 @@ import { useEditorStore } from '../features/graph-editor/store/editorStore';
 import { getVirtualRoutingBlockDetails } from '../features/graph-editor/model/virtual-routing';
 import { InspectorPanel } from '../features/inspector/inspector-panel';
 import { GlobalSessionsDrawer } from '../features/runtime-session/components/global-sessions-drawer';
-import { propagateRuntimeSettings } from '../features/runtime-session/model/propagate-runtime-settings';
+import { propagateRuntimeSettings, supersedeExpressions, type VariableEdit } from '../features/runtime-session/model/propagate-runtime-settings';
 import { resolveCurrentSessionStudioBindingView } from '../features/runtime-session/model/runtime-binding-resolution';
-import { useRuntimeSessionStore } from '../features/runtime-session/store/runtimeSessionStore';
+import { settingsExecutionId, useRuntimeSessionStore } from '../features/runtime-session/store/runtimeSessionStore';
 import { buildCurrentGraphSubmissionFromEditorSnapshot } from '../features/runtime-submission/model/current-graph-submission';
 import { WorkspaceView, type WorkspacePanelViewModel } from '../features/workspace/workspace-view';
+import { resolveGraphPorts } from '../features/ports/model/resolveGraphPorts';
 import { resolveGraphVariables } from '../features/variables/model/resolveGraphVariables';
 import { deriveDefaultStudioPanelsFromNodes } from '../features/workspace/model/panel-derivation';
 import { buildEffectiveRenderedStudioLayout, shouldShowPanelInRenderedLayout } from '../features/workspace/model/layout';
@@ -86,7 +89,7 @@ import type {
   StudioVariable,
 } from '../features/graph-document/model/studio-workspace';
 import { getBlockDetails, type BlockDetails } from '../lib/api/block-details';
-import type { SessionRecord } from '../lib/api/sessionsApi';
+import { getSession, type SessionRecord } from '../lib/api/sessionsApi';
 import type { ExpressionBinding } from '../features/variables/model/types';
 import { config } from '../lib/config';
 import { isDescriptorBasedBindingFamily } from '../features/graph-editor/runtime/studio-managed-runtime-authoring';
@@ -154,7 +157,7 @@ function buildEffectiveParameterValues(
   }
 
   const fromDefaults = details.parameters.reduce<Record<string, string>>((acc, parameter) => {
-    acc[parameter.name] = parameter.defaultValue ?? '';
+    if (parameter.defaultValue !== undefined) acc[parameter.name] = parameter.defaultValue;
     return acc;
   }, {});
 
@@ -247,7 +250,7 @@ export function StudioPage() {
   const [plotStyleEditorPanelId, setPlotStyleEditorPanelId] = useState<string | null>(null);
   const [pendingDestructiveAction, setPendingDestructiveAction] = useState<PendingDestructiveAction>(null);
   const [runtimeVariableOverridesByTabId, setRuntimeVariableOverridesByTabId] = useState<
-    Record<string, { sessionId: string; valuesByName: Record<string, ExpressionBinding> }>
+    Record<string, { sessionId: string; executionId: string; edit: VariableEdit; valuesByName: Record<string, ExpressionBinding> }>
   >({});
   const [showUnsupportedNotice, setShowUnsupportedNotice] = useState<boolean>(() => {
     if (typeof window === 'undefined') {
@@ -385,7 +388,7 @@ export function StudioPage() {
     () => Array.from(new Set(nodes.map((node) => node.blockTypeId))),
     [nodes],
   );
-  const blockDetailQueries = useQueries({
+  const blockDetails = useQueries({
     queries: uniqueBlockTypes.map((blockTypeId) => ({
       queryKey: ['block-details', blockTypeId],
       queryFn: () => {
@@ -394,27 +397,34 @@ export function StudioPage() {
       },
       staleTime: 60_000,
     })),
+    combine: results => results.map(result => result.data),
   });
   const blockDetailsByType = useMemo(() => {
     const map = new Map<string, BlockDetails>();
     uniqueBlockTypes.forEach((blockTypeId, index) => {
-      const query = blockDetailQueries[index];
-      if (query?.data) {
-        map.set(blockTypeId, query.data);
+      const details = blockDetails[index];
+      if (details) {
+        map.set(blockTypeId, details);
       }
     });
     return map;
-  }, [blockDetailQueries, uniqueBlockTypes]);
+  }, [blockDetails, uniqueBlockTypes]);
   const currentSubmissionContent = useMemo(
     () => getSubmissionContent(currentSnapshot, blockDetailsByType),
     [blockDetailsByType, currentSnapshot],
   );
   const runtimeView = activeTabId ? getTabRuntimeView(activeTabId, currentSubmissionContent, schedulerId, nodes) : null;
   const activeRuntimeContext = activeTabId ? runtimeContextsByTabId[activeTabId] : null;
-  const variableTargetsKnown = Boolean(currentSubmissionContent && activeRuntimeContext?.submittedNodeIdentities);
+  const executionId = settingsExecutionId(activeRuntimeContext);
+  const variableTargetsKnown = Boolean(executionId && currentSubmissionContent && activeRuntimeContext?.submittedNodeIdentities &&
+    runtimeView?.graphDriftState === 'in-sync');
   const resolvedGraph = useMemo(
     () => resolveGraphVariables(serializedSnapshot.document),
     [serializedSnapshot.document],
+  );
+  const portsByNode = useMemo(
+    () => resolveGraphPorts(nodes, edges, blockDetailsByType, resolvedGraph.parametersByNodeId),
+    [nodes, edges, blockDetailsByType, resolvedGraph.parametersByNodeId],
   );
   const activeRuntimeVariableOverrides = useMemo(() => {
     if (!activeTabId || !activeRuntimeContext?.sessionId) {
@@ -422,21 +432,17 @@ export function StudioPage() {
     }
 
     const overrides = runtimeVariableOverridesByTabId[activeTabId];
-    if (!overrides || overrides.sessionId !== activeRuntimeContext.sessionId) {
+    if (!overrides || overrides.sessionId !== activeRuntimeContext.sessionId || overrides.executionId !== executionId) {
       return {};
     }
     return overrides.valuesByName;
-  }, [activeRuntimeContext?.sessionId, activeTabId, runtimeVariableOverridesByTabId]);
+  }, [activeRuntimeContext?.sessionId, activeTabId, executionId, runtimeVariableOverridesByTabId]);
   const runtimeResolvedGraph = useMemo(
     () =>
       resolveGraphVariables(serializedSnapshot.document, {
         variableOverridesByName: activeRuntimeVariableOverrides,
       }),
     [activeRuntimeVariableOverrides, serializedSnapshot.document],
-  );
-  const runtimeVariableOverrideKey = useMemo(
-    () => JSON.stringify(activeRuntimeVariableOverrides),
-    [activeRuntimeVariableOverrides],
   );
   const resolvedGraphForRuntime = activeRuntimeContext?.sessionId ? runtimeResolvedGraph : resolvedGraph;
   const handleCreateVariable = useCallback(() => {
@@ -456,17 +462,23 @@ export function StudioPage() {
       }
 
       if (activeTabId && activeRuntimeContext?.sessionId && runtimeView?.executionState === 'running') {
-        if (!variableTargetsKnown) return;
+        if (!executionId || !variableTargetsKnown) return;
         setRuntimeVariableOverridesByTabId((current) => {
           const existing = current[activeTabId];
           const valuesByName =
-            existing && existing.sessionId === activeRuntimeContext.sessionId
+            existing && existing.sessionId === activeRuntimeContext.sessionId && existing.executionId === executionId
               ? existing.valuesByName
               : {};
+          const previous = valuesByName[variableName];
+          const repeated = binding.kind === 'literal'
+            ? previous?.kind === 'literal' && previous.value === binding.value
+            : previous?.kind === 'expression' && previous.expr === binding.expr;
           return {
             ...current,
             [activeTabId]: {
               sessionId: activeRuntimeContext.sessionId as string,
+              executionId,
+              edit: { variable: variableName, repeated },
               valuesByName: {
                 ...valuesByName,
                 [variableName]: binding,
@@ -479,14 +491,22 @@ export function StudioPage() {
 
       updateVariable(targetVariable.id, { binding });
     },
-    [activeRuntimeContext, activeTabId, runtimeView?.executionState, studioVariables, updateVariable, variableTargetsKnown],
+    [activeRuntimeContext, activeTabId, executionId, runtimeView?.executionState, studioVariables, updateVariable, variableTargetsKnown],
   );
+  const queryClient = useQueryClient();
+  const expressionHistory = useRuntimeSessionStore(state => state.expressionHistory);
   useEffect(() => {
     if (typeof window === 'undefined') {
       return;
     }
     return subscribeToDisplayApplicationCommands((command) => {
-      if (command.type !== 'variable-update') {
+      if (command.type === 'settings-accepted') {
+        const context = useRuntimeSessionStore.getState().contextsByTabId[command.sourceTabId];
+        if (context?.sessionId !== command.sessionId || settingsExecutionId(context) !== command.executionId) return;
+        supersedeExpressions(expressionHistory, context.submittedNodeIdentities, command, command.names);
+        void queryClient.invalidateQueries({
+          queryKey: ['runtime-block-settings', command.sessionId, command.uniqueName, command.executionId],
+        });
         return;
       }
       if (command.sourceTabId !== activeTabId) {
@@ -494,7 +514,7 @@ export function StudioPage() {
       }
       updateVariableValueByName(command.variableName, command.binding);
     });
-  }, [activeTabId, updateVariableValueByName]);
+  }, [activeTabId, expressionHistory, queryClient, updateVariableValueByName]);
   useEffect(() => {
     setRuntimeVariableOverridesByTabId((current) => {
       let changed = false;
@@ -502,7 +522,7 @@ export function StudioPage() {
 
       Object.entries(current).forEach(([tabId, overrides]) => {
         const context = runtimeContextsByTabId[tabId];
-        if (context?.sessionId === overrides.sessionId) {
+        if (context?.sessionId === overrides.sessionId && context.session?.executionId === overrides.executionId) {
           next[tabId] = overrides;
           return;
         }
@@ -578,6 +598,7 @@ export function StudioPage() {
       session: SessionRecord | null;
       executionState: NonNullable<typeof runtimeView>['executionState'];
       variableTargetsKnown: boolean;
+      submittedNodeIdentities: ReadonlyMap<string, symbol> | null;
       graphDriftState: NonNullable<typeof runtimeView>['graphDriftState'];
     } | null): WorkspacePanelViewModel[] => {
       const nodeById = new Map(nodes.map((node) => [node.instanceId, node]));
@@ -655,6 +676,9 @@ export function StudioPage() {
           nodeDisplayName: sourceNode.displayName,
           nodeBlockTypeId: sourceNode.blockTypeId,
           nodeParameters: effectiveParameterValues,
+          submittedPlot: ['series', 'series2d', 'histogram', 'waterfall'].includes(panel.kind) &&
+            Boolean(sourceNode[editorNodeIdentity]) &&
+            runtime?.submittedNodeIdentities?.get(sourceNode.instanceId) === sourceNode[editorNodeIdentity],
           controlWidgets,
           bindingStatus: bindingView.status,
           bindingTransport: bindingView.transport,
@@ -671,21 +695,21 @@ export function StudioPage() {
     },
     [blockDetailsByType, effectiveStudioPlotPalettes, mergedWorkspacePanels, nodes, resolvedGraphForRuntime],
   );
-  const lastPropagatedRuntimeSnapshotRef = useRef<string | null>(null);
-  const workspacePanelEntries = useMemo<WorkspacePanelViewModel[]>(
-    () =>
-      buildWorkspacePanelEntriesForRuntime(
-        activeRuntimeContext && runtimeView
-          ? {
-              sessionId: activeRuntimeContext.sessionId,
-              session: activeRuntimeContext.session,
-              executionState: runtimeView.executionState,
-              graphDriftState: runtimeView.graphDriftState,
-              variableTargetsKnown,
-            }
-          : null,
-      ),
-    [activeRuntimeContext, buildWorkspacePanelEntriesForRuntime, runtimeView, variableTargetsKnown],
+  // Launch snapshots carry authored parameters only. Each window reads its own
+  // confirmed display values for the currently running execution.
+  const workspace = useMemo(() => ({
+    session: executionId ? activeRuntimeContext?.session : null,
+    entries: buildWorkspacePanelEntriesForRuntime(activeRuntimeContext && runtimeView ? {
+      sessionId: activeRuntimeContext.sessionId,
+      session: activeRuntimeContext.session,
+      executionState: runtimeView.executionState,
+      graphDriftState: runtimeView.graphDriftState,
+      variableTargetsKnown,
+      submittedNodeIdentities: activeRuntimeContext.submittedNodeIdentities,
+    } : null),
+  }), [activeRuntimeContext, buildWorkspacePanelEntriesForRuntime, executionId, runtimeView, variableTargetsKnown]);
+  const workspacePanelEntries = useRuntimePlotSettings(
+    workspace.entries, workspace.session, applicationMode === 'new_tab' || applicationMode === 'popout',
   );
 
   const activeAudioSessionKeys = useMemo(() => {
@@ -710,43 +734,61 @@ export function StudioPage() {
 
   const runtimeSessionId = activeRuntimeContext?.sessionId;
   const submittedNodeIdentities = activeRuntimeContext?.submittedNodeIdentities;
-  const executionState = runtimeView?.executionState;
-  useEffect(() => {
-    if (!activeTabId || !runtimeSessionId || !submittedNodeIdentities || !currentSubmissionContent || executionState !== 'running') {
-      return;
-    }
+  const edit = activeTabId ? runtimeVariableOverridesByTabId[activeTabId]?.edit : undefined;
+  const expressionTarget = useRef<symbol | null>(null);
+  useLayoutEffect(() => {
+    expressionTarget.current = variableTargetsKnown ? Symbol() : null;
+    return () => { expressionTarget.current = null; };
+  }, [activeTabId, executionId, runtimeSessionId, submittedNodeIdentities, variableTargetsKnown]);
 
-    const propagationKey = `${activeTabId}:${runtimeSessionId}:${serializedSnapshot.contentHash}:${runtimeVariableOverrideKey}`;
-    if (lastPropagatedRuntimeSnapshotRef.current === propagationKey) {
-      return;
-    }
+  useLayoutEffect(() => {
+    const target = expressionTarget.current;
+    if (!activeTabId || !executionId || !runtimeSessionId || !submittedNodeIdentities || !target) return;
 
-    let cancelled = false;
+    let active = true;
     void propagateRuntimeSettings({
+      history: expressionHistory,
+      target,
+      edit,
+      isCurrent: () => {
+        const context = useRuntimeSessionStore.getState().contextsByTabId[activeTabId];
+        return expressionTarget.current === target && context?.sessionId === runtimeSessionId &&
+          settingsExecutionId(context) === executionId && context.submittedNodeIdentities === submittedNodeIdentities;
+      },
+      verifyExecution: async () => {
+        const session = await getSession(runtimeSessionId);
+        return session.id === runtimeSessionId && session.executionId === executionId && session.state === 'running';
+      },
       sessionId: runtimeSessionId,
+      executionId,
       submittedNodeIdentities,
+      submittedParametersByNodeId: resolvedGraph.parametersByNodeId,
       nodes,
       blockDetailsByType,
       parametersByNodeId: resolvedGraphForRuntime.parametersByNodeId,
-    }).then(() => {
-      if (!cancelled) {
-        lastPropagatedRuntimeSnapshotRef.current = propagationKey;
-      }
+      onAccepted: (nodeId) => queryClient.invalidateQueries({
+        queryKey: ['runtime-block-settings', runtimeSessionId, nodeId, executionId],
+      }),
+    }).then((skipped) => {
+      if (active && skipped.length) setLastStatusMessage(`Skipped live changes to ${skipped.join(' ')}`);
+    }).catch((error: unknown) => {
+      if (active) setLastError(error instanceof Error ? error.message : 'Could not update runtime settings.');
     });
-
-    return () => {
-      cancelled = true;
-    };
+    return () => { active = false; };
   }, [
+    queryClient,
     activeTabId,
+    edit,
+    variableTargetsKnown,
+    setLastError,
+    setLastStatusMessage,
     blockDetailsByType,
-    currentSubmissionContent,
-    executionState,
+    executionId,
+    expressionHistory,
     nodes,
+    resolvedGraph.parametersByNodeId,
     resolvedGraphForRuntime.parametersByNodeId,
     runtimeSessionId,
-    runtimeVariableOverrideKey,
-    serializedSnapshot.contentHash,
     submittedNodeIdentities,
   ]);
 
@@ -1234,7 +1276,7 @@ export function StudioPage() {
       tabId: activeTabId,
       mode: applicationMode,
       session: activeRuntimeContext.session,
-      panelEntries: renderedWorkspacePanelEntries,
+      panelEntries: workspace.entries.filter(entry => shouldShowPanelInRenderedLayout(entry.panel)),
     });
   };
 
@@ -1298,6 +1340,7 @@ export function StudioPage() {
         session: result.session,
         executionState: 'running',
         graphDriftState: sameSession ? getTabRuntimeView(activeTabId, displayContent, schedulerId, nodes).graphDriftState : 'out-of-sync',
+        submittedNodeIdentities: sameSession ? linked.submittedNodeIdentities : null,
         variableTargetsKnown: Boolean(sameSession && displayContent && linked.submittedNodeIdentities),
       }).filter((entry) => shouldShowPanelInRenderedLayout(entry.panel)),
     });
@@ -1715,6 +1758,8 @@ export function StudioPage() {
           <div className="relative min-h-0 flex-1 overflow-hidden">
             {activeCenterView === 'graph' ? (
               <GraphEditorPanel
+                portsByNode={portsByNode}
+                blockDetailsByType={blockDetailsByType}
                 graphId={activeTabId ?? 'no-active-tab'}
                 key={`${activeTabId ?? 'no-active-tab'}:${activeTab?.document.internalDocumentId ?? 'no-document'}`}
                 onOpenBlockProperties={setEditingBlockId}
@@ -1775,7 +1820,7 @@ export function StudioPage() {
 
         <aside className="min-h-0 overflow-hidden border-l border-border bg-panel">
           <div className={isRightPanelCollapsed ? 'hidden' : 'h-full'}>
-            <InspectorPanel onCollapse={() => setIsRightPanelCollapsed(true)} />
+            <InspectorPanel portsByNode={portsByNode} onCollapse={() => setIsRightPanelCollapsed(true)} />
           </div>
           {isRightPanelCollapsed ? (
             <div className="flex h-full justify-center pt-2">

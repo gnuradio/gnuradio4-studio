@@ -39,23 +39,29 @@ try {
   await call('Page.addScriptToEvaluateOnNewDocument', { source: `
     const catalog = [
       { id:'gr::blocks::basic::Convert<float32, int16>',name:'Convert',
-        inputs:[{name:'in',type:'float32'}],outputs:[{name:'out',type:'int16'}],parameters:[] },
+        inputs:[{name:'in',type:'float32',cardinality_kind:'fixed'}],outputs:[{name:'out',type:'int16',cardinality_kind:'fixed'}],parameters:[] },
       { id:'gr::blocks::math::Multiply<float32>',name:'Multiply',
-        inputs:[{name:'in',type:'float32'}],outputs:[{name:'out',type:'float32'}],
+        inputs:[{name:'in',type:'float32',cardinality_kind:'fixed'}],outputs:[{name:'out',type:'float32',cardinality_kind:'fixed'}],
         parameters:[{name:'gain',type:'float32',default:2},{name:'enabled',type:'bool',default:true},
           {name:'mode',type:'string',default:'fast',enum_choices:['fast','precise']},
-          {name:'unique_name',type:'string',default:'runtime-block',ui_hint:'advanced'}] },
+          {name:'x_min',type:'float',default:0},
+          {name:'period',type:'int',update_policy:'stopped'},
+          {name:'width',type:'int',update_policy:'topology'},
+          {name:'status',type:'int',runtime_mutability:'read_only'},
+          {name:'future',type:'float',update_policy:'other'},
+          {name:'unique_name',type:'string',default:'runtime-block',runtime_mutability:'immutable'}] },
       { id:'example::DynamicRouter<std::complex<float>>',name:'DynamicRouter',
-        inputs:[{name:'in',type:'std::complex<float>',cardinality_kind:'dynamic',render_port_count:3}],
-        outputs:[{name:'out',cardinality_kind:'dynamic'}],
+        inputs:[{name:'in',type:'std::complex<float>',cardinality_kind:'dynamic',count_source:'snapshot',current_port_count:3}],
+        outputs:[{name:'out',cardinality_kind:'dynamic',count_source:'unknown'}],
         parameters:Array.from({length:12},(_,i)=>({name:'setting_'+i,type:'float32',default:i})) },
       { id:'gr::studio::StudioSeriesSink<float32>',name:'StudioSeriesSink',
-        inputs:[{name:'in',type:'float32'}],parameters:[{name:'transport',type:'string',default:'http_poll'}] },
-      { id:'gr::blocks::basic::MessageSink',name:'MessageSink',inputs:[{name:'in',type:'message'}] }
+        inputs:[{name:'in',type:'float32',cardinality_kind:'fixed'}],parameters:[{name:'transport',type:'string',default:'http_poll'}] },
+      { id:'gr::blocks::basic::MessageSink',name:'MessageSink',inputs:[{name:'in',type:'message',cardinality_kind:'fixed'}] }
     ];
     window.acceptanceCatalog = catalog;
     window.settingsPatches = [];
-    let settings = {gain:2,enabled:true,mode:'fast',unique_name:'runtime-block'};
+    let settings = {gain:2,enabled:true,mode:'fast',unique_name:'runtime-block',x_min:0,
+      period:3,width:2,status:42,future:1,unlisted:7};
     const actualFetch = window.fetch;
     window.fetch = (input, init) => {
       const url = new URL(typeof input === 'string' ? input : input.url, location.href);
@@ -68,7 +74,13 @@ try {
         if (init?.method === 'POST') {
           const patch = JSON.parse(init.body);
           window.settingsPatches.push(patch);
-          settings = {...settings,...patch};
+          if (patch.gain === 8) return new Promise(resolve => {
+            window.releaseSlider = () => resolve(Response.json({
+              session_id:'fixture-session',block:'gain',applied_via:'staged',accepted:true
+            }));
+          });
+          // An accepted change may still be pending at the first GET.
+          if (patch.x_min !== 11) settings = {...settings,...patch};
           return Promise.resolve(Response.json({session_id:'fixture-session',block:'gain',applied_via:'staged',accepted:true}));
         }
         return Promise.resolve(Response.json({settings}));
@@ -130,7 +142,7 @@ try {
   await evaluate(`window.inspectorTest.themeManager.select('builtin.dark')`);
   const longId = 'generated-instance-' + '1234567890'.repeat(14);
   await choose(longId,2);
-  check('Multiple and variadic ports retained', (await text()).includes('in[2]') && (await text()).includes('out[*]'));
+  check('Multiple and variadic ports retained', (await text()).includes('in#2') && (await text()).includes('out[*]'));
   check('No manufactured scalar signature on dynamic block', !(await text()).includes(' → '));
   await evaluate(`(() => { const input = document.querySelector('input[aria-label="Filter parameters"]');
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'setting_11');
@@ -177,27 +189,51 @@ try {
     const {useRuntimeSessionStore,useEditorStore,tabId} = window.inspectorTest;
     const {graphDocumentFromEditor} = await import('/src/features/graph-document/model/fromEditor.ts');
     const {getBlockDetails} = await import('/src/lib/api/block-details.ts');
-    window.sessionResponse = {id:'fixture-session',name:'Fixture runtime',state:'running',last_error:null,
+    window.sessionResponse = {id:'fixture-session',execution_id:'exec',name:'Fixture runtime',state:'running',last_error:null,
       created_at:'2026-11-15T15:00:00Z',updated_at:'2026-11-15T15:00:00Z'};
+    useEditorStore.getState().updateNodeParameterBinding('gain','x_min',{kind:'expression',expr:'1 - 1'});
+    useEditorStore.getState().updateNodeParameterBinding('gain','width',{kind:'expression',expr:'1 + 1'});
     const snapshot = useEditorStore.getState().getGraphSnapshot();
     const type = snapshot.nodes[0].blockTypeId;
     const result = await useRuntimeSessionStore.getState().runTab(tabId, graphDocumentFromEditor(snapshot),
       {editorNodes:snapshot.nodes, blockDetailsByType:new Map([[type, await getBlockDetails(type)]])});
     if (!result.ok) throw Error(result.error);
   })()`);
-  await waitFor(`document.querySelector('.inspector input[type="number"]')?.value === '2'`);
+  await evaluate(`window.runtimeInput = name => [...document.querySelectorAll('.inspector label')]
+    .find(label => label.querySelector('p')?.textContent === name)?.querySelector('input')`);
+  await waitFor(`runtimeInput('gain')?.value === '2'`);
+  for (const name of ['period', 'width', 'status', 'future', 'unlisted']) {
+    check(name + ' remains visible and disabled', await evaluate(`runtimeInput('${name}')?.disabled`));
+  }
+  for (const [next, expected] of [[11, 0], [12, 12]]) {
+    await evaluate(`(() => { const input = runtimeInput('x_min');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'${next}');
+      input.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+    await evaluate(`runtimeInput('x_min').dispatchEvent(new FocusEvent('focusout',{bubbles:true}))`);
+    await waitFor(`window.settingsPatches.some(p => p.x_min === ${next}) &&
+      !runtimeInput('x_min').disabled && runtimeInput('x_min').value === '${expected}'`);
+    check('Readback after live edit ' + next + ' preserves expression', await evaluate(`(() => {
+      const draft = window.inspectorTest.useEditorStore.getState().nodes[0].parameters.x_min;
+      return draft.bindingKind === 'expression' && draft.value === '1 - 1';
+    })()`));
+  }
   await screenshot('runtime-dark');
   await noOverflow('Runtime controls fit at 300px');
-  await evaluate(`(() => { const input = document.querySelector('.inspector input[type="number"]');
+  await evaluate(`(() => { const input = runtimeInput('gain');
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'4.5');
     input.dispatchEvent(new Event('input',{bubbles:true})); })()`);
-  await evaluate(`document.querySelector('.inspector input[type="number"]').dispatchEvent(new FocusEvent('focusout',{bubbles:true}))`);
+  await evaluate(`runtimeInput('gain').dispatchEvent(new FocusEvent('focusout',{bubbles:true}))`);
   await waitFor(`window.settingsPatches.some(patch => patch.gain === 4.5)`);
   check('Runtime edit uses existing settings patch API');
   check('Runtime-only edit preserves document value', await evaluate(`window.inspectorTest.useEditorStore.getState().nodes[0].parameters.gain.value === '3.5'`));
   await clickText('Apply to graph');
   await waitFor(`window.inspectorTest.useEditorStore.getState().nodes[0].parameters.gain.value === '4.5'`);
   check('Explicit Apply to graph updates document');
+  check('Apply keeps restricted expressions and copies only eligible values', await evaluate(`(() => {
+    const params = window.inspectorTest.useEditorStore.getState().nodes[0].parameters;
+    return params.width?.bindingKind === 'expression' && params.width.value === '1 + 1' &&
+      params.x_min?.bindingKind === 'literal' && params.x_min.value === '12';
+  })()`));
   await evaluate(`document.querySelector('details.inspector-section').open = false; document.querySelector('details.inspector-section > summary').focus()`);
   await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:'\r',unmodifiedText:'\r'});
   await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
@@ -208,6 +244,40 @@ try {
   await runGraphSessionChecks({evaluate,waitFor,clickText,call,check,screenshot,noOverflow,pause});
   await runInspectorEditingChecks({evaluate,waitFor,clickText,call,check,screenshot,noOverflow,pause,origin});
   await checkReopenedDisplay({evaluate, waitFor, call, check, origin});
+  await call('Page.navigate', { url: origin + '/scripts/fixtures/inspector.html' });
+  await waitFor('!!window.inspectorTest');
+  // Keep a POST in flight while a second slider edit queues and the setting becomes restricted.
+  await evaluate(`(() => {
+    const {useRuntimeSessionStore,tabId} = inspectorTest;
+    window.sessionResponse = {id:'fixture-session',execution_id:'exec',name:'Fixture runtime',state:'running',
+      last_error:null,created_at:'2026-11-15T15:00:00Z',updated_at:'2026-11-15T15:00:00Z'};
+    useRuntimeSessionStore.setState(({contextsByTabId}) => ({contextsByTabId:{
+      ...contextsByTabId, [tabId]:{...contextsByTabId[tabId],sessionId:'fixture-session',
+        session:{id:'fixture-session',executionId:'exec',state:'running'}}
+    }}));
+    window.showSlider = updatePolicy => inspectorTest.showControl({
+      id:'slider', label:'Gain', inputKind:'slider', slider:{min:0,max:10,step:1},
+      binding:{kind:'parameter',nodeId:'gain',parameterName:'gain'},
+      runtimeSessionId:'fixture-session',state:'ready',currentValue:'0',
+      parameterMeta:{name:'gain',label:'Gain',valueKind:'scalar',valueType:'float',mutable:true,readOnly:false,updatePolicy}
+    });
+    window.slide = value => {
+      const input = document.querySelector('#test-control input[type=range]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,String(value));
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+    };
+    showSlider();
+  })()`);
+  await waitFor(`document.querySelector('#test-control input[type=range]')?.disabled === false`);
+  await evaluate('slide(8)');
+  await waitFor('!!window.releaseSlider');
+  await evaluate('slide(9)');
+  await evaluate("showSlider('topology')");
+  await waitFor(`document.querySelector('#test-control input[type=range]').disabled`);
+  await evaluate('releaseSlider()');
+  await pause(200);
+  check('Revoked slider permission discards queued writes', await evaluate(
+    'window.settingsPatches.some(p=>p.gain===8) && !window.settingsPatches.some(p=>p.gain===9)'));
   if (browserErrors.length > 0) console.error(browserErrors);
   check('No React duplicate keys or browser errors', browserErrors.length === 0);
   evidence.browserErrors = browserErrors;

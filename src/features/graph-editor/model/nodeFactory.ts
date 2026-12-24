@@ -55,14 +55,22 @@ export function createEditorNode(
   };
 }
 
-export function buildInitialParameterDrafts(blockDetails: BlockDetails): EditorNodeParameterDrafts {
-  return blockDetails.parameters.reduce<EditorNodeParameterDrafts>((acc, param) => {
-    acc[param.name] = {
-      value: param.defaultValue ?? '',
-      bindingKind: 'literal',
-    };
-    return acc;
-  }, {});
+export function buildInitialParameterDrafts(
+  blockDetails: BlockDetails, persisted: EditorNodeParameterDrafts = {},
+): EditorNodeParameterDrafts {
+  const drafts = { ...persisted };
+  for (const { name, defaultValue, required, declaredType, valueType } of blockDetails.parameters) {
+    const saved = persisted[name];
+    if (!required && defaultValue === undefined) {
+      // Migrate old blank placeholders only where empty text cannot be a value.
+      if (declaredType !== 'str' && valueType !== 'string' && saved?.bindingKind === 'literal' && saved.value === '') {
+        delete drafts[name];
+      }
+      continue;
+    }
+    drafts[name] = saved ?? { value: defaultValue ?? '', bindingKind: 'literal' };
+  }
+  return drafts;
 }
 
 export function createEdgeId(

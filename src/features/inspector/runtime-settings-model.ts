@@ -1,3 +1,4 @@
+import type { BlockParameterMeta } from '../../lib/api/block-details';
 import { isRuntimeSettingsValue, type RuntimeSettingsValue } from '../../lib/api/block-settings';
 import { ApiClientError } from '../../lib/api/client';
 import type { SessionRecord } from '../../lib/api/sessionsApi';
@@ -50,30 +51,17 @@ export function resolveRuntimeSettingsAvailability(params: {
   };
 }
 
-const LIVE_UPDATABLE_SETTING_NAMES = new Set([
-  'autoscale',
-  'poll_ms',
-  'update_ms',
-  'persistence',
-  'phosphor_intensity',
-  'phosphor_decay_ms',
-  'x_min',
-  'x_max',
-  'y_min',
-  'y_max',
-  'z_min',
-  'z_max',
-]);
-
-export function shouldApplyRuntimeSettingImmediately(name: string): boolean {
-  return LIVE_UPDATABLE_SETTING_NAMES.has(name.trim().toLowerCase());
-}
-
-export function shouldPropagateResolvedRuntimeSetting(params: {
-  name: string;
-  bindingKind: 'literal' | 'expression';
-}): boolean {
-  return params.bindingKind === 'expression' || shouldApplyRuntimeSettingImmediately(params.name);
+// Core omits update_policy for an ordinary writable setting. Missing metadata
+// is different: there is no evidence that the target is writable.
+export function runtimeWriteRestriction(parameter: BlockParameterMeta | undefined): string | undefined {
+  if (!parameter) return 'Setting metadata is unavailable.';
+  if (parameter.readOnly || !parameter.mutable) return 'Read-only setting.';
+  switch (parameter.updatePolicy) {
+    case undefined: return undefined;
+    case 'stopped': return 'Requires a stopped block. Edit the graph and start a new run.';
+    case 'topology': return 'Changes port topology. Edit the graph and start a new run.';
+    default: return 'Unknown update policy. Live editing is disabled.';
+  }
 }
 
 export function toRuntimeSettingsErrorMessage(error: unknown): string {

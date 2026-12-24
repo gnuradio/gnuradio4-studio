@@ -1,5 +1,6 @@
+import { runtimeWriteRestriction } from '../inspector/runtime-settings-model';
 import { isCollectionParameter, type BlockDetails, type BlockParameterMeta } from '../../lib/api/block-details';
-import type { EditorGraphNode } from '../graph-editor/model/types';
+import { editorNodeIdentity, type EditorGraphNode } from '../graph-editor/model/types';
 import type {
   StudioControlPanelSpec,
   StudioControlWidgetInputKind,
@@ -15,6 +16,7 @@ export type ControlWidgetBindingState =
   | 'missing_parameter'
   | 'missing_variable'
   | 'incompatible_widget'
+  | 'restricted'
   | 'offline'
   | 'stopped'
   | 'stale'
@@ -24,6 +26,7 @@ type ControlWidgetRuntimeState = {
   sessionId: string | null;
   executionState: ExecutionState;
   variableTargetsKnown: boolean;
+  submittedNodeIdentities: ReadonlyMap<string, symbol> | null;
   graphDriftState: GraphDriftState;
 };
 
@@ -167,14 +170,15 @@ export function resolveControlPanelWidgetBindings(input: {
         };
       }
 
-      const unknownTargets = input.runtime?.executionState === 'running' && !input.runtime.variableTargetsKnown;
+      const unknownTargets = input.runtime?.executionState === 'running' &&
+        (!input.runtime.variableTargetsKnown || input.runtime.graphDriftState !== 'in-sync');
       return {
         id: widget.id,
         label: widget.label?.trim() || widget.binding.variableName,
         binding: widget.binding,
         inputKind: widget.inputKind,
         slider: widget.slider,
-        runtimeSessionId: null,
+        runtimeSessionId: input.runtime?.executionState === 'running' ? input.runtime.sessionId : null,
         currentValue: stringifyResolvedValue(displayValue),
         state: unknownTargets ? 'stale' : 'ready',
         variableName: widget.binding.variableName,
@@ -218,8 +222,8 @@ export function resolveControlPanelWidgetBindings(input: {
 
     const blockDetails = input.blockDetailsByType.get(node.blockTypeId);
     const parameterMeta = blockDetails?.parameters.find((parameter) => parameter.name === binding.parameterName);
-    const enumOptions = widget.enumOptions ?? parameterMeta?.enumChoices ?? parameterMeta?.enumOptions;
-    const enumLabels = widget.enumLabels ?? parameterMeta?.enumLabels;
+    const enumOptions = widget.enumOptions ?? parameterMeta?.enumChoices;
+    const enumLabels = widget.enumLabels;
     if (parameterMeta && !isCompatibleWidget(widget, parameterMeta)) {
       return {
         id: widget.id,
@@ -240,6 +244,12 @@ export function resolveControlPanelWidgetBindings(input: {
     }
 
     const runtimeState = deriveRuntimeState(input.runtime);
+    const submitted = input.runtime?.submittedNodeIdentities?.get(node.instanceId);
+    if (runtimeState.state === 'ready' && (!submitted || submitted !== node[editorNodeIdentity])) {
+      runtimeState.state = 'stale';
+      runtimeState.reason = 'This block was not submitted to the running session.';
+    }
+    const restriction = runtimeState.state === 'ready' ? runtimeWriteRestriction(parameterMeta) : undefined;
     return {
       id: widget.id,
       label,
@@ -250,11 +260,11 @@ export function resolveControlPanelWidgetBindings(input: {
       currentValue: parameterEntry.value,
       enumOptions,
       enumLabels,
-      state: runtimeState.state,
+      state: restriction ? 'restricted' : runtimeState.state,
       nodeDisplayName: node.displayName,
       nodeBlockTypeId: node.blockTypeId,
       parameterMeta,
-      reason: runtimeState.reason,
+      reason: restriction ?? runtimeState.reason,
     };
   });
 }

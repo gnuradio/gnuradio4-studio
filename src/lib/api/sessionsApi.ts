@@ -16,6 +16,7 @@ export type SessionRecord = {
   name: string;
   state: SessionStateValue;
   createdAt: string;
+  executionId?: string;
   updatedAt: string;
   lastError: string | null;
   schedulerId?: string;
@@ -61,6 +62,7 @@ function mapSession(dto: SessionDto): SessionRecord {
     name: dto.name,
     state: normalizedState,
     createdAt: dto.created_at,
+    executionId: dto.execution_id,
     updatedAt: dto.updated_at,
     lastError: dto.last_error ?? null,
     schedulerId: dto.scheduler_id,
