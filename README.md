@@ -233,6 +233,14 @@ docker compose -f docker-compose.dev.yml up --build
 
 Docker development uses `VITE_CONTROL_PLANE_BASE_URL=http://host.docker.internal:8080`.
 
+With Docker Engine on Linux, a control plane that listens on `127.0.0.1` alone does not answer the container. In the control plane's checkout, start it on the address of Docker's default bridge (`docker0`), which is `172.17.0.1` unless Docker is configured otherwise:
+
+```bash
+GR4CP_HOST=172.17.0.1 ./build/gr4cp_server
+```
+
+The server then does not answer on `127.0.0.1`. `GR4CP_HOST=0.0.0.0` serves both, and every machine that can reach this one.
+
 ## Example Flowgraphs
 
 Example flowgraphs live in `examples`, including an FM Radio demodulator.  More to come as more blocks are supported in `gnuradio4`.
