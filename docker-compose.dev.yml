@@ -6,7 +6,7 @@ services:
     ports:
       - '5173:5173'
     environment:
-      VITE_GRCTRL_BASE_URL: http://host.docker.internal:8080
+      VITE_CONTROL_PLANE_BASE_URL: http://host.docker.internal:8080
       CHOKIDAR_USEPOLLING: 'true'
     extra_hosts:
       - 'host.docker.internal:host-gateway'
