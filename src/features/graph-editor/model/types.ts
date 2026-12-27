@@ -10,6 +10,8 @@ export type GraphPoint = {
 export type EditorNodeParameterDraft = {
   value: string;
   bindingKind: 'literal' | 'expression';
+  // Keep the authored scalar type when the text field has not been edited.
+  sourceLiteral?: string | number | boolean | null;
 };
 
 export type EditorNodeParameterDrafts = Record<string, EditorNodeParameterDraft>;

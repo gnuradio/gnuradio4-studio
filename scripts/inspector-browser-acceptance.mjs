@@ -170,7 +170,7 @@ try {
   await clickText('Edit parameters');
   await waitFor(`!!document.querySelector('button') && [...document.querySelectorAll('label')].some(el => el.textContent.trim() === 'gain')`);
   check('Unavailable boolean starts unset', await evaluate(`document.querySelector('select[aria-label="gain_mode"]').selectedOptions[0].text === 'Unset'`));
-  check('Legacy UI constraints are hidden', await evaluate(`!document.body.innerText.includes('ui_constraints')`));
+  check('Declared UI constraints are editable', await evaluate(`document.body.innerText.includes('ui_constraints')`));
   await evaluate(`(() => { const input = [...document.querySelectorAll('label')].find(el => el.textContent.trim() === 'gain').parentElement.querySelector('input');
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'3.5');
     input.dispatchEvent(new Event('input',{bubbles:true})); })()`);

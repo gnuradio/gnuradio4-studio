@@ -21,7 +21,7 @@ type EditorSnapshot = {
   edges: EditorGraphEdge[];
 };
 
-function coerceLiteralValue(value: string): JsonPrimitive {
+export function coerceLiteralValue(value: string): JsonPrimitive {
   const trimmed = value.trim();
   if (trimmed === 'null') {
     return null;
@@ -38,6 +38,9 @@ function coerceLiteralValue(value: string): JsonPrimitive {
 function toGraphParameterValue(value: EditorGraphNode['parameters'][string]): ExpressionBinding {
   if (value.bindingKind === 'expression') {
     return { kind: 'expression', expr: value.value };
+  }
+  if (value.sourceLiteral !== undefined && String(value.sourceLiteral) === value.value) {
+    return { kind: 'literal', value: value.sourceLiteral };
   }
   return { kind: 'literal', value: coerceLiteralValue(value.value) };
 }

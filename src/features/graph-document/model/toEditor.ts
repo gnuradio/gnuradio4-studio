@@ -2,6 +2,7 @@ import type { EditorGraphEdge, EditorGraphNode } from '../../graph-editor/model/
 import { normalizeVirtualRoutingBlockType } from '../../graph-editor/model/virtual-routing';
 import type { ApplicationSpec, StudioLayoutSpec, StudioPanelSpec, StudioPlotPaletteSpec, StudioVariable } from './studio-workspace';
 import type { GraphDocument } from './types';
+import { coerceLiteralValue } from './fromEditor';
 
 type EditorGraphReplacement = {
     metadata: {
@@ -46,13 +47,20 @@ export function editorGraphFromDocument(document: GraphDocument): EditorGraphRep
         ...(node.meta_information === undefined ? {} : { meta_information: node.meta_information }),
         parameters: Object.entries(node.parameters).reduce(
           (acc, [name, value]) => {
-            acc[name] =
-              value.kind === 'expression'
-                ? { value: value.expr, bindingKind: 'expression' }
-                : { value: String(value.value), bindingKind: 'literal' };
+            if (value.kind === 'expression') {
+              acc[name] = { value: value.expr, bindingKind: 'expression' };
+            } else {
+              const text = String(value.value);
+              acc[name] = { value: text, bindingKind: 'literal' };
+              // The editor stores text. Remember literals that would otherwise
+              // change type on an offline save (e.g. a number or the text "false").
+              if (coerceLiteralValue(text) !== value.value) {
+                acc[name].sourceLiteral = value.value;
+              }
+            }
             return acc;
           },
-          {} as Record<string, { value: string; bindingKind: 'literal' | 'expression' }>,
+          {} as EditorGraphNode['parameters'],
         ),
       };
     }),

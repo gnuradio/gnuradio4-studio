@@ -88,7 +88,7 @@ function mapBlock(dto: BlockSummaryDto): BlockCatalogItem {
     description: dto.summary,
     inputs: dto.inputs ?? [],
     outputs: dto.outputs ?? [],
-    parameters: (dto.parameters ?? []).filter((parameter) => parameter.name !== 'ui_constraints'),
+    parameters: dto.parameters ?? [],
   };
 }
 

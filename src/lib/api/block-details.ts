@@ -113,7 +113,7 @@ function mapBlockDetailsDto(dto: BlockDetailsDto): BlockDetails {
     blockTypeId: dto.id,
     displayName: dto.name || dto.id,
     description: dto.summary ?? dto.description,
-    parameters: (dto.parameters ?? []).filter((param) => param.name !== 'ui_constraints').map(normalizeParameter),
+    parameters: (dto.parameters ?? []).map(normalizeParameter),
     inputPorts: (dto.inputs ?? []).map((port) => normalizePort(port, 'input')),
     outputPorts: (dto.outputs ?? []).map((port) => normalizePort(port, 'output')),
   };

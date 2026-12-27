@@ -384,21 +384,11 @@ function buildRuntimeGraph(document: GraphDocument): {
   return expandVirtualRoutes({ nodes, edges });
 }
 
-function shouldOmitParameter(name: string, rawValue: JsonPrimitive | undefined): boolean {
-  if (name === 'ui_constraints') return true;
-
-  if (rawValue === null || rawValue === undefined) {
-    return true;
-  }
-
-  if (typeof rawValue === 'string') {
-    return rawValue.trim().length === 0;
-  }
-
-  return false;
-}
-
-function shouldOmitParameterForBlock(blockTypeId: string, name: string, rawValue: JsonPrimitive | undefined): boolean {
+function shouldOmitParameterForBlock(
+  blockTypeId: string,
+  name: string,
+  rawValue: JsonPrimitive | undefined,
+): boolean {
   if (isDescriptorBindingHiddenParameter(blockTypeId, name)) {
     return true;
   }
@@ -411,7 +401,7 @@ function shouldOmitParameterForBlock(blockTypeId: string, name: string, rawValue
     return true;
   }
 
-  return shouldOmitParameter(name, rawValue);
+  return rawValue == null || (typeof rawValue === 'string' && rawValue.trim().length === 0);
 }
 
 function indent(lines: string[], spaces = 2): string[] {
@@ -491,10 +481,15 @@ function serializeGraphDocumentToInlineGrc(
           const resolvedParameter = resolved.parametersByNodeId[node.id]?.[name];
           const fallbackValue = parameter.kind === 'literal' ? parameter.value : undefined;
           const parameterValue = resolvedParameter?.state === 'resolved' ? resolvedParameter.value : fallbackValue;
+          const parameterMeta = blockDetails?.parameters.find((candidate) => candidate.name === name);
+          // A catalog can confirm that the old layout key is undeclared.
+          // Without details, keep authored settings for Core to resolve.
+          if (name === 'ui_constraints' && blockDetails && !parameterMeta) {
+            return;
+          }
           if (shouldOmitParameterForBlock(node.blockType, name, parameterValue)) {
             return;
           }
-          const parameterMeta = blockDetails?.parameters.find((candidate) => candidate.name === name);
           // Saved documents can still carry fields that reflection now marks read-only.
           if (parameterMeta && (parameterMeta.readOnly || !parameterMeta.mutable)) {
             return;

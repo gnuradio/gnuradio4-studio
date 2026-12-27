@@ -5,13 +5,18 @@ import { getBlocks } from './blocksApi';
 describe('getBlocks', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
-  it('drops legacy UI constraints from both catalog and properties', async () => {
+  it('keeps declared UI constraints in both catalog and properties', async () => {
     const block = {
-      id: 'Example', name: 'Example', parameters: [
+      id: 'Example',
+      name: 'Example',
+      parameters: [
         { name: 'ui_constraints', type: 'string', default: '' },
-        { name: 'rx_gains', type: 'float64_vector', default: null },
+        { name: 'rx_gains', type: 'float64_vector', default: null, runtime_default: true },
+        { name: 'enabled', type: 'bool', default: false },
+        { name: 'count', type: 'int32', default: 0 },
       ],
     };
     vi.stubGlobal('fetch', vi.fn()
@@ -19,10 +24,13 @@ describe('getBlocks', () => {
       .mockResolvedValueOnce(Response.json(block)));
 
     const [item] = await getBlocks();
-    expect(item.parameters.map((parameter) => parameter.name)).toEqual(['rx_gains']);
+    expect(item.parameters.map((parameter) => parameter.name)).toEqual(['ui_constraints', 'rx_gains', 'enabled', 'count']);
     const details = await getBlockDetails(item.blockTypeId);
-    expect(details.parameters).toHaveLength(1);
-    expect(details.parameters[0]).toMatchObject({ name: 'rx_gains', defaultValue: undefined, mutable: true });
+    expect(details.parameters).toHaveLength(4);
+    expect(details.parameters[0]).toMatchObject({ name: 'ui_constraints', defaultValue: '', mutable: true });
+    expect(details.parameters[1]).toMatchObject({ name: 'rx_gains', defaultValue: undefined, mutable: true });
+    expect(details.parameters[2].defaultValue).toBe('false');
+    expect(details.parameters[3].defaultValue).toBe('0');
   });
 
   it('accepts catalog parameters with structured default values', async () => {
