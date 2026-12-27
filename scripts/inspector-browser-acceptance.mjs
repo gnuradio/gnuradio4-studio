@@ -43,6 +43,8 @@ try {
       { id:'gr::blocks::math::Multiply<float32>',name:'Multiply',
         inputs:[{name:'in',type:'float32'}],outputs:[{name:'out',type:'float32'}],
         parameters:[{name:'gain',type:'float32',default:2},{name:'enabled',type:'bool',default:true},
+          {name:'gain_mode',type:'bool',default:null},{name:'rx_gains',type:'float64_vector',default:null},
+          {name:'ui_constraints',type:'string',default:''},
           {name:'mode',type:'string',default:'fast',enum_choices:['fast','precise']},
           {name:'unique_name',type:'string',default:'runtime-block'}] },
       { id:'example::DynamicRouter<std::complex<float>>',name:'DynamicRouter',
@@ -130,7 +132,7 @@ try {
   await evaluate(`window.inspectorTest.themeManager.select('builtin.dark')`);
   const longId = 'generated-instance-' + '1234567890'.repeat(14);
   await choose(longId,2);
-  check('Multiple and variadic ports retained', (await text()).includes('in[2]') && (await text()).includes('out[*]'));
+  check('Multiple and variadic ports retained', (await text()).includes('in#2') && (await text()).includes('out[*]'));
   check('No manufactured scalar signature on dynamic block', !(await text()).includes(' → '));
   await evaluate(`(() => { const input = document.querySelector('input[aria-label="Filter parameters"]');
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'setting_11');
@@ -167,12 +169,18 @@ try {
   await screenshot('after-dark');
   await clickText('Edit parameters');
   await waitFor(`!!document.querySelector('button') && [...document.querySelectorAll('label')].some(el => el.textContent.trim() === 'gain')`);
+  check('Unavailable boolean starts unset', await evaluate(`document.querySelector('select[aria-label="gain_mode"]').selectedOptions[0].text === 'Unset'`));
+  check('Legacy UI constraints are hidden', await evaluate(`!document.body.innerText.includes('ui_constraints')`));
   await evaluate(`(() => { const input = [...document.querySelectorAll('label')].find(el => el.textContent.trim() === 'gain').parentElement.querySelector('input');
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'3.5');
     input.dispatchEvent(new Event('input',{bubbles:true})); })()`);
   await clickText('OK');
   await waitFor(`window.inspectorTest.useEditorStore.getState().nodes[0].parameters.gain.value === '3.5'`);
   check('Existing properties editor applies document values');
+  check('OK leaves unavailable defaults absent', await evaluate(`(() => {
+    const {parameters} = window.inspectorTest.useEditorStore.getState().nodes[0];
+    return !('gain_mode' in parameters) && !('rx_gains' in parameters);
+  })()`));
   await evaluate(`(async () => {
     const {useRuntimeSessionStore,useEditorStore,tabId} = window.inspectorTest;
     const {graphDocumentFromEditor} = await import('/src/features/graph-document/model/fromEditor.ts');

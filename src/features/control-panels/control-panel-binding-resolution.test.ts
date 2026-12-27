@@ -126,6 +126,29 @@ describe('resolveControlPanelWidgetBindings', () => {
     expect(result[0]?.reason).toContain('Node node-a was not found');
   });
 
+  it('allows a live gain control without persisting a runtime default', () => {
+    const node = makeNode({ parameters: {} });
+    const details = makeBlockDetails({ name: 'rx_gains', valueType: 'float64_vector' });
+    const panel = makePanel({
+      binding: { kind: 'parameter', nodeId: node.instanceId, parameterName: 'rx_gains' },
+      inputKind: 'text',
+    });
+    const input = {
+      panel,
+      nodeById: new Map([[node.instanceId, node]]),
+      blockDetailsByType: new Map([[node.blockTypeId, details]]),
+      runtime: makeRuntime(),
+    };
+
+    expect(resolveControlPanelWidgetBindings(input)[0]).toMatchObject({
+      state: 'ready', currentValue: '', runtimeSessionId: 'session-a', parameterMeta: details.parameters[0],
+    });
+    expect(node.parameters).toEqual({});
+    expectState(resolveControlPanelWidgetBindings({ ...input, runtime: null }), 'offline');
+    details.parameters[0].readOnly = true;
+    expectState(resolveControlPanelWidgetBindings(input), 'missing_parameter');
+  });
+
   it('marks a missing parameter as missing_parameter', () => {
     const result = resolveControlPanelWidgetBindings({
       panel: makePanel(),

@@ -9,6 +9,7 @@ export const blockPortDtoSchema = z
     description: z.string().optional(),
     direction: z.string().optional(),
     cardinality_kind: z.string().optional(),
+    fixed_extent: z.number().int().nonnegative().optional(),
     current_port_count: z.number().optional(),
     min_port_count: z.number().optional(),
     max_port_count: z.number().optional(),

@@ -71,6 +71,13 @@ describe('resolveRenderedPorts', () => {
     });
   });
 
+  it('keeps fixed arrays distinct from scalar ports even at lengths zero and one', () => {
+    const port: SchemaPort = { name: 'in', direction: 'input', cardinalityKind: 'fixed' };
+    expect(resolveSingle({ ...port, fixedExtent: 0 }).inputs).toEqual([]);
+    expect(resolveSingle({ ...port, fixedExtent: 1 }).inputs.map((input) => input.portId)).toEqual(['in#0']);
+    expect(resolveSingle({ ...port, fixedExtent: 2 }).inputs.map((input) => input.portId)).toEqual(['in#0', 'in#1']);
+  });
+
   it('uses native indexed endpoint names', () => {
     const result = resolveSingle({
       name: 'in',

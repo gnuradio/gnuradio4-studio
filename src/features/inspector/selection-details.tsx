@@ -20,7 +20,8 @@ export function SelectionHeader({ block, details }: { block: EditorGraphNode; de
   const input = details?.inputPorts[0];
   const output = details?.outputPorts[0];
   const signature = details?.inputPorts.length === 1 && details.outputPorts.length === 1 &&
-    input?.cardinalityKind === 'fixed' && output?.cardinalityKind === 'fixed' && input.valueType && output.valueType
+    input?.cardinalityKind === 'fixed' && output?.cardinalityKind === 'fixed' &&
+    input.fixedExtent === undefined && output.fixedExtent === undefined && input.valueType && output.valueType
     ? `${input.valueType} → ${output.valueType}` : undefined;
   const description = extractDoxygenBrief(details?.description);
 

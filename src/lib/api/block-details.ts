@@ -32,6 +32,7 @@ export type BlockPortMeta = {
   direction: 'input' | 'output' | 'unknown';
   cardinalityKind: 'fixed' | 'dynamic';
   isExplicitDynamicCollection?: boolean;
+  fixedExtent?: number;
   currentPortCount?: number;
   minPortCount?: number;
   maxPortCount?: number;
@@ -95,6 +96,7 @@ function normalizePort(port: PortMetaDto, direction: 'input' | 'output'): BlockP
     direction: normalizedDirection,
     cardinalityKind: normalizedCardinality,
     isExplicitDynamicCollection,
+    fixedExtent: port.fixed_extent,
     currentPortCount: port.current_port_count,
     minPortCount: port.min_port_count,
     maxPortCount: normalizedMaxPortCount,
@@ -111,7 +113,7 @@ function mapBlockDetailsDto(dto: BlockDetailsDto): BlockDetails {
     blockTypeId: dto.id,
     displayName: dto.name || dto.id,
     description: dto.summary ?? dto.description,
-    parameters: (dto.parameters ?? []).map((param) => normalizeParameter(param)),
+    parameters: (dto.parameters ?? []).filter((param) => param.name !== 'ui_constraints').map(normalizeParameter),
     inputPorts: (dto.inputs ?? []).map((port) => normalizePort(port, 'input')),
     outputPorts: (dto.outputs ?? []).map((port) => normalizePort(port, 'output')),
   };

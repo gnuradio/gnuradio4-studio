@@ -1,9 +1,28 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { getBlockDetails } from './block-details';
 import { getBlocks } from './blocksApi';
 
 describe('getBlocks', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('drops legacy UI constraints from both catalog and properties', async () => {
+    const block = {
+      id: 'Example', name: 'Example', parameters: [
+        { name: 'ui_constraints', type: 'string', default: '' },
+        { name: 'rx_gains', type: 'float64_vector', default: null },
+      ],
+    };
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(Response.json([block]))
+      .mockResolvedValueOnce(Response.json(block)));
+
+    const [item] = await getBlocks();
+    expect(item.parameters.map((parameter) => parameter.name)).toEqual(['rx_gains']);
+    const details = await getBlockDetails(item.blockTypeId);
+    expect(details.parameters).toHaveLength(1);
+    expect(details.parameters[0]).toMatchObject({ name: 'rx_gains', defaultValue: undefined, mutable: true });
   });
 
   it('accepts catalog parameters with structured default values', async () => {

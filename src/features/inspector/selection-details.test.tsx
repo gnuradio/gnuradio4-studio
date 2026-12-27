@@ -29,6 +29,8 @@ describe('Inspector selection presentation', () => {
     expect(html).toContain('gr::blocks::basic</p>');
     expect(html).not.toContain(block.instanceId);
     expect(html).not.toContain('&lt;float32');
+    const array = { ...details, inputPorts: [{ ...details.inputPorts[0], fixedExtent: 1 }] };
+    expect(renderToStaticMarkup(<SelectionHeader block={block} details={array} />)).not.toContain(' → ');
     const dynamic = { ...details, inputPorts: [{ ...details.inputPorts[0], cardinalityKind: 'dynamic' as const }] };
     expect(renderToStaticMarkup(<SelectionHeader block={block} details={dynamic} />)).not.toContain(' → ');
     expect(renderToStaticMarkup(<SelectionHeader block={block} />)).not.toContain(' → ');

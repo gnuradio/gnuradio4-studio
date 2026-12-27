@@ -8,6 +8,7 @@ export type SchemaPort = {
   description?: string;
   cardinalityKind: 'fixed' | 'dynamic';
   isExplicitDynamicCollection?: boolean;
+  fixedExtent?: number;
   currentPortCount?: number;
   minPortCount?: number;
   maxPortCount?: number;

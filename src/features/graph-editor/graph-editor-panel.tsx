@@ -20,8 +20,8 @@ import '@xyflow/react/dist/style.css';
 import { getBlockDetails, type BlockDetails } from '../../lib/api/block-details';
 import { useBlockCatalogQuery } from '../block-catalog/hooks/use-block-catalog-query';
 import { normalizeTypeName } from '../ports/model/typeColors';
-import { resolveRenderedPorts } from '../ports/model/resolveRenderedPorts';
-import type { RenderedPort, SchemaPort } from '../ports/model/types';
+import { resolveRenderedPorts, toSchemaPorts } from '../ports/model/resolveRenderedPorts';
+import type { RenderedPort } from '../ports/model/types';
 import type { EditorCatalogBlock, EditorGraphEdge, EditorGraphNode, FlowNodeData } from './model/types';
 import { CATALOG_BLOCK_DRAG_MIME } from './model/catalog-drag';
 import { getNodeExecutionMode, isLinearBypassableBlock } from './model/node-execution';
@@ -148,24 +148,6 @@ function GraphCanvasControls({ getRoot }: { getRoot: () => HTMLElement | null })
   );
 }
 
-function toSchemaPorts(details: BlockDetails): SchemaPort[] {
-  return [...details.inputPorts, ...details.outputPorts]
-    .filter((port) => port.direction === 'input' || port.direction === 'output')
-    .map((port) => ({
-      name: port.name,
-      direction: port.direction as 'input' | 'output',
-      cardinalityKind: port.cardinalityKind,
-      isExplicitDynamicCollection: port.isExplicitDynamicCollection,
-      currentPortCount: port.currentPortCount,
-      minPortCount: port.minPortCount,
-      maxPortCount: port.maxPortCount,
-      sizeParameter: port.sizeParameter,
-      typeName: port.valueType,
-      isOptional: port.isOptional,
-      description: port.description,
-    }));
-}
-
 function toFlowNodeData(
   node: EditorGraphNode,
   openRuntimeVisualizationId: string | null,
@@ -183,6 +165,10 @@ function toFlowNodeData(
     },
     {},
   );
+
+  for (const parameter of blockDetails?.parameters ?? []) {
+    if (parameter.defaultValue !== undefined) parameterValues[parameter.name] ??= parameter.defaultValue;
+  }
 
   const resolvedPorts = blockDetails
     ? resolveRenderedPorts({

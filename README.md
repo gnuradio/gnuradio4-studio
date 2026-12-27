@@ -24,7 +24,13 @@ DCO signoff.
 
 ## Upgrading existing graphs
 
-Rebuild the control plane and plugins with the same Core ABI 18 SDK.
+The web app can use the existing Control Plane catalog or
+[Control Plane #68](https://github.com/gnuradio/gnuradio4-control-plane/pull/68).
+For native Studio sinks, use [Core #291](https://github.com/gnuradio/gnuradio4-core/pull/291)
+and [Blocks #255](https://github.com/gnuradio/gnuradio4-blocks/pull/255).
+Rebuild the host and all plugins with the same Core ABI 19 SDK. Older sinks use
+`gr::Visible`, which this Core version removes.
+
 Studio stores layout in its application documents. Older `.gr4s` files
 keep their node positions and dashboard layout when opened, and the
 redundant `ui_constraints` parameter is discarded.

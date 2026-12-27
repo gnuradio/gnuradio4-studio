@@ -199,8 +199,11 @@ export function resolveControlPanelWidgetBindings(input: {
       };
     }
 
+    const blockDetails = input.blockDetailsByType.get(node.blockTypeId);
+    const parameterMeta = blockDetails?.parameters.find((parameter) => parameter.name === binding.parameterName);
     const parameterEntry = node.parameters[binding.parameterName];
-    if (!parameterEntry) {
+    // A runtime default can leave a writable setting absent from the saved graph.
+    if (!parameterEntry && (!parameterMeta?.mutable || parameterMeta.readOnly)) {
       return {
         id: widget.id,
         label,
@@ -216,8 +219,7 @@ export function resolveControlPanelWidgetBindings(input: {
       };
     }
 
-    const blockDetails = input.blockDetailsByType.get(node.blockTypeId);
-    const parameterMeta = blockDetails?.parameters.find((parameter) => parameter.name === binding.parameterName);
+    const currentValue = parameterEntry?.value ?? parameterMeta?.defaultValue ?? '';
     const enumOptions = widget.enumOptions ?? parameterMeta?.enumChoices ?? parameterMeta?.enumOptions;
     const enumLabels = widget.enumLabels;
     if (parameterMeta && !isCompatibleWidget(widget, parameterMeta)) {
@@ -228,7 +230,7 @@ export function resolveControlPanelWidgetBindings(input: {
         inputKind: widget.inputKind,
         slider: widget.slider,
         runtimeSessionId: input.runtime?.sessionId ?? null,
-        currentValue: parameterEntry.value,
+        currentValue,
         enumOptions,
         enumLabels,
         state: 'incompatible_widget' as const,
@@ -247,7 +249,7 @@ export function resolveControlPanelWidgetBindings(input: {
       inputKind: widget.inputKind,
       slider: widget.slider,
       runtimeSessionId: input.runtime?.sessionId ?? null,
-      currentValue: parameterEntry.value,
+      currentValue,
       enumOptions,
       enumLabels,
       state: runtimeState.state,

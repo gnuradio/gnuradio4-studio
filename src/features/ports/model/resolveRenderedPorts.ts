@@ -1,3 +1,4 @@
+import type { BlockDetails } from '../../../lib/api/block-details';
 import type {
   RenderedPort,
   ResolveRenderedPortsInput,
@@ -6,6 +7,25 @@ import type {
 } from './types';
 
 export const DEFAULT_DYNAMIC_PORT_UI_CAP = 16;
+
+export function toSchemaPorts(details: BlockDetails): SchemaPort[] {
+  return [...details.inputPorts, ...details.outputPorts]
+    .filter((port) => port.direction === 'input' || port.direction === 'output')
+    .map((port) => ({
+      name: port.name,
+      direction: port.direction as 'input' | 'output',
+      cardinalityKind: port.cardinalityKind,
+      isExplicitDynamicCollection: port.isExplicitDynamicCollection,
+      fixedExtent: port.fixedExtent,
+      currentPortCount: port.currentPortCount,
+      minPortCount: port.minPortCount,
+      maxPortCount: port.maxPortCount,
+      sizeParameter: port.sizeParameter,
+      typeName: port.valueType,
+      isOptional: port.isOptional,
+      description: port.description,
+    }));
+}
 
 function normalizeParamMap(values: Record<string, string>): Record<string, string> {
   return Object.entries(values).reduce<Record<string, string>>((acc, [key, value]) => {
@@ -221,7 +241,7 @@ function collapsedDynamicRenderedPort(schemaPort: SchemaPort): RenderedPort {
   };
 }
 
-function expandedDynamicRenderedPorts(
+function indexedRenderedPorts(
   schemaPort: SchemaPort,
   count: number,
   inference: 'authoritative' | 'inferred',
@@ -233,7 +253,7 @@ function expandedDynamicRenderedPorts(
     portId: renderHandlePortId(schemaPort, index),
     handleId: toReactFlowHandleId(renderHandlePortId(schemaPort, index)),
     sourceSchemaName: schemaPort.name,
-    cardinalityKind: 'dynamic',
+    cardinalityKind: schemaPort.cardinalityKind,
     inference,
     connectable: true,
     typeName: schemaPort.typeName,
@@ -244,13 +264,17 @@ function expandedDynamicRenderedPorts(
 
 function resolveOne(schemaPort: SchemaPort, parameterValues: Record<string, string>): RenderedPort[] {
   if (schemaPort.cardinalityKind === 'fixed') {
+    if (schemaPort.fixedExtent !== undefined) {
+      const count = Math.min(schemaPort.fixedExtent, DEFAULT_DYNAMIC_PORT_UI_CAP);
+      return indexedRenderedPorts(schemaPort, count, 'authoritative');
+    }
     return [fixedRenderedPort(schemaPort)];
   }
 
   if (schemaPort.isExplicitDynamicCollection) {
     const explicitCount = explicitDynamicCount(schemaPort, parameterValues);
     if (explicitCount !== null) {
-      return expandedDynamicRenderedPorts(schemaPort, explicitCount, 'authoritative');
+      return indexedRenderedPorts(schemaPort, explicitCount, 'authoritative');
     }
 
     return [collapsedDynamicRenderedPort(schemaPort)];
@@ -258,12 +282,12 @@ function resolveOne(schemaPort: SchemaPort, parameterValues: Record<string, stri
 
   const exactFromSchema = exactDynamicCountFromSchema(schemaPort);
   if (exactFromSchema !== null) {
-    return expandedDynamicRenderedPorts(schemaPort, exactFromSchema, 'authoritative');
+    return indexedRenderedPorts(schemaPort, exactFromSchema, 'authoritative');
   }
 
   const inferredCount = inferredDynamicCount(schemaPort, parameterValues);
   if (inferredCount !== null) {
-    return expandedDynamicRenderedPorts(schemaPort, inferredCount, 'inferred');
+    return indexedRenderedPorts(schemaPort, inferredCount, 'inferred');
   }
 
   return [collapsedDynamicRenderedPort(schemaPort)];
