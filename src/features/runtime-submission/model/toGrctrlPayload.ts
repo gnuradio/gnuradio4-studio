@@ -50,9 +50,11 @@ function sanitizeScalar(value: JsonPrimitive): string {
     return '""';
   }
 
-  const unsafeYaml = /[:#\n\r]/.test(trimmed);
+  // YAML reads a leading & as an anchor, * as an alias, ! as a tag and a lone ? as the start of a map key.
+  // A type tag such as !!float32 is sent as typed.
+  const unsafeYaml = /[:#\n\r]|^(?:[&*]|!(?!!)|\?(?:\s|$))/.test(trimmed);
   if (unsafeYaml) {
-    return JSON.stringify(trimmed);
+    return encodeYamlString(trimmed);
   }
 
   return trimmed;

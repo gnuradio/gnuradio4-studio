@@ -347,6 +347,12 @@ describe('toGrctrlContentSubmission', () => {
     expect(submission.content).not.toContain('gain:');
   });
 
+  it.each(['*.wav', '&name', '!note', '?'])('quotes %s, which YAML does not read as text', (text) => {
+    const document = makeVectorSettingsDocument('graph');
+    document.graph.nodes[0].parameters.gain = { kind: 'literal', value: text };
+    expect(toGrctrlContentSubmission(document).content).toContain(`gain: "${text}"`);
+  });
+
   it('continues to serialize non-empty scalar parameters normally', () => {
     const document = makeVectorSettingsDocument('graph');
     document.graph.nodes[0].parameters.gain = { kind: 'expression', expr: '1.0' };
