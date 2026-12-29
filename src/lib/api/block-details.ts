@@ -31,11 +31,16 @@ export type BlockPortMeta = {
   name: string;
   direction: 'input' | 'output' | 'unknown';
   cardinalityKind: 'fixed' | 'dynamic';
-  isExplicitDynamicCollection?: boolean;
+  schemaVersion?: number;
+  collectionKind?: PortMetaDto['collection_kind'];
   fixedExtent?: number;
+  portKind?: PortMetaDto['port_kind'];
+  isSynchronous?: boolean;
   currentPortCount?: number;
+  expectedPortCount?: number;
   minPortCount?: number;
   maxPortCount?: number;
+  countSource?: PortMetaDto['count_source'];
   sizeParameter?: string;
   domain?: string;
   valueType?: string;
@@ -78,37 +83,53 @@ function normalizeParameter(param: ParameterMetaDto): BlockParameterMeta {
   };
 }
 
-function normalizePort(port: PortMetaDto, direction: 'input' | 'output'): BlockPortMeta {
-  const normalizedDirection =
-    port.direction === 'input' || port.direction === 'output' ? port.direction : direction;
-  const normalizedCardinality = port.cardinality_kind === 'dynamic' ? 'dynamic' : 'fixed';
-  const normalizedMaxPortCount =
-    port.max_port_count !== undefined && port.max_port_count >= 0 ? port.max_port_count : undefined;
-  const isExplicitDynamicCollection =
-    port.cardinality_kind !== undefined ||
-    port.current_port_count !== undefined ||
-    port.min_port_count !== undefined ||
-    port.max_port_count !== undefined ||
-    port.size_parameter !== undefined;
+function collectionKind(port: PortMetaDto): BlockPortMeta['collectionKind'] {
+  const { schema_version, collection_kind, fixed_extent, cardinality_kind } = port;
+  if (cardinality_kind !== 'fixed' && cardinality_kind !== 'dynamic') return 'unknown';
+  // Without a declaration the provider can still distinguish a scalar from a collection.
+  if (schema_version === undefined && collection_kind === undefined) {
+    if (fixed_extent !== undefined) return fixed_extent !== null && cardinality_kind === 'fixed' ? 'fixed' : 'unknown';
+    return undefined;
+  }
+  if (schema_version !== 1 || !port.type || !port.port_kind ||
+      port.is_optional === undefined || port.is_synchronous === undefined) return 'unknown';
+  if (collection_kind === 'fixed') {
+    return cardinality_kind === 'fixed' && fixed_extent != null ? 'fixed' : 'unknown';
+  }
+  if (fixed_extent !== undefined) return 'unknown';
+  if (collection_kind === 'single' && cardinality_kind === 'fixed') return 'single';
+  if (collection_kind === 'dynamic' && cardinality_kind === 'dynamic') return 'dynamic';
+  return 'unknown';
+}
 
+function normalizePort(port: PortMetaDto, direction: 'input' | 'output'): BlockPortMeta {
+  // The enclosing list identifies the endpoint. A contradiction must never move it to the other side.
+  const shape = port.direction !== undefined && port.direction !== direction ? 'unknown' : collectionKind(port);
+  const normalizedCardinality = port.cardinality_kind === 'dynamic' ? 'dynamic' : 'fixed';
   return {
     name: port.name,
-    direction: normalizedDirection,
+    direction,
     cardinalityKind: normalizedCardinality,
-    isExplicitDynamicCollection,
-    fixedExtent: port.fixed_extent,
+    schemaVersion: port.schema_version ?? undefined,
+    collectionKind: shape,
+    fixedExtent: shape === 'fixed' ? port.fixed_extent ?? undefined : undefined,
+    portKind: port.port_kind,
+    isSynchronous: port.is_synchronous,
     currentPortCount: port.current_port_count,
+    expectedPortCount: port.expected_port_count,
     minPortCount: port.min_port_count,
-    maxPortCount: normalizedMaxPortCount,
+    maxPortCount: port.max_port_count,
+    // The first declaration-only catalog named the owner before adding count_source.
+    countSource: port.count_source ?? (port.schema_version === undefined && port.size_parameter &&
+      port.current_port_count === undefined && normalizedCardinality === 'dynamic' ? 'setting' : undefined),
     sizeParameter: port.size_parameter,
     valueType: port.type,
     isOptional: port.is_optional,
-    optional: port.is_optional,
     description: port.description,
   };
 }
 
-function mapBlockDetailsDto(dto: BlockDetailsDto): BlockDetails {
+export function mapBlockDetailsDto(dto: BlockDetailsDto): BlockDetails {
   return {
     blockTypeId: dto.id,
     displayName: dto.name || dto.id,

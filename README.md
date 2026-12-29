@@ -37,6 +37,13 @@ retain settings, including `ui_constraints`. When exporting to the runtime,
 Studio omits this legacy layout parameter only when block details confirm that
 the block or recipe does not declare it.
 
+Studio uses the declared sizing setting and evaluated graph values for both
+the canvas and Inspector. An omitted setting may inherit the catalog prediction.
+Zero produces no handles. An unresolved count produces a disabled placeholder.
+Arrays use indexed names even for a single element. Saved wires keep their
+indices when a collection shrinks and become usable again when it grows.
+Connected indices above the first 16 remain visible.
+
 ## Included Studio Blocks
 
 This repository includes first-party Studio-compatible GR4 blocks under `blocks/studio`, including:
