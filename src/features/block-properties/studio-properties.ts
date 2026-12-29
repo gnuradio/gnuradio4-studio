@@ -1,10 +1,12 @@
+import type { BlockParameterMeta } from '../../lib/api/block-details';
+import { hasValueConstraints, matchingParameterChoice, numericConstraintError, parameterChoices } from './parameter-presentation';
 import { lookupStudioKnownBlockBinding } from '../graph-editor/runtime/known-block-bindings';
 import { getAuthoringParameterLabel } from '../graph-editor/runtime/studio-managed-runtime-authoring';
 
 type PropertyValue = { value: string; bindingKind: 'literal' | 'expression' };
 export type StudioPropertyValues = Record<string, PropertyValue>;
 
-export function studioPropertyChoices(blockTypeId: string, name: string): readonly string[] | undefined {
+function rendererChoices(blockTypeId: string, name: string): readonly string[] | undefined {
   const binding = lookupStudioKnownBlockBinding(blockTypeId);
   if (!binding) return undefined;
   if (name === 'transport') return binding.supportedTransports;
@@ -14,8 +16,21 @@ export function studioPropertyChoices(blockTypeId: string, name: string): readon
   return undefined;
 }
 
-export function validateStudioProperties(blockTypeId: string, values: StudioPropertyValues): Record<string, string> {
-  if (!lookupStudioKnownBlockBinding(blockTypeId)) return {};
+export function studioPropertyChoices(blockTypeId: string, name: string, parameter?: BlockParameterMeta): readonly string[] | undefined {
+  const supported = rendererChoices(blockTypeId, name);
+  const declared = parameter && parameterChoices(parameter);
+  if (!declared) return supported;
+  return supported ? declared.filter(value => supported.includes(value)) : declared;
+}
+
+export function validateStudioProperties(
+  blockTypeId: string,
+  values: StudioPropertyValues,
+  parameters: readonly BlockParameterMeta[] = [],
+  changedName?: string,
+): Record<string, string> {
+  const binding = lookupStudioKnownBlockBinding(blockTypeId);
+  const metadata = new Map(parameters.map(parameter => [parameter.name, parameter]));
   const errors: Record<string, string> = {};
   const number = (name: string): number | undefined => {
     const entry = values[name];
@@ -27,13 +42,24 @@ export function validateStudioProperties(blockTypeId: string, values: StudioProp
   const positive = new Set(['sample_rate', 'time_span', 'point_size', 'phosphor_decay_ms', 'phosphor_intensity']);
   const finite = new Set(['center_freq', 'gain', 'point_alpha', 'x_min', 'x_max', 'y_min', 'y_max', 'z_min', 'z_max']);
   for (const [name, entry] of Object.entries(values)) {
-    if (entry.bindingKind !== 'literal') continue;
+    if (entry.bindingKind !== 'literal' || (changedName !== undefined && name !== changedName)) continue;
     const label = getAuthoringParameterLabel(blockTypeId, name, name);
-    const choices = studioPropertyChoices(blockTypeId, name);
-    if (choices && !choices.includes(entry.value)) errors[name] = `${label}: choose ${choices.join(', ')}.`;
+    const parameter = metadata.get(name);
+    if (parameter?.readOnly || parameter?.mutable === false) continue;
+    const choices = studioPropertyChoices(blockTypeId, name, parameter);
+    if (choices && matchingParameterChoice(parameter, choices, entry.value) === undefined) {
+      errors[name] = choices.length ? `${label}: choose ${choices.join(', ')}.` : `${label} has no supported choices.`;
+      continue;
+    }
+    if (parameter) {
+      const error = numericConstraintError(parameter, entry.value);
+      if (error) errors[name] = `${label} ${error}`;
+      if (hasValueConstraints(parameter)) continue;
+    }
+    if (!binding) continue;
     const value = number(name)!;
     if (name === 'window_size' && value === -1 &&
-        lookupStudioKnownBlockBinding(blockTypeId)?.payloadFormat === 'dataset-xy-json-v1') continue;
+        binding.payloadFormat === 'dataset-xy-json-v1') continue;
     if (positiveIntegers.has(name) && (!Number.isSafeInteger(value) || value <= 0))
       errors[name] = `${label} must be a positive whole number.`;
     if (nonnegativeIntegers.has(name) && (!Number.isSafeInteger(value) || value < 0))
@@ -44,8 +70,9 @@ export function validateStudioProperties(blockTypeId: string, values: StudioProp
     if (name === 'point_alpha' && (value < 0 || value > 1)) errors[name] = 'Point opacity must be between 0 and 1.';
     if (name === 'n_inputs' && value > 32) errors[name] = 'Input ports must be between 1 and 32.';
   }
+  if (!binding) return errors;
   if (values.autoscale?.bindingKind === 'literal' && values.autoscale.value === 'false') {
-    const axes = lookupStudioKnownBlockBinding(blockTypeId)?.family === 'waterfall' ? ['z'] : ['x', 'y'];
+    const axes = binding.family === 'waterfall' ? ['z'] : ['x', 'y'];
     for (const axis of axes) {
       const min = number(`${axis}_min`), max = number(`${axis}_max`);
       if (min !== undefined && max !== undefined && min >= max)

@@ -29,7 +29,17 @@ export type DisplayApplicationVariableUpdateCommand = {
   createdAt: string;
 };
 
-export type DisplayApplicationCommand = DisplayApplicationVariableUpdateCommand;
+type DisplaySettingsAccepted = {
+  type: 'settings-accepted';
+  commandId: string;
+  sourceTabId: string;
+  sessionId: string;
+  executionId: string;
+  uniqueName: string;
+  names: string[];
+};
+
+export type DisplayApplicationCommand = DisplayApplicationVariableUpdateCommand | DisplaySettingsAccepted;
 
 function createLaunchId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -109,17 +119,35 @@ export function publishDisplayApplicationVariableUpdate(
   return command;
 }
 
+// Notify the editor without persisting a stream of slider positions.
+export function publishDisplaySettingsAccepted(input: Omit<DisplaySettingsAccepted, 'type' | 'commandId'>) {
+  const command: DisplaySettingsAccepted = { ...input, type: 'settings-accepted', commandId: createLaunchId() };
+  if (typeof BroadcastChannel !== 'undefined') {
+    const channel = new BroadcastChannel(COMMAND_CHANNEL_NAME);
+    channel.postMessage(command);
+    channel.close();
+  } else {
+    const key = commandStorageKey(command.commandId);
+    window.localStorage.setItem(key, JSON.stringify(command));
+    window.localStorage.removeItem(key);
+  }
+}
+
 function parseDisplayApplicationCommand(value: unknown): DisplayApplicationCommand | null {
   if (!value || typeof value !== 'object') {
     return null;
   }
 
-  const command = value as Partial<DisplayApplicationVariableUpdateCommand>;
+  const command = value as Partial<DisplayApplicationCommand>;
+  if (typeof command.commandId !== 'string' || typeof command.sourceTabId !== 'string') return null;
+  if (command.type === 'settings-accepted') {
+    return typeof command.sessionId === 'string' && typeof command.executionId === 'string' &&
+      typeof command.uniqueName === 'string' && Array.isArray(command.names) &&
+      command.names.every(name => typeof name === 'string') ? command as DisplaySettingsAccepted : null;
+  }
   if (
     command.type !== 'variable-update' ||
-    typeof command.commandId !== 'string' ||
     typeof command.launchId !== 'string' ||
-    typeof command.sourceTabId !== 'string' ||
     typeof command.variableName !== 'string' ||
     !command.binding ||
     typeof command.binding !== 'object'

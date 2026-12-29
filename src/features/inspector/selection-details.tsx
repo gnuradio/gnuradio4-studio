@@ -1,6 +1,7 @@
+import { parameterHint } from '../block-properties/parameter-presentation';
 import { useId, useState } from 'react';
 import type { BlockDetails, BlockPortMeta } from '../../lib/api/block-details';
-import { isAdvancedParameterName } from '../../lib/utils/parameter-groups';
+import { isAdvancedParameter } from '../../lib/utils/parameter-groups';
 import { BlockPropertiesModal } from '../block-properties/block-properties-modal';
 import type { EditorGraphNode } from '../graph-editor/model/types';
 import { toCanonicalBlockDisplayName } from '../graph-editor/model/presentation';
@@ -45,7 +46,7 @@ export function SelectionParameters({ block, details }: { block: EditorGraphNode
   const [filter, setFilter] = useState('');
   const parameters = details.parameters.filter((parameter) =>
     parameter.mutable && !parameter.readOnly &&
-    !isAdvancedParameterName(parameter.name) &&
+    !isAdvancedParameter(parameter) &&
     !isDescriptorBindingHiddenParameter(block.blockTypeId, parameter.name));
   const visibleParameters = parameters.filter((parameter) =>
     getAuthoringParameterLabel(block.blockTypeId, parameter.name, parameter.label).toLowerCase().includes(filter.toLowerCase()) ||
@@ -77,12 +78,13 @@ export function SelectionParameters({ block, details }: { block: EditorGraphNode
               const value = draft?.value ?? parameter.defaultValue ?? '';
               return (
                 <div key={parameter.name} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-baseline gap-3 text-sm leading-5">
-                  <dt title={parameter.description || parameter.name} className="text-slate-300 [overflow-wrap:anywhere]">
+                  <dt title={parameterHint(parameter) || parameter.name} className="text-slate-300 [overflow-wrap:anywhere]">
                     {getAuthoringParameterLabel(block.blockTypeId, parameter.name, parameter.label)}
                   </dt>
                   <dd className="text-right text-slate-100 [overflow-wrap:anywhere]">
                     {draft?.bindingKind === 'expression' && <span className="mr-1 text-xs text-slate-400" title="Expression">ƒ</span>}
                     {value || <span className="text-slate-400">—</span>}
+                    {value && parameter.unit && ` ${parameter.unit}`}
                   </dd>
                 </div>
               );
@@ -197,7 +199,7 @@ export function SelectionAdvanced({ block, binding, ports, details }: {
 }) {
   const otherParameters = details?.parameters.filter((parameter) =>
     !isDescriptorBindingHiddenParameter(block.blockTypeId, parameter.name) &&
-    (parameter.readOnly || !parameter.mutable || isAdvancedParameterName(parameter.name))) ?? [];
+    (parameter.readOnly || !parameter.mutable || isAdvancedParameter(parameter))) ?? [];
   return (
     <details className="inspector-section inspector-disclosure">
       <summary className="inspector-heading">Advanced details</summary>
@@ -225,7 +227,9 @@ export function SelectionAdvanced({ block, binding, ports, details }: {
           <h4 className="text-xs font-medium text-slate-100">Additional properties</h4>
           {otherParameters.map((parameter) => <div key={parameter.name} className="text-xs [overflow-wrap:anywhere]">
             <p className="text-slate-400">{parameter.label}{parameter.readOnly || !parameter.mutable ? ' · read-only' : ''}</p>
-            <p className="text-slate-300">{block.parameters[parameter.name]?.value ?? parameter.defaultValue ?? '—'}</p>
+            <p className="text-slate-300" title={parameterHint(parameter)}>
+              {block.parameters[parameter.name]?.value ?? parameter.defaultValue ?? '—'}{parameter.unit && ` ${parameter.unit}`}
+            </p>
           </div>)}
         </div>}
         {(ports.inputs.length > 0 || ports.outputs.length > 0) && <div>

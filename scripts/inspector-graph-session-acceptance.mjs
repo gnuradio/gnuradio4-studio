@@ -246,7 +246,7 @@ export async function runInspectorEditingChecks({evaluate,waitFor,clickText,call
 
 export async function checkReopenedDisplay({evaluate, waitFor, call, check, origin}) {
   await call('Page.addScriptToEvaluateOnNewDocument', {source: `
-    window.sessionResponse = {id:'display-session', name:'Display', state:'running', last_error:null,
+    window.sessionResponse = {id:'display-session', execution_id:'display-run', name:'Display', state:'running', last_error:null,
       created_at:'2026-11-15T15:00:00Z', updated_at:'2026-11-15T15:00:00Z'};
     window.open = (url) => { window.openedDisplayUrl = url; return {}; };
   `});

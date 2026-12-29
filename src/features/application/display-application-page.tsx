@@ -3,7 +3,8 @@ import { useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { StatusPill } from '../../components/status-pill';
 import { getSession } from '../../lib/api/sessionsApi';
-import type { ExecutionState } from '../runtime-session/store/runtimeSessionStore';
+import { DisplaySession } from '../control-panels/display-session';
+import { useRuntimePlotSettings } from './plotting/use-runtime-plot-settings';
 import { ApplicationView } from './application-view';
 import {
   publishDisplayApplicationVariableUpdate,
@@ -12,26 +13,32 @@ import {
 } from './runtime/display-application-launch';
 import type { ExpressionBinding } from '../variables/model/types';
 
-function executionStateFromSession(state: string | undefined, fallback: ExecutionState): ExecutionState {
-  if (state === 'running' || state === 'stopped' || state === 'error') {
-    return state;
-  }
-  return fallback;
-}
-
 function DisplayApplicationRuntime({ snapshot }: { snapshot: DisplayApplicationLaunchSnapshot }) {
   const sessionQuery = useQuery({
-    queryKey: ['display-application-session', snapshot.sessionId],
+    queryKey: ['display-application-session', snapshot.launchId, snapshot.sessionId],
     queryFn: () => getSession(snapshot.sessionId),
     refetchInterval: 1000,
     retry: false,
   });
-  const executionState = executionStateFromSession(sessionQuery.data?.state, snapshot.executionState);
+  const session = sessionQuery.isFetchedAfterMount && sessionQuery.isSuccess && sessionQuery.data.id === snapshot.sessionId
+    ? sessionQuery.data : undefined;
+  const unavailable = sessionQuery.isError || (sessionQuery.isFetchedAfterMount && !session) ||
+    (session?.state === 'running' && !session.executionId);
+  const executionState = unavailable ? 'error' : session?.state ?? 'idle';
+  const running = session?.state === 'running' && session.executionId ? session : undefined;
+  const panelEntries = useRuntimePlotSettings(snapshot.panelEntries, running, true);
+  const verify = async (sessionId: string, executionId: string) => {
+    if (!running || running.id !== sessionId || running.executionId !== executionId) return false;
+    const result = await sessionQuery.refetch();
+    return result.isSuccess && !result.isFetching && result.data.id === sessionId &&
+      result.data.state === 'running' && result.data.executionId === executionId;
+  };
   const title = snapshot.title.trim() || 'Application';
-  const statusText = sessionQuery.isError
+  const statusText = unavailable
     ? 'Session unavailable'
     : sessionQuery.data?.lastError ?? `Session ${snapshot.sessionId}`;
   const updateVariableValue = (variableName: string, binding: ExpressionBinding) => {
+    if (!running) return;
     publishDisplayApplicationVariableUpdate({
       launchId: snapshot.launchId,
       sourceTabId: snapshot.sourceTabId,
@@ -51,15 +58,17 @@ function DisplayApplicationRuntime({ snapshot }: { snapshot: DisplayApplicationL
           <h1 className="truncate text-base font-semibold text-slate-100">{title}</h1>
           <p className="truncate text-xs text-slate-500">{statusText}</p>
         </div>
-        <StatusPill status={sessionQuery.isError ? 'error' : executionState} />
+        <StatusPill status={executionState} />
       </header>
       <main className="min-h-0 flex-1 overflow-hidden">
-        <ApplicationView
-          panelEntries={snapshot.panelEntries}
-          layout={snapshot.layout}
-          executionState={sessionQuery.isError ? 'error' : executionState}
-          onUpdateVariableValue={updateVariableValue}
-        />
+        <DisplaySession.Provider value={{ sourceTabId: snapshot.sourceTabId, runningId: running?.id, executionId: running?.executionId, verify }}>
+          <ApplicationView
+            panelEntries={panelEntries}
+            layout={snapshot.layout}
+            executionState={executionState}
+            onUpdateVariableValue={updateVariableValue}
+          />
+        </DisplaySession.Provider>
       </main>
     </div>
   );

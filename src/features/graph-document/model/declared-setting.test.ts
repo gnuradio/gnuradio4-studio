@@ -60,7 +60,7 @@ it.each([
   const options = { blockDetailsByType: new Map([[blockType, details]]) };
   for (const graph of [parsed, reopened]) {
     const { content } = toGrctrlContentSubmission(graph, options);
-    expect(content.split('\n')).toContain('      ui_constraints: ' + value);
+    expect(content.split('\n')).toContain('      ui_constraints: ' + JSON.stringify(value));
     expect(content).toContain('meta_information: {"layout": {"panel": "left"}}');
     expect(content).not.toContain('position:');
   }

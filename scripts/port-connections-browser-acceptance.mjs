@@ -27,6 +27,7 @@ if (base) {
     assert.equal('render_port_count' in bank || 'handle_name_template' in bank, false);
     const setting = selector.parameters.find(parameter => parameter.name === bank.size_parameter);
     assert.equal(setting.default, 0);
+    assert.equal(setting.update_policy, 'topology');
     assert.equal('visible' in setting || 'ui_hint' in setting, false);
   }
 }

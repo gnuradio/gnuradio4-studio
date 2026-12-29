@@ -17,6 +17,7 @@ export const sessionDtoSchema = z
     name: z.string(),
     state: z.string(),
     created_at: z.string(),
+    execution_id: z.string().trim().min(1).optional(),
     updated_at: z.string(),
     last_error: z.string().nullable(),
     scheduler_id: z.string().optional(),

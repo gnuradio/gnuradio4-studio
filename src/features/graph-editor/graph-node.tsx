@@ -445,7 +445,7 @@ export function GraphNode({ data, selected }: NodeProps<GraphFlowNode>) {
               {executionMode === 'disabled' ? 'Disabled' : 'Bypassed'}
             </div>
           )}
-          {data.parameterRows.length > 0 ? (
+          {data.parameterRows.length > 0 && (
             <div className="mt-2 min-w-0 border-t border-slate-700/60 pt-1">
               {data.parameterRows.map((row) => (
                 <div
@@ -468,8 +468,6 @@ export function GraphNode({ data, selected }: NodeProps<GraphFlowNode>) {
                 </div>
               )}
             </div>
-          ) : (
-            <div className="mt-2 text-xs text-slate-500">No non-advanced parameters</div>
           )}
         </div>
         )}
