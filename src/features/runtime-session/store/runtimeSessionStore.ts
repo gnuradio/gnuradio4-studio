@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { createExpressionHistory } from '../model/propagate-runtime-settings';
 import { editorNodeIdentity, type EditorGraphNode } from '../../graph-editor/model/types';
 import type { GraphDocument } from '../../graph-document/model/types';
 import type { BlockDetails } from '../../../lib/api/block-details';
@@ -66,6 +67,7 @@ export type TabExecutionContext = {
 type SubmissionBaseline = Pick<TabExecutionContext, 'lastSubmittedHash' | 'submittedNodeIdentities' | 'graphSubmissionUpdatedAt'>;
 
 type RuntimeSessionState = {
+  expressionHistory: ReturnType<typeof createExpressionHistory>;
   activeTabId: string | null;
   contextsByTabId: Record<string, TabExecutionContext>;
   sessions: SessionRecord[];
@@ -156,6 +158,16 @@ function isStoppedState(state: string | undefined): boolean {
 
 function isErrorState(state: string | undefined): boolean {
   return state === 'error';
+}
+
+// Restart keeps the previous session running in the status view until convergence.
+// Settings must stop targeting it as soon as the action begins.
+export function settingsExecutionId(context?: TabExecutionContext | null) {
+  if (!context?.session || context.session.id !== context.sessionId || context.session.state !== 'running' ||
+      context.lastActionStatus === 'error' || (context.busy && context.lastAction !== 'refresh')) {
+    return undefined;
+  }
+  return context.session.executionId;
 }
 
 function deriveExecutionState(context: TabExecutionContext): ExecutionState {
@@ -471,6 +483,7 @@ export const useRuntimeSessionStore = create<RuntimeSessionState>((set, get) => 
 
   return {
     activeTabId: null,
+    expressionHistory: createExpressionHistory(),
     contextsByTabId: {},
     sessions: [],
     replacementCleanup: new Map(),

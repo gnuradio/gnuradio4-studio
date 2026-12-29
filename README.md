@@ -44,6 +44,17 @@ Arrays use indexed names even for a single element. Saved wires keep their
 indices when a collection shrinks and become usable again when it grows.
 Connected indices above the first 16 remain visible.
 
+Graph edits set values for the next submission. The live Inspector and control
+panels write to the verified execution. Use **Apply to graph** to copy editable
+values back into the document. Live variable changes propagate only to eligible
+expressions. Detached displays follow the same write restrictions.
+
+A writable setting with no update policy is live. Read-only, stopped-only and
+topology settings cannot be changed during execution. Missing setting metadata
+or an unknown policy also disables live writes. The Advanced tab groups fields
+for presentation. It does not determine write access. Use decimal text for
+64-bit integers and quote large integers inside JSON lists.
+
 ## Included Studio Blocks
 
 This repository includes first-party Studio-compatible GR4 blocks under `blocks/studio`, including:

@@ -13,11 +13,20 @@ export type BlockParameterMeta = {
   label: string;
   description?: string;
   defaultValue?: string;
+  required?: boolean;
   mutable: boolean;
   readOnly: boolean;
+  updatePolicy?: string;
+  declaredType?: string;
+  unit?: string;
+  limits?: string;
+  minimum?: number | string;
+  maximum?: number | string;
+  minimumExcluded?: boolean;
+  maximumExcluded?: boolean;
+  oneOf?: (string | number | boolean)[];
   valueType?: string;
   valueKind: 'scalar' | 'enum';
-  enumOptions?: string[];
   enumChoices?: string[];
   enumType?: string;
   isCollectionLike?: boolean;
@@ -45,7 +54,6 @@ export type BlockPortMeta = {
   domain?: string;
   valueType?: string;
   isOptional?: boolean;
-  optional?: boolean;
   description?: string;
 };
 
@@ -58,7 +66,8 @@ export type BlockDetails = {
   outputPorts: BlockPortMeta[];
 };
 
-function toText(value: string | number | boolean | null | undefined): string | undefined {
+function toText(value: ParameterMetaDto['default']): string | undefined {
+  if (value && typeof value === 'object') return JSON.stringify(value);
   return value === undefined || value === null ? undefined : String(value);
 }
 
@@ -72,11 +81,20 @@ function normalizeParameter(param: ParameterMetaDto): BlockParameterMeta {
     label: param.name,
     description: param.summary,
     defaultValue: toText(param.default),
+    required: param.required,
     mutable: !readOnly,
     readOnly,
+    updatePolicy: param.update_policy,
+    declaredType: param.declared_type,
+    unit: param.unit,
+    limits: param.limits,
+    minimum: param.minimum,
+    maximum: param.maximum,
+    minimumExcluded: param.minimum_excluded,
+    maximumExcluded: param.maximum_excluded,
+    oneOf: param.one_of,
     valueType,
     valueKind: param.value_kind === 'enum' || Boolean(param.enum_choices?.length) ? 'enum' : 'scalar',
-    enumOptions: param.enum_choices ?? param.enum_options,
     enumChoices: param.enum_choices,
     enumType: param.enum_type,
     isCollectionLike,

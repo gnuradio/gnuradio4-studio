@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { mapBlockDetailsDto } from '../../../lib/api/block-details';
 import {
   buildBlockCardSummary,
   toCanonicalBlockDisplayName,
@@ -62,6 +63,22 @@ describe('graph node short-name presentation', () => {
         'gr::studio::StudioPowerSpectrumSink<complex<float32>>',
       ),
     ).toBe('StudioPowerSpectrumSink');
+  });
+
+  it('shows editable settings on the canvas and groups framework settings locally', () => {
+    const details = mapBlockDetailsDto({
+      id: 'example', name: 'Example',
+      parameters: [
+        { name: 'attack_s' },
+        { name: 'gain' },
+        { name: 'sample_rate' },
+        { name: 'compute_domain' },
+        { name: 'status', runtime_mutability: 'read_only' },
+      ],
+    });
+    const summary = buildBlockCardSummary({ ...details, parameters: {} }, details);
+    expect(summary.parameterRows.map(row => row.name)).toEqual(['attack_s', 'gain', 'sample_rate']);
+    expect(summary.parameterOverflowCount).toBe(0);
   });
 
   it('hides managed endpoint parameters from graph-node summary chips', () => {

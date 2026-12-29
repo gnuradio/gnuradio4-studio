@@ -124,7 +124,7 @@ type EditorState = {
   updateNodeParameter: (instanceId: string, parameterName: string, value: string) => void;
   updateNodeParameters: (instanceId: string, parameterValues: Record<string, string>) => void;
   updateNodeParameterBinding: (instanceId: string, parameterName: string, binding: ExpressionBinding) => void;
-  updateNodeParameterBindings: (instanceId: string, parameterValues: Record<string, ExpressionBinding>) => void;
+  updateNodeParameterBindings: (instanceId: string, parameterValues: Record<string, ExpressionBinding | undefined>) => void;
   ensureNodeParametersInitialized: (instanceId: string, blockDetails: BlockDetails) => void;
   addVariable: (input?: { name?: string; binding?: ExpressionBinding }) => string;
   updateVariable: (variableId: string, patch: Partial<Pick<StudioVariable, 'name' | 'binding'>>) => void;
@@ -571,6 +571,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         };
 
         Object.entries(parameterValues).forEach(([name, binding]) => {
+          if (binding === undefined) {
+            delete nextParameters[name];
+            return;
+          }
           nextParameters[name] =
             binding.kind === 'literal'
               ? { value: String(binding.value), bindingKind: 'literal' }
