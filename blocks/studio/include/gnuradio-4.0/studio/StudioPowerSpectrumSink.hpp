@@ -441,25 +441,25 @@ struct StudioPowerSpectrumSink : Block<StudioPowerSpectrumSink<T>> {
     PortIn<T> in;
 
     struct Settings {
-        Annotated<detail::PowerSpectrumTransport, Doc<"Connection method">, Visible> transport = detail::PowerSpectrumTransport::websocket;
-        Annotated<std::string, Doc<"Transport endpoint URL/path">, Visible> endpoint = "http://127.0.0.1:18085/snapshot";
-        Annotated<std::uint32_t, Doc<"Display update interval in milliseconds; independent of the input sample rate">, Visible> update_ms = 50U;
-        Annotated<gr::Size_t, Doc<"FFT size used for each spectrum frame">, Visible> fft_size = 1024UZ;
-        Annotated<gr::Size_t, Doc<"Number of FFT frames averaged into the displayed spectrum">, Visible> num_averages = 8UZ;
-        Annotated<gr::algorithm::window::Type, Doc<"FFT window function">, Visible> window = gr::algorithm::window::Type::blackman_harris;
-        Annotated<float, Doc<"Input sample rate in Hz">, Visible> sample_rate = 48000.0F;
-        Annotated<float, Doc<"Optional RF center frequency in Hz added to the displayed frequency axis">, Visible> center_freq = 0.0F;
-        Annotated<bool, Doc<"Render the averaged power spectrum in dB">, Visible> output_in_db = true;
-        Annotated<bool, Doc<"Keep a fading trail behind the spectrum">, Visible> persistence = false;
-        Annotated<float, Doc<"Phosphor intensity multiplier when persistence is enabled">, Visible> phosphor_intensity = 1.1F;
-        Annotated<float, Doc<"Phosphor persistence decay time in milliseconds">, Visible> phosphor_decay_ms = 1024.0F;
-        Annotated<std::string, Doc<"Plot title">, Visible> plot_title = "Power Spectrum";
-        Annotated<std::string, Doc<"Horizontal axis label">, Visible> x_label = "Frequency";
-        Annotated<std::string, Doc<"Vertical axis label">, Visible> y_label = "Power";
-        Annotated<std::string, Doc<"Series labels in input order, separated by commas">, Visible> series_labels = "Power";
-        Annotated<bool, Doc<"Scale the plotted values automatically">, Visible> autoscale = true;
-        Annotated<float, Doc<"Vertical axis minimum with automatic scaling off">, Visible> y_min = -140.0F;
-        Annotated<float, Doc<"Vertical axis maximum with automatic scaling off">, Visible> y_max = 10.0F;
+        Annotated<detail::PowerSpectrumTransport, Doc<"Connection method">> transport = detail::PowerSpectrumTransport::websocket;
+        Annotated<std::string, Doc<"Transport endpoint URL/path">> endpoint = "http://127.0.0.1:18085/snapshot";
+        Annotated<std::uint32_t, Doc<"Display update interval in milliseconds; independent of the input sample rate">> update_ms = 50U;
+        Annotated<gr::Size_t, Doc<"FFT size used for each spectrum frame">> fft_size = 1024UZ;
+        Annotated<gr::Size_t, Doc<"Number of FFT frames averaged into the displayed spectrum">> num_averages = 8UZ;
+        Annotated<gr::algorithm::window::Type, Doc<"FFT window function">> window = gr::algorithm::window::Type::blackman_harris;
+        Annotated<float, Doc<"Input sample rate in Hz">> sample_rate = 48000.0F;
+        Annotated<float, Doc<"Optional RF center frequency in Hz added to the displayed frequency axis">> center_freq = 0.0F;
+        Annotated<bool, Doc<"Render the averaged power spectrum in dB">> output_in_db = true;
+        Annotated<bool, Doc<"Keep a fading trail behind the spectrum">> persistence = false;
+        Annotated<float, Doc<"Phosphor intensity multiplier when persistence is enabled">> phosphor_intensity = 1.1F;
+        Annotated<float, Doc<"Phosphor persistence decay time in milliseconds">> phosphor_decay_ms = 1024.0F;
+        Annotated<std::string, Doc<"Plot title">> plot_title = "Power Spectrum";
+        Annotated<std::string, Doc<"Horizontal axis label">> x_label = "Frequency";
+        Annotated<std::string, Doc<"Vertical axis label">> y_label = "Power";
+        Annotated<std::string, Doc<"Series labels in input order, separated by commas">> series_labels = "Power";
+        Annotated<bool, Doc<"Scale the plotted values automatically">> autoscale = true;
+        Annotated<float, Doc<"Vertical axis minimum with automatic scaling off">> y_min = -140.0F;
+        Annotated<float, Doc<"Vertical axis maximum with automatic scaling off">> y_max = 10.0F;
         Annotated<std::string, Doc<"Reserved topic setting">> topic = "";
 
         GR_MAKE_REFLECTABLE(Settings, transport, endpoint, update_ms, fft_size, num_averages, window, sample_rate, center_freq, output_in_db, persistence, phosphor_intensity, phosphor_decay_ms, plot_title, x_label, y_label, series_labels, autoscale, y_min, y_max, topic);

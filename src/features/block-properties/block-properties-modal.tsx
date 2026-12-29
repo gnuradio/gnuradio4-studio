@@ -1,8 +1,10 @@
 import { lookupStudioKnownBlockBinding } from '../graph-editor/runtime/known-block-bindings';
 import { studioFftSummary, studioPropertyChoices, studioPropertyGroup, validateStudioProperties } from './studio-properties';
 import { Fragment, useEffect, useMemo, useState, type MouseEvent } from 'react';
-import type { BlockDetails, BlockParameterMeta } from '../../lib/api/block-details';
-import { isAdvancedParameterName, isAdvancedUiHint } from '../../lib/utils/parameter-groups';
+import type { BlockParameterMeta } from '../../lib/api/block-details';
+import { buildInitialParameterDrafts } from '../graph-editor/model/nodeFactory';
+import type { EditorNodeParameterDraft, EditorNodeParameterDrafts } from '../graph-editor/model/types';
+import { isAdvancedParameterName } from '../../lib/utils/parameter-groups';
 import { useEditorStore } from '../graph-editor/store/editorStore';
 import { useBlockDetailsQuery } from '../inspector/hooks/use-block-details-query';
 import { toCanonicalBlockDisplayName } from '../graph-editor/model/presentation';
@@ -34,17 +36,11 @@ type BlockPropertiesModalProps = {
 
 type ModalTab = 'general' | 'readonly' | 'advanced' | 'documentation';
 
-type DraftValue = {
-  value: string;
-  bindingKind: 'literal' | 'expression';
-};
-
-type DraftMap = Record<string, DraftValue>;
 const EMPTY_STUDIO_PANELS: readonly StudioPanelSpec[] = [];
 const PARAMETER_ROW_GRID = 'grid grid-cols-[minmax(0,9.5rem)_6rem_minmax(0,1fr)_4rem_1.75rem] items-center gap-1.5';
 
 function isAdvancedParameterMeta(parameter: BlockParameterMeta): boolean {
-  return isAdvancedParameterName(parameter.name) || isAdvancedUiHint(parameter.uiHint);
+  return isAdvancedParameterName(parameter.name);
 }
 
 export function getBlockParameterTypeLabel(parameter: BlockParameterMeta): string {
@@ -96,30 +92,6 @@ export function coerceBlockPropertyLiteralValue(value: string): string | number 
   return value;
 }
 
-function buildInitialDraftValues(
-  persistedValues: Record<string, { value: string; bindingKind: 'literal' | 'expression' }>,
-  blockDetails: BlockDetails,
-): DraftMap {
-  const fromMetadata = blockDetails.parameters.reduce<DraftMap>((acc, parameter) => {
-    acc[parameter.name] = {
-      value: persistedValues[parameter.name]?.value ?? parameter.defaultValue ?? '',
-      bindingKind: persistedValues[parameter.name]?.bindingKind ?? 'literal',
-    };
-    return acc;
-  }, {});
-
-  for (const [name, entry] of Object.entries(persistedValues)) {
-    if (!(name in fromMetadata)) {
-      fromMetadata[name] = {
-        value: entry.value,
-        bindingKind: entry.bindingKind,
-      };
-    }
-  }
-
-  return fromMetadata;
-}
-
 export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesModalProps) {
   const block = useEditorStore((state) => state.getNodeById(instanceId));
   const nodes = useEditorStore((state) => state.nodes);
@@ -129,7 +101,7 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
   const setStudioPanels = useEditorStore((state) => state.setStudioPanels);
 
   const [activeTab, setActiveTab] = useState<ModalTab>('general');
-  const [draftValues, setDraftValues] = useState<DraftMap>({});
+  const [draftValues, setDraftValues] = useState<EditorNodeParameterDrafts>({});
   const [isDraftInitialized, setIsDraftInitialized] = useState(false);
   const [pendingControlParameter, setPendingControlParameter] = useState<BlockParameterMeta | null>(null);
 
@@ -169,7 +141,7 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
       return;
     }
 
-    setDraftValues(buildInitialDraftValues(block.parameters, blockDetailsQuery.data));
+    setDraftValues({ ...buildInitialParameterDrafts(blockDetailsQuery.data), ...block.parameters });
     setIsDraftInitialized(true);
   }, [block, blockDetailsQuery.data, isDraftInitialized]);
 
@@ -272,7 +244,7 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
     }));
   };
 
-  const setDraftBindingKind = (parameterName: string, bindingKind: DraftValue['bindingKind']) => {
+  const setDraftBindingKind = (parameterName: string, bindingKind: EditorNodeParameterDraft['bindingKind']) => {
     setDraftValues((prev) => ({
       ...prev,
       [parameterName]: {
@@ -327,7 +299,10 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
     const bindingKind = draftValues[parameter.name]?.bindingKind ?? 'literal';
     const isLiteral = bindingKind === 'literal';
     const isBoolean = isBooleanBlockParameter(parameter);
-    const enumChoices = studioPropertyChoices(block?.blockTypeId ?? '', parameter.name) ?? parameter.enumChoices ?? [];
+    const unsetBoolean = isBoolean && isLiteral && parameter.defaultValue === undefined;
+    const enumChoices = unsetBoolean
+      ? ['true', 'false']
+      : studioPropertyChoices(block?.blockTypeId ?? '', parameter.name) ?? parameter.enumChoices ?? [];
     const enumTypeLabel = getBlockParameterEnumTypeLabel(parameter);
     const hasEnumChoices = enumChoices.length > 0;
     const isNoteTextParameter = isNoteBlock && parameter.name === 'text';
@@ -393,7 +368,7 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
       );
     }
 
-    if (isBoolean && isLiteral) {
+    if (isBoolean && isLiteral && !unsetBoolean) {
       const checked = coerceBlockPropertyLiteralValue(currentValue) === true;
       return (
         <label className="flex w-fit min-w-0 items-center gap-2">
@@ -427,6 +402,7 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
     return (
       <div className="flex min-w-0 items-center gap-2">
         <select
+          aria-label={parameter.label}
           value={selectValue}
           title={enumTypeLabel ? `enum_type: ${enumTypeLabel}` : undefined}
           disabled={disabled}
@@ -435,9 +411,10 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
           }}
           className="w-full min-w-0 rounded border border-slate-600 bg-slate-900 px-2 py-1 text-base text-slate-100 disabled:opacity-60"
         >
+          {currentValue === '' && !visibleOptions.includes('') && <option value="" disabled>Unset</option>}
           {visibleOptions.map((option) => (
             <option key={option} value={option}>
-              {parameter.enumLabels?.[option] ?? option}
+              {option}
             </option>
           ))}
         </select>
@@ -650,7 +627,7 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
                             value={draftValues[parameter.name]?.bindingKind ?? 'literal'}
                             disabled={isVirtualRoutingBlock && parameter.name === 'stream_id'}
                             onChange={(event) =>
-                              setDraftBindingKind(parameter.name, event.target.value as DraftValue['bindingKind'])
+                              setDraftBindingKind(parameter.name, event.target.value as EditorNodeParameterDraft['bindingKind'])
                             }
                             className="w-full min-w-0 rounded border border-slate-600 bg-slate-900 px-1.5 py-1 text-xs text-slate-200 disabled:opacity-60"
                           >
@@ -739,7 +716,7 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
                         <select
                           value={draftValues[parameter.name]?.bindingKind ?? 'literal'}
                           onChange={(event) =>
-                            setDraftBindingKind(parameter.name, event.target.value as DraftValue['bindingKind'])
+                            setDraftBindingKind(parameter.name, event.target.value as EditorNodeParameterDraft['bindingKind'])
                           }
                           className="w-full min-w-0 rounded border border-slate-600 bg-slate-900 px-1.5 py-1 text-xs text-slate-200"
                           >

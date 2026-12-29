@@ -1,6 +1,6 @@
 import type { RenderedPort } from '../../ports/model/types';
 import type { ParameterRow } from './presentation';
-import type { NodeExecutionMode, NodeRotation } from '../../graph-document/model/types';
+import type { BlockMetadata, NodeExecutionMode, NodeRotation } from '../../graph-document/model/types';
 
 export type GraphPoint = {
   x: number;
@@ -10,6 +10,8 @@ export type GraphPoint = {
 export type EditorNodeParameterDraft = {
   value: string;
   bindingKind: 'literal' | 'expression';
+  // Keep the authored scalar type when the text field has not been edited.
+  sourceLiteral?: string | number | boolean | null;
 };
 
 export type EditorNodeParameterDrafts = Record<string, EditorNodeParameterDraft>;
@@ -33,6 +35,7 @@ export type EditorGraphNode = {
   executionMode?: NodeExecutionMode;
   rotation?: NodeRotation;
   parameters: EditorNodeParameterDrafts;
+  meta_information?: BlockMetadata;
   position: GraphPoint;
 };
 

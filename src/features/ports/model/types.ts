@@ -8,12 +8,11 @@ export type SchemaPort = {
   description?: string;
   cardinalityKind: 'fixed' | 'dynamic';
   isExplicitDynamicCollection?: boolean;
+  fixedExtent?: number;
   currentPortCount?: number;
-  renderPortCount?: number;
   minPortCount?: number;
   maxPortCount?: number;
   sizeParameter?: string;
-  handleNameTemplate?: string;
 };
 
 export type RenderedPortInference = 'authoritative' | 'inferred' | 'collapsed';

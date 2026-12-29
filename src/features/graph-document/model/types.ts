@@ -10,6 +10,9 @@ export type NodeExecutionMode = 'active' | 'disabled' | 'bypassed';
 
 export type GraphParameterValue = ExpressionBinding;
 
+export type MetadataValue = string | number | boolean | null | MetadataValue[] | { [key: string]: MetadataValue };
+export type BlockMetadata = Record<string, MetadataValue>;
+
 export type GraphDocumentNode = {
   id: string;
   blockType: string;
@@ -21,6 +24,7 @@ export type GraphDocumentNode = {
     y: number;
   };
   parameters: Record<string, GraphParameterValue>;
+  meta_information?: BlockMetadata;
 };
 
 export type GraphDocumentEdgeEndpoint = {

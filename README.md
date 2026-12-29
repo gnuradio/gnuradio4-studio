@@ -22,6 +22,21 @@ DCO signoff.
 - Use live visualization panels for time series, XY data, power spectra, phosphor spectra, waterfall plots, images, and audio.
 - Adjust running block parameters and variable-backed controls while keeping saved graph defaults intact.
 
+## Upgrading existing graphs
+
+Build native and WebAssembly SDKs from the same [Core #291](https://github.com/gnuradio/gnuradio4-core/pull/291)
+and [Blocks #255](https://github.com/gnuradio/gnuradio4-blocks/pull/255) revisions. Use the algorithm headers shipped in Blocks. The archived
+standalone Library can leave incompatible headers in the prefix.
+Rebuild the host, plugins, Studio sinks and [Control Plane #68](https://github.com/gnuradio/gnuradio4-control-plane/pull/68)
+with ABI 20. ABI 19 lacks declaration lookup. Older sinks use `gr::Visible`,
+which Core removes. Use a clean plugin directory and verify that the catalog
+lists `StudioSeriesSink` before switching SDKs.
+
+Studio saves node positions and dashboard layout in the document. Offline edits
+retain settings, including `ui_constraints`. When exporting to the runtime,
+Studio omits this legacy layout parameter only when block details confirm that
+the block or recipe does not declare it.
+
 ## Included Studio Blocks
 
 This repository includes first-party Studio-compatible GR4 blocks under `blocks/studio`, including:

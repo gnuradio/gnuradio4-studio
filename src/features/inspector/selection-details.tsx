@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import type { BlockDetails } from '../../lib/api/block-details';
-import { isAdvancedParameterName, isAdvancedUiHint } from '../../lib/utils/parameter-groups';
+import { isAdvancedParameterName } from '../../lib/utils/parameter-groups';
 import { BlockPropertiesModal } from '../block-properties/block-properties-modal';
 import type { EditorGraphNode } from '../graph-editor/model/types';
 import { toCanonicalBlockDisplayName } from '../graph-editor/model/presentation';
@@ -20,7 +20,8 @@ export function SelectionHeader({ block, details }: { block: EditorGraphNode; de
   const input = details?.inputPorts[0];
   const output = details?.outputPorts[0];
   const signature = details?.inputPorts.length === 1 && details.outputPorts.length === 1 &&
-    input?.cardinalityKind === 'fixed' && output?.cardinalityKind === 'fixed' && input.valueType && output.valueType
+    input?.cardinalityKind === 'fixed' && output?.cardinalityKind === 'fixed' &&
+    input.fixedExtent === undefined && output.fixedExtent === undefined && input.valueType && output.valueType
     ? `${input.valueType} → ${output.valueType}` : undefined;
   const description = extractDoxygenBrief(details?.description);
 
@@ -30,7 +31,7 @@ export function SelectionHeader({ block, details }: { block: EditorGraphNode; de
         {toCanonicalBlockDisplayName(block.displayName, block.blockTypeId)}
       </h2>
       {signature && <p className="text-xs text-slate-300 [overflow-wrap:anywhere]">{signature}</p>}
-      {!signature && description && <p title={description} className="line-clamp-2 text-xs text-slate-300 [overflow-wrap:anywhere]">{description}</p>}
+      {description && <p title={description} className="line-clamp-2 text-xs text-slate-300 [overflow-wrap:anywhere]">{description}</p>}
       {namespace && <p className="text-xs text-slate-400 [overflow-wrap:anywhere]">{namespace}</p>}
     </header>
   );
@@ -41,7 +42,7 @@ export function SelectionParameters({ block, details }: { block: EditorGraphNode
   const [filter, setFilter] = useState('');
   const parameters = details.parameters.filter((parameter) =>
     parameter.mutable && !parameter.readOnly &&
-    !isAdvancedParameterName(parameter.name) && !isAdvancedUiHint(parameter.uiHint) &&
+    !isAdvancedParameterName(parameter.name) &&
     !isDescriptorBindingHiddenParameter(block.blockTypeId, parameter.name));
   const visibleParameters = parameters.filter((parameter) =>
     getAuthoringParameterLabel(block.blockTypeId, parameter.name, parameter.label).toLowerCase().includes(filter.toLowerCase()) ||
@@ -169,7 +170,7 @@ export function SelectionAdvanced({ block, binding, ports, details }: {
 }) {
   const otherParameters = details?.parameters.filter((parameter) =>
     !isDescriptorBindingHiddenParameter(block.blockTypeId, parameter.name) &&
-    (parameter.readOnly || !parameter.mutable || isAdvancedParameterName(parameter.name) || isAdvancedUiHint(parameter.uiHint))) ?? [];
+    (parameter.readOnly || !parameter.mutable || isAdvancedParameterName(parameter.name))) ?? [];
   return (
     <details className="inspector-section inspector-disclosure">
       <summary className="inspector-heading">Advanced details</summary>

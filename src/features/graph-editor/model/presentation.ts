@@ -1,5 +1,5 @@
 import type { BlockDetails, BlockParameterMeta } from '../../../lib/api/block-details';
-import { isAdvancedParameterName, isAdvancedUiHint } from '../../../lib/utils/parameter-groups';
+import { isAdvancedParameterName } from '../../../lib/utils/parameter-groups';
 import { isDescriptorBindingHiddenParameter } from '../runtime/studio-managed-runtime-authoring';
 import type { EditorNodeParameterDrafts } from './types';
 
@@ -93,7 +93,6 @@ function buildParameterLines(
     .filter(
       (parameter: BlockParameterMeta) =>
         !isAdvancedParameterName(parameter.name) &&
-        !isAdvancedUiHint(parameter.uiHint) &&
         !isDescriptorBindingHiddenParameter(blockTypeId, parameter.name) &&
         !parameter.readOnly &&
         parameter.mutable,

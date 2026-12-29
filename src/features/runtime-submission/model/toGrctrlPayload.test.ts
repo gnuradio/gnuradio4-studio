@@ -1,3 +1,4 @@
+import { parseGraphDocument } from '../../graph-document/model/schema';
 import { describe, expect, it } from 'vitest';
 import { toGrctrlContentSubmission } from './toGrctrlPayload';
 import type { GraphDocument } from '../../graph-document/model/types';
@@ -327,15 +328,23 @@ describe('toGrctrlContentSubmission', () => {
     expect(submission.content).not.toContain('  title:');
   });
 
-  it('normalizes quoted ui_constraints map expressions into inline YAML map values', () => {
-    const submission = toGrctrlContentSubmission(makeDocument('graph', '"{}"'));
-    expect(submission.content).toContain('ui_constraints: {}');
-  });
-
-  it('serializes blank ui_constraints as an empty map instead of an empty string', () => {
-    const submission = toGrctrlContentSubmission(makeDocument('graph', ''));
-    expect(submission.content).toContain('ui_constraints: {}');
-    expect(submission.content).not.toContain('ui_constraints: ""');
+  it('omits a confirmed legacy layout copy from runtime parameters and retains the editor position', () => {
+    const legacy = makeDocument('graph', '"{x: 23, y: -17}"');
+    const node = legacy.graph.nodes[0];
+    node.position = { x: 23, y: -17 };
+    const reopened = parseGraphDocument(legacy);
+    expect(reopened.graph.nodes[0].position).toEqual(node.position);
+    expect(reopened.graph.nodes[0].parameters).toHaveProperty('bind_port');
+    const details: BlockDetails = {
+      blockTypeId: node.blockType, displayName: 'HTTP sink', inputPorts: [], outputPorts: [],
+      parameters: [{ name: 'bind_port', label: 'Port', mutable: true, readOnly: false, valueKind: 'scalar' }],
+    };
+    for (const graph of [legacy, reopened]) {
+      const { content } = toGrctrlContentSubmission(graph, { blockDetailsByType: new Map([[node.blockType, details]]) });
+      expect(content).not.toContain('ui_constraints');
+      expect(content).not.toContain('position:');
+      expect(content).toContain('bind_port: 8080');
+    }
   });
 
   it('omits blank parameters from export instead of sending empty strings', () => {

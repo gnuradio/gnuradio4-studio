@@ -20,10 +20,6 @@ export type BlockParameterMeta = {
   enumOptions?: string[];
   enumChoices?: string[];
   enumType?: string;
-  enumLabels?: Record<string, string>;
-  enumSource?: string;
-  uiHint?: string;
-  allowCustomValue?: boolean;
   isCollectionLike?: boolean;
 };
 
@@ -36,12 +32,11 @@ export type BlockPortMeta = {
   direction: 'input' | 'output' | 'unknown';
   cardinalityKind: 'fixed' | 'dynamic';
   isExplicitDynamicCollection?: boolean;
+  fixedExtent?: number;
   currentPortCount?: number;
-  renderPortCount?: number;
   minPortCount?: number;
   maxPortCount?: number;
   sizeParameter?: string;
-  handleNameTemplate?: string;
   domain?: string;
   valueType?: string;
   isOptional?: boolean;
@@ -79,10 +74,6 @@ function normalizeParameter(param: ParameterMetaDto): BlockParameterMeta {
     enumOptions: param.enum_choices ?? param.enum_options,
     enumChoices: param.enum_choices,
     enumType: param.enum_type,
-    enumLabels: param.enum_labels,
-    enumSource: param.enum_source,
-    uiHint: param.ui_hint,
-    allowCustomValue: param.allow_custom_value,
     isCollectionLike,
   };
 }
@@ -96,23 +87,20 @@ function normalizePort(port: PortMetaDto, direction: 'input' | 'output'): BlockP
   const isExplicitDynamicCollection =
     port.cardinality_kind !== undefined ||
     port.current_port_count !== undefined ||
-    port.render_port_count !== undefined ||
     port.min_port_count !== undefined ||
     port.max_port_count !== undefined ||
-    port.size_parameter !== undefined ||
-    port.handle_name_template !== undefined;
+    port.size_parameter !== undefined;
 
   return {
     name: port.name,
     direction: normalizedDirection,
     cardinalityKind: normalizedCardinality,
     isExplicitDynamicCollection,
+    fixedExtent: port.fixed_extent,
     currentPortCount: port.current_port_count,
-    renderPortCount: port.render_port_count,
     minPortCount: port.min_port_count,
     maxPortCount: normalizedMaxPortCount,
     sizeParameter: port.size_parameter,
-    handleNameTemplate: port.handle_name_template,
     valueType: port.type,
     isOptional: port.is_optional,
     optional: port.is_optional,
@@ -125,7 +113,7 @@ function mapBlockDetailsDto(dto: BlockDetailsDto): BlockDetails {
     blockTypeId: dto.id,
     displayName: dto.name || dto.id,
     description: dto.summary ?? dto.description,
-    parameters: (dto.parameters ?? []).map((param) => normalizeParameter(param)),
+    parameters: (dto.parameters ?? []).map(normalizeParameter),
     inputPorts: (dto.inputs ?? []).map((port) => normalizePort(port, 'input')),
     outputPorts: (dto.outputs ?? []).map((port) => normalizePort(port, 'output')),
   };
