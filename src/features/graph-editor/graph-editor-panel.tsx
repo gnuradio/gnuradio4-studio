@@ -834,9 +834,10 @@ export function GraphEditorPanel({
         selectionOnDrag
         selectionKeyCode={null}
         panOnDrag={[1]}
-        panActivationKeyCode={null}
-        panOnScroll={false}
+        panActivationKeyCode="Space"
+        panOnScroll
         zoomOnScroll={false}
+        zoomOnPinch
         zoomActivationKeyCode="Control"
         zoomOnDoubleClick={false}
         nodes={flowNodes}
