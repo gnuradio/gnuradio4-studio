@@ -1,3 +1,4 @@
+import { handleNavigationKey } from '../../components/navigation-scroll';
 import { isWideInteger, matchingParameterChoice, parameterHint } from '../block-properties/parameter-presentation';
 import { studioPropertyChoices } from '../block-properties/studio-properties';
 import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
@@ -708,25 +709,22 @@ export function InspectorPanel({ onCollapse, portsByNode }: {
         ) : null}
       </PanelHeader>
 
-      <div className="shrink-0 border-b border-slate-700 px-2 py-2">
-        <div className="grid grid-cols-3 gap-1">
-          {tabItems.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              aria-pressed={activeTab === tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={`rounded px-2 py-1 text-xs transition-colors ${
-                activeTab === tab.id
-                  ? 'bg-selected text-slate-100 ring-1 ring-inset ring-accent'
-                  : 'bg-slate-900 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-      </div>
+      <nav
+        aria-label="Inspector views"
+        className="view-navigation shrink-0 border-b border-border px-1"
+        onKeyDown={handleNavigationKey}
+      >
+        {tabItems.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            aria-pressed={activeTab === tab.id}
+            onClick={() => setActiveTab(tab.id)}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </nav>
 
       <div className="inspector-content min-h-0 min-w-0 flex-1 px-3 py-3 overflow-y-auto [overflow-wrap:anywhere]">
         {activeTab === 'selection' && (

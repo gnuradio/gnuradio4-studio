@@ -1,3 +1,4 @@
+import { handleNavigationKey } from '../../components/navigation-scroll';
 import { executeStudioCommand, isTextEditingTarget, type StudioCommands } from '../../lib/commands/studio-commands';
 import { useStudioCommands } from '../../lib/commands/use-studio-commands';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -70,29 +71,41 @@ function GraphCanvasControls({ getRoot }: { getRoot: () => HTMLElement | null })
 
   return (
     <>
-    <div className="absolute bottom-3 left-3 z-20 overflow-hidden rounded-xl border border-slate-700/80 bg-slate-950/90 p-0.5 shadow-xl backdrop-blur">
-      <div className="flex flex-col gap-1">
+    <div
+      role="group"
+      aria-label="Canvas tools"
+      className="absolute bottom-3 left-3 z-20 rounded border border-border bg-panel p-0.5"
+      onKeyDown={handleNavigationKey}
+    >
+      <div className="flex flex-col">
         <button
           type="button"
+          aria-label="Zoom in"
           title="Zoom in"
           onClick={() => executeStudioCommand('zoomIn')}
-          className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-100 transition-colors hover:border-slate-500 hover:bg-slate-800"
+          className="toolbar-button toolbar-icon"
         >
-          <span className="text-sm leading-none">+</span>
+          <svg viewBox="0 0 16 16" className="h-4 w-4" aria-hidden="true">
+            <path d="M3 8h10M8 3v10" stroke="currentColor" strokeWidth="1.5" />
+          </svg>
         </button>
         <button
           type="button"
+          aria-label="Zoom out"
           title="Zoom out"
           onClick={() => executeStudioCommand('zoomOut')}
-          className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-100 transition-colors hover:border-slate-500 hover:bg-slate-800"
+          className="toolbar-button toolbar-icon"
         >
-          <span className="text-sm leading-none">−</span>
+          <svg viewBox="0 0 16 16" className="h-4 w-4" aria-hidden="true">
+            <path d="M3 8h10" stroke="currentColor" strokeWidth="1.5" />
+          </svg>
         </button>
         <button
           type="button"
+          aria-label="Fit view"
           title="Fit view"
           onClick={() => executeStudioCommand('fitView')}
-          className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-100 transition-colors hover:border-slate-500 hover:bg-slate-800"
+          className="toolbar-button toolbar-icon"
         >
           <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" aria-hidden="true">
             <path
@@ -103,9 +116,10 @@ function GraphCanvasControls({ getRoot }: { getRoot: () => HTMLElement | null })
         </button>
         <button
           type="button"
+          aria-label="Save graph as PNG"
           title="Save graph as PNG"
           onClick={() => void screenshot('download')}
-          className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-100 transition-colors hover:border-slate-500 hover:bg-slate-800"
+          className="toolbar-button toolbar-icon"
         >
           <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M2 5.5A1.5 1.5 0 0 1 3.5 4h1.2l.8-1.5h5l.8 1.5h1.2A1.5 1.5 0 0 1 14 5.5v6a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5v-6Z" /><circle cx="8" cy="8.5" r="2.3" />
@@ -113,11 +127,10 @@ function GraphCanvasControls({ getRoot }: { getRoot: () => HTMLElement | null })
         </button>
         <button
           type="button"
+          aria-label="Copy graph PNG to clipboard"
           title={copied ? 'Copied to clipboard' : 'Copy graph PNG to clipboard'}
           onClick={() => void screenshot('copy')}
-          className={`flex h-7 w-7 items-center justify-center rounded-lg border bg-slate-900 transition-colors hover:bg-slate-800 ${
-            copied ? 'border-emerald-500 text-emerald-400' : 'border-slate-700 text-slate-100 hover:border-slate-500'
-          }`}
+          className={`toolbar-button toolbar-icon ${copied ? 'text-emerald-400' : ''}`}
         >
           <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             {copied ? (
@@ -682,7 +695,7 @@ export function GraphEditorPanel({
 
   return (
     <div ref={canvasRef} className="relative h-full w-full">
-      <div className="absolute left-3 top-3 z-10 rounded-md border border-slate-700 bg-slate-900/90 px-2 py-1 text-xs text-slate-300">
+      <div className="absolute left-3 top-3 z-10 bg-[var(--theme-canvas-background)] px-1 py-0.5 text-xs text-slate-300">
         Blocks: {editorNodes.length} | Edges: {editorEdges.length}
       </div>
 

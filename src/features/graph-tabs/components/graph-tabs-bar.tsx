@@ -100,7 +100,7 @@ export function GraphTabsBar({
       {onOpenSessions && <button
         type="button"
         onClick={onOpenSessions}
-        className="ml-2 shrink-0 rounded border border-indigo-700/70 bg-indigo-900/30 px-2 py-1 text-sm text-indigo-200 hover:bg-indigo-800/40"
+        className="toolbar-button"
       >
         Sessions
       </button>}

@@ -78,7 +78,7 @@ try {
   ` });
   const navigate = async () => {
     await call('Page.navigate', { url: origin });
-    await waitFor(`document.documentElement.dataset.themeReady === 'true' && !!document.querySelector('select[aria-label="Theme"]')`);
+    await waitFor(`document.documentElement?.dataset.themeReady === 'true' && !!document.querySelector('select[aria-label="Theme"]')`);
   };
   await navigate();
   check('Four built-in themes registered', await evaluate(`document.querySelector('select[aria-label="Theme"]').options.length === 4`));
@@ -130,16 +130,22 @@ try {
       const rgb = hex => 'rgb(' + [1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)).join(', ') + ')';
       const style = sel => getComputedStyle(document.querySelector(sel));
       const activeDocument = document.querySelector('[aria-label="Documents"] [aria-current="page"]');
-      const views = Array.from(document.querySelectorAll('[aria-label="Workspace views"] button'));
+      const hasActiveUnderline = selector => {
+        const buttons = Array.from(document.querySelectorAll(selector));
+        const active = buttons.filter(button => button.matches('[aria-current="page"], [aria-pressed="true"]'));
+        return active.length === 1 && buttons.every(button => {
+          const style = getComputedStyle(button);
+          return active.includes(button)
+            ? parseFloat(style.borderBottomWidth) > 0 && style.borderBottomColor === rgb(tokens['app.accent'])
+            : parseFloat(style.borderBottomWidth) === 0;
+        });
+      };
       const checks = {
         documentSurface: getComputedStyle(activeDocument.parentElement).backgroundColor === rgb(tokens['app.surface']),
         currentDocument: getComputedStyle(activeDocument).color === rgb(tokens['app.text']),
-        viewIndicator: views.some(view => view.ariaCurrent === 'page') && views.every(view => {
-          const button = getComputedStyle(view);
-          return view.ariaCurrent === 'page'
-            ? parseFloat(button.borderBottomWidth) > 0 && button.borderBottomColor === rgb(tokens['app.accent'])
-            : parseFloat(button.borderBottomWidth) === 0;
-        }),
+        viewIndicator: hasActiveUnderline('[aria-label="Workspace views"] button'),
+        inspectorIndicator: hasActiveUnderline('[aria-label="Inspector views"] button'),
+        connectedLabel: document.querySelector('header [data-connection-status="connected"]')?.textContent === 'Connected',
         canvas: style('.react-flow').backgroundColor === rgb(tokens['canvas.background']),
         block: style('[data-id="gain"] .studio-block').backgroundColor === rgb(tokens['block.background']),
         blockText: style('[data-id="gain"] .studio-block').color === rgb(tokens['block.text']),
@@ -163,6 +169,24 @@ try {
     const screenshot = await call('Page.captureScreenshot', { format: 'png' });
     await writeFile(path.join(output, `${id}.png`), Buffer.from(screenshot.data, 'base64'));
   }
+
+  // Keep execution reachable with both sidebars expanded.
+  for (const width of [960, 800, 640]) {
+    await call('Emulation.setDeviceMetricsOverride', { width, height: 720, deviceScaleFactor: 1, mobile: false });
+    await pause(250);
+    check(`${width}: file, connection and execution controls fit`, await evaluate(`(() => {
+      const visible = [...document.querySelectorAll('header button, header summary, header [data-connection-status], [aria-label="Execution"] button')]
+        .filter(control => control.checkVisibility());
+      const labels = visible.map(control => control.ariaLabel || control.textContent.trim());
+      return ['File', 'Open...', 'Save', 'Save As...', 'Connected', 'Run', 'Stop', 'Delete session'].every(label => labels.includes(label))
+        && visible.every(control => {
+          const r = control.getBoundingClientRect();
+          return r.left >= 0 && r.right <= innerWidth
+            && control.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+        });
+    })()`));
+  }
+  await call('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false });
 
   // Real IndexedDB/localStorage and UI imports are exercised in the browser.
   const definition = { schemaVersion: 1, id: 'acceptance.midnight', name: 'Acceptance Midnight', author: 'THEME-1',
