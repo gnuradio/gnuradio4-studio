@@ -4,6 +4,7 @@ import { DesktopStatusBarContent } from '../components/desktop-status-bar';
 import { ControlPlaneDiagnostics } from '../components/control-plane-diagnostics';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
+import { handleNavigationKey, scrollHorizontally, useRevealCurrent } from '../components/navigation-scroll';
 import { StatusPill } from '../components/status-pill';
 import { StudioMark } from '../components/studio-mark';
 import { StatusBadge } from '../components/status-badge';
@@ -107,7 +108,13 @@ import { RecentDocumentsMenu } from '../features/document-file/recent-documents-
 import { useRecentDocuments } from '../features/document-file/use-recent-documents';
 
 type ConnectionStatus = 'idle' | 'loading' | 'connected' | 'error';
-type CenterViewMode = 'graph' | 'variables' | 'workspace' | 'application';
+const centerViews = [
+  { id: 'graph', label: 'Graph' },
+  { id: 'variables', label: 'Variables' },
+  { id: 'workspace', label: 'Layout Editor' },
+  { id: 'application', label: 'In-app' },
+] as const;
+type CenterViewMode = typeof centerViews[number]['id'];
 type LaunchableApplicationMode = Extract<ApplicationMode, 'new_tab' | 'popout'>;
 type PendingDestructiveAction = { type: 'close-tab'; tabId: string } | null;
 
@@ -592,6 +599,7 @@ export function StudioPage() {
   });
   const applicationTitle = application?.title?.trim() || activeTab?.document.displayName || documentName || 'Application';
   const activeCenterView: CenterViewMode = activeTabId ? centerViewByTabId[activeTabId] ?? 'graph' : 'graph';
+  const workspaceNav = useRevealCurrent<HTMLButtonElement>(activeCenterView);
   const buildWorkspacePanelEntriesForRuntime = useCallback(
     (runtime: {
       sessionId: string | null;
@@ -1605,7 +1613,7 @@ export function StudioPage() {
         </div>
       )}
       {!documentError && documentStatusMessage && (
-        <div className="shrink-0 border-b border-emerald-900 bg-emerald-950/30 px-4 py-2 text-sm text-emerald-200">
+        <div className="shrink-0 border-b border-border bg-panel px-4 py-2 text-sm text-emerald-200">
           {documentStatusMessage}
         </div>
       )}
@@ -1652,56 +1660,32 @@ export function StudioPage() {
         </aside>
 
         <section className="relative min-h-0 overflow-hidden bg-slate-950 flex flex-col">
-          <div className="h-10 shrink-0 overflow-x-auto [scrollbar-width:thin] border-b border-border bg-slate-950/80 px-3 flex items-center gap-1 [&>button]:shrink-0 [&>button]:whitespace-nowrap [&>div]:shrink-0">
-            <button
-              type="button"
-              onClick={() => executeStudioCommand('graph')}
-              className={`rounded border px-2 py-1 text-sm ${
-                activeCenterView === 'graph'
-                  ? 'border-emerald-600/70 bg-emerald-900/30 text-emerald-100'
-                  : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
-              }`}
-            >
-              Graph
-            </button>
-            <button
-              type="button"
-              onClick={() => executeStudioCommand('variables')}
-              className={`rounded border px-2 py-1 text-sm ${
-                activeCenterView === 'variables'
-                  ? 'border-emerald-600/70 bg-emerald-900/30 text-emerald-100'
-                  : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
-              }`}
-            >
-              Variables
-            </button>
-            <button
-              type="button"
-              onClick={() => executeStudioCommand('workspace')}
-              className={`rounded border px-2 py-1 text-sm ${
-                activeCenterView === 'workspace'
-                  ? 'border-emerald-600/70 bg-emerald-900/30 text-emerald-100'
-                  : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
-              }`}
-            >
-              Layout Editor
-            </button>
-            {applicationMode === 'in_app' ? (
-              <button
-                type="button"
-                onClick={() => executeStudioCommand('application')}
-                className={`rounded border px-2 py-1 text-sm ${
-                  activeCenterView === 'application'
-                    ? 'border-emerald-600/70 bg-emerald-900/30 text-emerald-100'
-                    : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
-                }`}
-              >
-                In-app
-              </button>
-            ) : null}
-            <div className="ml-auto flex items-center gap-2">
+          <div
+            ref={workspaceNav.viewport}
+            className="navigation-scroll flex h-10 shrink-0 items-center gap-2 border-b border-border bg-panel pl-1 pr-3"
+            onWheel={scrollHorizontally}
+            onKeyDown={handleNavigationKey}
+          >
+            <nav aria-label="Workspace views" className="workspace-views flex shrink-0">
+              {centerViews.map(({ id, label }) => {
+                if (id === 'application' && applicationMode !== 'in_app') return null;
+                const isActive = activeCenterView === id;
+                return (
+                  <button
+                    key={id}
+                    ref={isActive ? workspaceNav.current : null}
+                    type="button"
+                    aria-current={isActive ? 'page' : undefined}
+                    onClick={() => executeStudioCommand(id)}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </nav>
+            <div className="ml-auto flex h-full shrink-0 items-center gap-2">
               {runtimeView && activeTabId && (
-                <div className="flex items-center gap-1.5 rounded border border-slate-700 bg-slate-900/70 px-2 py-1">
+                <div className="flex max-h-full items-center gap-1.5 rounded border border-slate-700 bg-slate-900/70 px-2 py-1">
                   <StatusPill status={runtimeView.executionState} />
                   <button
                     type="button"

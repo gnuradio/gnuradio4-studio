@@ -57,12 +57,12 @@ try {
   await call('Page.addScriptToEvaluateOnNewDocument', { source: `
     const catalog = [
       { id: 'gr::blocks::basic::SignalGenerator<float32>', name: 'SignalGenerator', category: 'Basic',
-        outputs: [{ name: 'out', type: 'float32' }], parameters: [{ name: 'frequency', type: 'float32', default: 25 }, { name: 'sample_rate', type: 'float32', default: 1000 }] },
+        outputs: [{ name: 'out', type: 'float32', cardinality_kind: 'fixed' }], parameters: [{ name: 'frequency', type: 'float32', default: 25 }, { name: 'sample_rate', type: 'float32', default: 1000 }] },
       { id: 'gr::blocks::math::Multiply<float32>', name: 'Multiply', category: 'Math',
-        inputs: [{ name: 'in', type: 'float32' }], outputs: [{ name: 'out', type: 'float32' }], parameters: [{ name: 'gain', type: 'float32', default: 2 }] },
+        inputs: [{ name: 'in', type: 'float32', cardinality_kind: 'fixed' }], outputs: [{ name: 'out', type: 'float32', cardinality_kind: 'fixed' }], parameters: [{ name: 'gain', type: 'float32', default: 2 }] },
       { id: 'gr::studio::StudioSeriesSink<float32>', name: 'StudioSeriesSink', category: 'Studio',
-        inputs: [{ name: 'in', type: 'float32' }], parameters: [{ name: 'transport', type: 'string', default: 'http_poll' }] },
-      { id: 'gr::blocks::basic::MessageSink', name: 'MessageSink', category: 'Basic', inputs: [{ name: 'in', type: 'message' }] }
+        inputs: [{ name: 'in', type: 'float32', cardinality_kind: 'fixed' }], parameters: [{ name: 'transport', type: 'string', default: 'http_poll' }] },
+      { id: 'gr::blocks::basic::MessageSink', name: 'MessageSink', category: 'Basic', inputs: [{ name: 'in', type: 'message', cardinality_kind: 'fixed' }] }
     ];
     const actualFetch = window.fetch;
     window.fetch = (input, init) => {
@@ -129,7 +129,17 @@ try {
       const tokens = themeManager.store.getState().active.tokens;
       const rgb = hex => 'rgb(' + [1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)).join(', ') + ')';
       const style = sel => getComputedStyle(document.querySelector(sel));
+      const activeDocument = document.querySelector('[aria-label="Documents"] [aria-current="page"]');
+      const views = Array.from(document.querySelectorAll('[aria-label="Workspace views"] button'));
       const checks = {
+        documentSurface: getComputedStyle(activeDocument.parentElement).backgroundColor === rgb(tokens['app.surface']),
+        currentDocument: getComputedStyle(activeDocument).color === rgb(tokens['app.text']),
+        viewIndicator: views.some(view => view.ariaCurrent === 'page') && views.every(view => {
+          const button = getComputedStyle(view);
+          return view.ariaCurrent === 'page'
+            ? parseFloat(button.borderBottomWidth) > 0 && button.borderBottomColor === rgb(tokens['app.accent'])
+            : parseFloat(button.borderBottomWidth) === 0;
+        }),
         canvas: style('.react-flow').backgroundColor === rgb(tokens['canvas.background']),
         block: style('[data-id="gain"] .studio-block').backgroundColor === rgb(tokens['block.background']),
         blockText: style('[data-id="gain"] .studio-block').color === rgb(tokens['block.text']),

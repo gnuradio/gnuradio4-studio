@@ -1,3 +1,4 @@
+import { handleNavigationKey, scrollHorizontally, useRevealCurrent } from '../../../components/navigation-scroll';
 import type { GraphTab } from '../store/graphTabsStore';
 import { ThemeManager } from '../../themes/theme-manager';
 
@@ -22,60 +23,74 @@ export function GraphTabsBar({
   onOpenSessions,
   canCreate = true,
 }: GraphTabsBarProps) {
+  const { viewport, current } = useRevealCurrent<HTMLDivElement>(activeTabId);
+
   return (
-    <div className="h-10 shrink-0 border-b border-border bg-slate-950/80 px-2 flex items-center gap-2 overflow-x-auto">
-      <div className="flex items-center gap-1">
+    <div className="flex h-9 shrink-0 items-center border-b border-border bg-panelAlt px-2" onKeyDown={handleNavigationKey}>
+      <nav
+        ref={viewport}
+        aria-label="Documents"
+        className="navigation-scroll document-strip -mb-px flex h-full min-w-0 items-end self-end"
+        onWheel={scrollHorizontally}
+      >
         {tabs.map((tab) => {
           const isActive = tab.id === activeTabId;
           const linkedSession = sessionByTabId[tab.id];
           return (
             <div
               key={tab.id}
-              className={`group flex items-center gap-2 rounded border px-2 py-1 text-sm ${
-                isActive
-                  ? 'border-accent bg-selected text-slate-100'
-                  : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
-              }`}
+              ref={isActive ? current : null}
+              className="document-tab"
+              data-active={isActive}
             >
               <button
                 type="button"
                 onClick={() => onSelectTab(tab.id)}
-                className={`max-w-40 truncate text-left ${isActive ? 'font-medium' : 'font-normal'}`}
+                aria-current={isActive ? 'page' : undefined}
+                aria-description={tab.isDirty ? 'Unsaved changes' : undefined}
+                className="flex h-full items-center gap-1.5 pl-2.5 pr-1.5 text-sm"
                 title={tab.title}
               >
-                {tab.title}
-                {tab.isDirty ? ' *' : ''}
+                <span className="max-w-40 truncate">{tab.title}</span>
+                {linkedSession && (
+                  <span
+                    className="max-w-36 truncate rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-xs text-slate-200"
+                    title={`${linkedSession.sessionId} (${linkedSession.status ?? 'unknown'})`}
+                  >
+                    {linkedSession.status ?? 'linked'}
+                  </span>
+                )}
               </button>
-              {linkedSession && (
-                <span
-                  className="max-w-36 truncate rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-xs text-slate-200"
-                  title={`${linkedSession.sessionId} (${linkedSession.status ?? 'unknown'})`}
-                >
-                  {linkedSession.status ?? 'linked'}
-                </span>
-              )}
+              {tab.isDirty && <span className="document-dirty" aria-hidden="true" />}
               {tabs.length > 1 && (
                 <button
                   type="button"
                   onClick={() => onCloseTab(tab.id)}
-                  className="text-slate-400 hover:text-rose-300"
+                  className="document-close grid h-6 w-6 place-items-center rounded-sm text-slate-300"
                   aria-label={`Close ${tab.title}`}
+                  title={`Close ${tab.title}`}
                 >
-                  ×
+                  <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" aria-hidden="true">
+                    <path d="M3 3l10 10M13 3 3 13" stroke="currentColor" strokeWidth="1.5" />
+                  </svg>
                 </button>
               )}
             </div>
           );
         })}
-      </div>
+      </nav>
 
       <button
         type="button"
         onClick={onCreateTab}
         disabled={!canCreate}
-        className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-sm text-slate-200 hover:bg-slate-800"
+        aria-label="New Tab"
+        title="New Tab"
+        className="mx-1 grid h-7 w-7 shrink-0 place-items-center rounded-sm text-slate-300 hover:bg-hover hover:text-slate-100 disabled:opacity-50"
       >
-        + New Tab
+        <svg viewBox="0 0 16 16" className="h-4 w-4" fill="none" aria-hidden="true">
+          <path d="M8 2v12M2 8h12" stroke="currentColor" strokeWidth="1.5" />
+        </svg>
       </button>
 
       <div className="ml-auto" />
@@ -85,7 +100,7 @@ export function GraphTabsBar({
       {onOpenSessions && <button
         type="button"
         onClick={onOpenSessions}
-        className="rounded border border-indigo-700/70 bg-indigo-900/30 px-2 py-1 text-sm text-indigo-200 hover:bg-indigo-800/40"
+        className="ml-2 shrink-0 rounded border border-indigo-700/70 bg-indigo-900/30 px-2 py-1 text-sm text-indigo-200 hover:bg-indigo-800/40"
       >
         Sessions
       </button>}
