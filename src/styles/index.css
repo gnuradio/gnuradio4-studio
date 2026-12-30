@@ -40,6 +40,80 @@ html:not([data-theme-ready]) #root { visibility: hidden; }
 button:disabled, select:disabled { cursor: not-allowed; }
 input[type='checkbox'], input[type='range'] { accent-color: var(--theme-app-accent); }
 
+/* Keep the strip's baseline visible beneath the scrollable documents. */
+.navigation-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+.document-strip { scrollbar-width: none; }
+.navigation-scroll button:focus-visible { outline-offset: -3px; }
+
+.document-tab {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 2rem;
+  padding-right: 4px;
+  border: 1px solid transparent;
+  color: var(--theme-app-textSecondary);
+}
+.document-tab[data-active='true'] {
+  background: var(--theme-app-surface);
+  border-color: var(--theme-app-border);
+  border-bottom: none;
+  padding-bottom: 1px;
+  border-radius: 4px 4px 0 0;
+  color: var(--theme-app-text);
+}
+.document-tab[data-active='false'] + .document-tab[data-active='false']::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  height: 1rem;
+  border-left: 1px solid var(--theme-app-border);
+}
+.document-tab[data-active='false']:hover {
+  background: color-mix(in srgb, var(--theme-app-hover) 50%, transparent) padding-box;
+}
+.document-close:hover {
+  background: var(--theme-app-hover);
+  color: var(--theme-app-text);
+}
+.document-dirty {
+  width: 7px;
+  height: 7px;
+  margin-inline: 4px;
+  background: currentColor;
+  border-radius: 50%;
+}
+@media (hover: hover) and (pointer: fine) {
+  .document-dirty:has(+ .document-close) {
+    position: absolute;
+    right: 12px;
+    margin: 0;
+    pointer-events: none;
+  }
+  .document-tab:is(:hover, :has(:focus-visible)) .document-dirty:has(+ .document-close) { visibility: hidden; }
+  .document-tab:not(:hover, :has(:focus-visible)) .document-dirty + .document-close svg { visibility: hidden; }
+}
+
+.workspace-views { max-height: 100%; }
+.workspace-views button {
+  height: 2rem;
+  max-height: 100%;
+  padding: 0 10px 2px;
+  white-space: nowrap;
+  color: var(--theme-app-textSecondary);
+}
+.workspace-views button:hover { background: color-mix(in srgb, var(--theme-app-hover) 50%, transparent); }
+.workspace-views button[aria-current] {
+  color: var(--theme-app-text);
+  padding-bottom: 0;
+  border-bottom: 2px solid var(--theme-app-accent);
+}
+
 /* A continuous properties inspector, with theme-aware controls and disclosures. */
 .inspector-section {
   min-width: 0;

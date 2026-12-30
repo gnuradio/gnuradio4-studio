@@ -71,7 +71,10 @@ async function connect(profile, child) {
   let seq = 0;
   socket.onmessage = ({ data }) => {
     const message = JSON.parse(data);
-    if (message.method === 'Page.javascriptDialogOpening') void call('Page.handleJavaScriptDialog', { accept: true });
+    if (message.method === 'Page.javascriptDialogOpening') {
+      // Accepting beforeunload may destroy the target before CDP can reply. stop() verifies exit.
+      socket.send(JSON.stringify({ id: ++seq, method: 'Page.handleJavaScriptDialog', params: { accept: true } }));
+    }
     if (!message.id) return;
     const item = pending.get(message.id);
     if (!item) return;
@@ -111,11 +114,130 @@ const imports = `
 `;
 const state = `(async()=>JSON.stringify((await import('/src/features/graph-tabs/store/graphTabsStore.ts')).useGraphTabsStore.getState().tabs.map(t => ({name:t.title, dirty:t.document.isDirty, text:t.snapshot.nodes[0]?.parameters.text.value}))))()`;
 async function ready(cdp) {
-  await cdp.waitFor(`document.body.innerText.includes('+ New Tab')`);
+  await cdp.waitFor(`!!document.querySelector('button[aria-label="New Tab"]')`);
   await cdp.waitFor(`(async()=>{ const m=await import('/src/features/graph-tabs/store/graphTabsStore.ts'); return m.useGraphTabsStore.getState().initialized; })()`);
   // Let Vite finish dependency discovery before issuing file-picker actions.
   await pause(500);
 }
+async function checkSessionBadgeGrowth({ evaluate, waitFor, call }, documents, plus, scrollAway) {
+  // Hold the details response until the linked tab is no longer selected.
+  await evaluate(`(() => {
+    const request = window.fetch;
+    const demo = {id:'demo',name:'Demo',state:'running',created_at:'',updated_at:'',last_error:null};
+    let release;
+    const details = new Promise(resolve => { release = resolve; });
+    window.fetch = async (input, init) => {
+      const path = new URL(typeof input === 'string' ? input : input.url, location.href).pathname;
+      if (path === '/api/sessions') return Response.json([demo]);
+      if (path === '/api/sessions/demo') {
+        window.releaseDetails = release;
+        await details;
+        return Response.json(demo);
+      }
+      return request(input, init);
+    };
+    window.restoreFetch = () => {
+      window.fetch = request;
+      delete window.releaseDetails;
+      delete window.restoreFetch;
+    };
+  })()`);
+  const click = async (label) => {
+    const button = `Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === '${label}')`;
+    await waitFor(`!!${button}`);
+    await evaluate(`${button}.click()`);
+  };
+  await click('Sessions');
+  await click(scrollAway ? 'Move To Active Tab' : 'Link To Active Tab');
+  await waitFor(`!!window.releaseDetails && ${documents}.querySelector('[aria-current]').textContent.includes('linked')`);
+  await click('Close');
+  await evaluate(`${plus}.click()`);
+  const previous = `${documents}.querySelector('[aria-current]').parentElement.previousElementSibling`;
+  const bounds = `(() => {
+    const strip = ${documents};
+    const active = strip.querySelector('[aria-current]').parentElement;
+    const close = active.querySelector('button[aria-label^="Close "]');
+    const { left, right } = strip.getBoundingClientRect();
+    const inside = el => {
+      const r = el.getBoundingClientRect();
+      return r.left >= left - 1 && r.right <= right + 1;
+    };
+    return { tab: inside(active), close: inside(close), width: active.previousElementSibling.getBoundingClientRect().width, scroll: strip.scrollLeft };
+  })()`;
+  await waitFor(`${previous}.textContent.includes('linked') && ${bounds}.tab`);
+  const before = await evaluate(bounds);
+  if (scrollAway) {
+    const point = await evaluate(`(() => {
+      const r = ${documents}.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })()`);
+    await call('Input.dispatchMouseEvent', { type: 'mouseWheel', ...point, deltaX: 0, deltaY: -before.scroll });
+    await waitFor(`${documents}.scrollLeft === 0 && !${bounds}.tab`);
+  }
+  await evaluate('window.releaseDetails()');
+  await waitFor(`${previous}.textContent.includes('running')`);
+  await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))');
+  const after = await evaluate(bounds);
+  await evaluate('window.restoreFetch()');
+  assert.ok(after.width > before.width, 'The preceding session badge grew');
+  if (scrollAway) {
+    assert.equal(after.scroll, 0, 'Badge growth preserves manual scrolling');
+    checks.push('A delayed session update respects manual wheel scrolling away from the selection.');
+    return;
+  }
+  assert.ok(after.close, 'The selected document close control stays inside the strip after badge growth');
+  assert.ok(after.tab, 'The whole selected document stays inside the strip after badge growth');
+  checks.push('Delayed session badge growth keeps the current document and close control visible at 720px.');
+}
+async function checkNavigation(cdp, native = false) {
+  const { evaluate, waitFor, call } = cdp;
+  const documents = `document.querySelector('[aria-label="Documents"]')`;
+  const views = `document.querySelector('[aria-label="Workspace views"]')`;
+  const current = (region) => `${region}.querySelector('button[aria-current="page"]')`;
+  const hasTabs = (n) => `(async()=>{ ${imports} return tabs.getState().tabs.length === ${n}; })()`;
+  const first = `${documents}.querySelector('button')`;
+  const firstSelected = `${current(documents)} === ${first}`;
+  const activate = async (target) => {
+    await evaluate(`${target}.focus()`);
+    const key = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
+    await call('Input.dispatchKeyEvent', { type: 'keyDown', ...key, text: '\r', unmodifiedText: '\r' });
+    await call('Input.dispatchKeyEvent', { type: 'keyUp', ...key });
+  };
+
+  await activate(`Array.from(${views}.querySelectorAll('button')).find(b => b.textContent === 'Variables')`);
+  await waitFor(`${current(views)}.textContent === 'Variables'`);
+  const plus = `document.querySelector('button[aria-label="New Tab"]')`;
+  await activate(plus);
+  await waitFor(hasTabs(2));
+  await waitFor(`${current(views)}.textContent === 'Graph'`);
+  // Use the actual window size. Changing Electron's emulated viewport can reload the renderer.
+  let total = await evaluate(`Math.ceil(innerWidth / ${first}.offsetWidth) + 1`);
+  for (let i = 3; i <= total; i++) {
+    await evaluate(`${plus}.click()`);
+    await waitFor(hasTabs(i));
+  }
+  await waitFor(`(() => {
+    const strip = ${documents}.getBoundingClientRect();
+    const active = ${current(documents)}.getBoundingClientRect();
+    return ${documents}.scrollLeft > 0 && active.left >= strip.left && active.right <= strip.right;
+  })()`);
+  if (!native) {
+    await checkSessionBadgeGrowth(cdp, documents, plus, false);
+    await checkSessionBadgeGrowth(cdp, documents, plus, true);
+    total += 2;
+  }
+  await activate(first);
+  await waitFor(`${firstSelected} && ${current(views)}.textContent === 'Variables'`);
+  for (let i = total - 1; i >= 1; i--) {
+    await evaluate(`Array.from(${documents}.querySelectorAll('button[aria-label^="Close "]')).at(-1).click()`);
+    await waitFor(hasTabs(i));
+    assert.ok(await evaluate(firstSelected), 'Closing another document preserves selection');
+  }
+  await activate(`${views}.querySelector('button')`);
+  await waitFor(`${current(views)}.textContent === 'Graph'`);
+  checks.push('Keyboard activation, per-document views, new and close controls, and overflowing document selection.');
+}
+
 async function prepare(cdp, native) {
   await cdp.evaluate(`(async () => { ${imports}
     const s = tabs.getState();
@@ -176,10 +298,11 @@ async function checkRecentMenus(cdp, native) {
   if (native) {
     for (let i=0;i<50;i++) {
       before=await nativeMenu();
-      if (before.files.length===10 && before.files[0].startsWith(expected[0])) break;
+      if (before.enabled && before.files.length===10 && before.files[0].startsWith(expected[0])) break;
       await pause(50);
     }
     assert.deepEqual(before.files.map(label=>label.split(' — ')[0]),expected);
+    assert.ok(before.enabled, 'The native editor must be focused before opening recent documents.');
     await nativeMenu('recent',9);
   } else {
     await showBrowserMenu();
@@ -250,6 +373,9 @@ try {
   const browser = () => launch(chrome,['--headless=new','--no-sandbox','--disable-gpu',`--user-data-dir=${chromeProfile}`,'--remote-debugging-port=0','about:blank']);
   let child=await browser(); let cdp=await connect(chromeProfile,child);
   await cdp.call('Page.navigate',{url:origin}); await ready(cdp);
+  await cdp.call('Emulation.setDeviceMetricsOverride', { width: 720, height: 700, deviceScaleFactor: 1, mobile: false });
+  await checkNavigation(cdp);
+  await cdp.call('Emulation.clearDeviceMetricsOverride');
   await prepare(cdp,false);
   await cdp.waitFor(`(async()=>{ ${imports} return tabs.getState().tabs[0].document.isDirty; })()`);
   // Close immediately after the edit: exercise final checkpoint without waiting for the debounce.
@@ -259,6 +385,7 @@ try {
   await cdp.call('Page.navigate',{url:origin}); await ready(cdp);
   await cdp.waitFor(`(async()=>{ ${imports} return tabs.getState().tabs[0].snapshot.nodes[0]?.parameters.text.value==='unsaved recovered text'; })()`);
   await cdp.waitFor(`document.body.innerText.includes('unsaved recovered text')`);
+  await cdp.waitFor(`document.querySelector('[aria-label="Documents"] [aria-current][aria-description="Unsaved changes"]')?.title === 'restored.gr4s'`);
   let restored=JSON.parse(await cdp.evaluate(state));
   assert.equal(restored.length,2); assert.equal(restored[0].name,'restored.gr4s'); assert.equal(restored[0].dirty,true);
   assert.equal(await cdp.evaluate(`(async()=>{ ${imports} return tabs.getState().activeTabId===tabs.getState().tabs[0].id; })()`),true);
@@ -308,6 +435,7 @@ try {
   const electron=()=>launch(path.join(repo,'node_modules/electron/dist/electron'),['--no-sandbox','--disable-gpu','--remote-debugging-port=0',harness]);
   child=await electron(); cdp=await connect(nativeProfile,child); await ready(cdp);
   const firstOrigin=await cdp.evaluate('location.origin');
+  await checkNavigation(cdp, true);
   await prepare(cdp,true);
   await cdp.waitFor(`(async()=>{ ${imports} return tabs.getState().tabs[0].document.isDirty; })()`);
   await stop(child,cdp,true);
@@ -317,6 +445,7 @@ try {
   const secondOrigin=await cdp.evaluate('location.origin'); assert.notEqual(firstOrigin,secondOrigin);
   await cdp.waitFor(`(async()=>{ ${imports} return tabs.getState().tabs[0].snapshot.nodes[0]?.parameters.text.value==='unsaved recovered text'; })()`);
   await cdp.waitFor(`document.body.innerText.includes('unsaved recovered text')`);
+  await cdp.waitFor(`document.querySelector('[aria-label="Documents"] [aria-current][aria-description="Unsaved changes"]')?.title === 'restored.gr4s'`);
   restored=JSON.parse(await cdp.evaluate(state)); assert.equal(restored.length,2); assert.equal(restored[0].dirty,true);
   assert.equal(await cdp.evaluate(`(async()=>{ ${imports} return tabs.getState().activeTabId===tabs.getState().tabs[0].id; })()`),true);
   const saveResult=await cdp.evaluate(`(async()=>{ ${imports} const t=tabs.getState().tabs[0]; return {result:await persistence().saveCurrentDocument(t.document,t.snapshot,capabilities()),document:t.document,location:location.href}; })()`);
