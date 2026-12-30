@@ -5,7 +5,6 @@ import { ControlPlaneDiagnostics } from '../components/control-plane-diagnostics
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { handleNavigationKey, scrollHorizontally, useRevealCurrent } from '../components/navigation-scroll';
-import { StatusPill } from '../components/status-pill';
 import { StudioMark } from '../components/studio-mark';
 import { StatusBadge } from '../components/status-badge';
 import { WasmBackendPill } from '../components/wasm-backend-pill';
@@ -1487,19 +1486,23 @@ export function StudioPage() {
     <div className="h-screen overflow-hidden bg-slate-900 text-slate-100 flex flex-col">
       {isRecentDocumentsOpen && <RecentDocumentsDialog history={recentDocuments} error={documentError}
         onOpen={handleOpenCommand} onClose={() => setIsRecentDocumentsOpen(false)} />}
-      {!desktopMenus && <header className="h-16 shrink-0 border-b border-cyan-950/70 bg-slate-950/92 px-4 flex items-center justify-between gap-4 shadow-sm">
-        <div className="min-w-0 flex items-center gap-3">
-          <StudioMark className="h-9 w-9 shrink-0" />
-          <div className="min-w-0">
-            <h1 className="text-xl font-semibold tracking-[0.22em] uppercase text-slate-100">gr4-studio</h1>
-          </div>
+      {!desktopMenus && <header
+        className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-2 border-b border-border/60 bg-panel px-3"
+        onKeyDown={handleNavigationKey}
+      >
+        <div className="flex shrink-0 items-center gap-2">
+          <StudioMark className="h-6 w-6" />
+          <h1 className="hidden text-base font-semibold sm:block">GR4 Studio</h1>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex shrink-0 items-center border-l border-border/60 pl-2">
           <details data-file-menu className="relative">
-            <summary className="cursor-pointer list-none rounded border border-slate-600 bg-slate-800 px-2 py-1 text-sm text-slate-200 hover:bg-slate-700">
+            <summary className="toolbar-button cursor-pointer list-none">
               File
+              <svg viewBox="0 0 12 12" className="h-3 w-3" fill="none" aria-hidden="true">
+                <path d="m2.5 4 3.5 3.5L9.5 4" stroke="currentColor" strokeWidth="1.5" />
+              </svg>
             </summary>
-            <div className="absolute right-0 z-40 mt-1 max-h-[calc(100dvh-6rem)] w-64 overflow-y-auto rounded border border-slate-700 bg-slate-900 p-1 shadow-lg [&_button]:font-normal">
+            <div className="absolute left-0 z-40 mt-1 max-h-[calc(100dvh-6rem)] w-64 overflow-y-auto rounded border border-slate-700 bg-slate-900 p-1 shadow-lg [&_button]:font-normal">
               <button
                 type="button"
                 onClick={() => executeStudioCommand('new')}
@@ -1554,8 +1557,8 @@ export function StudioPage() {
             type="button"
             onClick={() => executeStudioCommand('open')}
             disabled={busy}
-            title={openTooltip}
-            className="rounded border border-slate-600 bg-slate-800 px-2 py-1 text-sm text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+            title={`${openTooltip} (Ctrl/⌘+O)`}
+            className="toolbar-button"
           >
             Open...
           </button>
@@ -1563,8 +1566,8 @@ export function StudioPage() {
             type="button"
             onClick={() => executeStudioCommand('save')}
             disabled={busy || !saveEnabled}
-            title={saveTooltip}
-            className="rounded border border-slate-600 bg-slate-800 px-2 py-1 text-sm text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+            title={`${saveTooltip} (Ctrl/⌘+S)`}
+            className="toolbar-button"
           >
             Save
           </button>
@@ -1572,16 +1575,18 @@ export function StudioPage() {
             type="button"
             onClick={() => executeStudioCommand('saveAs')}
             disabled={busy || !activeTabId}
-            title={saveAsTooltip}
-            className="rounded border border-slate-600 bg-slate-800 px-2 py-1 text-sm text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+            title={`${saveAsTooltip} (Ctrl/⌘+Shift+S)`}
+            className="toolbar-button"
           >
             Save As...
           </button>
+        </div>
+        <div className="ml-auto flex min-w-0 max-w-full items-center gap-3 text-xs text-slate-300">
           {isControlPlaneWasmEnabled() ? (
             <WasmBackendPill />
           ) : (
             <span
-              className="rounded-full border border-slate-600 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200"
+              className="truncate"
               title={transportDiagnosticsTitle}
             >
               {backendEndpointLabel}
@@ -1661,82 +1666,85 @@ export function StudioPage() {
 
         <section className="relative min-h-0 overflow-hidden bg-slate-950 flex flex-col">
           <div
-            ref={workspaceNav.viewport}
-            className="navigation-scroll flex h-10 shrink-0 items-center gap-2 border-b border-border bg-panel pl-1 pr-3"
-            onWheel={scrollHorizontally}
+            className="flex min-h-9 shrink-0 flex-wrap items-center gap-x-2 border-b border-border bg-panel pl-1 pr-2"
             onKeyDown={handleNavigationKey}
           >
-            <nav aria-label="Workspace views" className="workspace-views flex shrink-0">
-              {centerViews.map(({ id, label }) => {
-                if (id === 'application' && applicationMode !== 'in_app') return null;
-                const isActive = activeCenterView === id;
-                return (
-                  <button
-                    key={id}
-                    ref={isActive ? workspaceNav.current : null}
-                    type="button"
-                    aria-current={isActive ? 'page' : undefined}
-                    onClick={() => executeStudioCommand(id)}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-            </nav>
-            <div className="ml-auto flex h-full shrink-0 items-center gap-2">
-              {runtimeView && activeTabId && (
-                <div className="flex max-h-full items-center gap-1.5 rounded border border-slate-700 bg-slate-900/70 px-2 py-1">
-                  <StatusPill status={runtimeView.executionState} />
-                  <button
-                    type="button"
-                    onClick={() => executeStudioCommand('run')}
-                    disabled={!canRun}
-                    title={runButtonTitle(runtimeView.runIntent)}
-                    className="h-6 w-6 rounded border border-emerald-700/70 bg-emerald-900/35 text-emerald-200 hover:bg-emerald-800/45 disabled:opacity-50"
-                  >
-                    <svg viewBox="0 0 16 16" className="mx-auto h-3.5 w-3.5 fill-current" aria-hidden="true">
-                      <path d="M4 2.5v11l8-5.5z" />
-                    </svg>
-                  </button>
-                  {applicationMode !== 'in_app' && (
+            <div ref={workspaceNav.viewport} className="navigation-scroll max-w-full" onWheel={scrollHorizontally}>
+              <nav aria-label="Workspace views" className="view-navigation">
+                {centerViews.map(({ id, label }) => {
+                  if (id === 'application' && applicationMode !== 'in_app') return null;
+                  const isActive = activeCenterView === id;
+                  return (
                     <button
+                      key={id}
+                      ref={isActive ? workspaceNav.current : null}
                       type="button"
-                      onClick={() => executeStudioCommand('openDisplay')}
-                      disabled={!canOpenDisplay}
-                      title="Open display"
-                      className="h-6 w-6 rounded border border-cyan-700/70 bg-cyan-900/35 text-cyan-200 hover:bg-cyan-800/45 disabled:opacity-50"
+                      aria-current={isActive ? 'page' : undefined}
+                      onClick={() => executeStudioCommand(id)}
                     >
-                      <svg viewBox="0 0 16 16" className="mx-auto h-3.5 w-3.5 fill-current" aria-hidden="true">
-                        <path d="M2.5 3.5h11v7h-11zM4 12h8v1H4z" />
-                      </svg>
+                      {label}
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => executeStudioCommand('stop')}
-                    disabled={!canStop}
-                    title="Stop"
-                    className="h-6 w-6 rounded border border-amber-700/70 bg-amber-900/35 text-amber-200 hover:bg-amber-800/45 disabled:opacity-50"
-                  >
-                    <svg viewBox="0 0 16 16" className="mx-auto h-3.5 w-3.5 fill-current" aria-hidden="true">
-                      <rect x="3.5" y="3.5" width="9" height="9" rx="1" />
-                    </svg>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => executeStudioCommand('deleteSession')}
-                    disabled={!canDeleteSession}
-                    title="Delete session"
-                    aria-label="Delete session"
-                    className="h-6 w-6 rounded border border-rose-700/70 bg-rose-900/35 text-rose-200 hover:bg-rose-800/45 disabled:opacity-50"
-                  >
-                    <svg viewBox="0 0 16 16" className="mx-auto h-3.5 w-3.5 fill-current" aria-hidden="true">
-                      <path d="M6 2.5h4l.6 1.5H13v1H3v-1h2.4zM4.5 6h7l-.6 7.3a1 1 0 0 1-1 .9H6.1a1 1 0 0 1-1-.9z" />
-                    </svg>
-                  </button>
-                </div>
-              )}
+                  );
+                })}
+              </nav>
             </div>
+            {runtimeView && activeTabId && (
+              <div role="group" aria-label="Execution" className="ml-auto flex items-center">
+                <span className="toolbar-status mr-2 capitalize" data-runtime-status={runtimeView.executionState} aria-live="polite">
+                  {runtimeView.executionState}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => executeStudioCommand('run')}
+                  disabled={!canRun}
+                  aria-label="Run"
+                  title={runButtonTitle(runtimeView.runIntent)}
+                  className="toolbar-button toolbar-icon text-emerald-200"
+                >
+                  <svg viewBox="0 0 16 16" className="h-4 w-4 fill-current" aria-hidden="true">
+                    <path d="M4 2.5v11l8-5.5z" />
+                  </svg>
+                </button>
+                {applicationMode !== 'in_app' && (
+                  <button
+                    type="button"
+                    onClick={() => executeStudioCommand('openDisplay')}
+                    disabled={!canOpenDisplay}
+                    aria-label="Open display"
+                    title="Open display"
+                    className="toolbar-button toolbar-icon text-cyan-200"
+                  >
+                    <svg viewBox="0 0 16 16" className="h-4 w-4 fill-current" aria-hidden="true">
+                      <path d="M2.5 3.5h11v7h-11zM4 12h8v1H4z" />
+                    </svg>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => executeStudioCommand('stop')}
+                  disabled={!canStop}
+                  aria-label="Stop"
+                  title="Stop"
+                  className="toolbar-button toolbar-icon text-amber-200"
+                >
+                  <svg viewBox="0 0 16 16" className="h-4 w-4 fill-current" aria-hidden="true">
+                    <rect x="3.5" y="3.5" width="9" height="9" rx="1" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => executeStudioCommand('deleteSession')}
+                  disabled={!canDeleteSession}
+                  title="Delete session"
+                  aria-label="Delete session"
+                  className="toolbar-button toolbar-icon text-rose-200"
+                >
+                  <svg viewBox="0 0 16 16" className="h-4 w-4 fill-current" aria-hidden="true">
+                    <path d="M6 2.5h4l.6 1.5H13v1H3v-1h2.4zM4.5 6h7l-.6 7.3a1 1 0 0 1-1 .9H6.1a1 1 0 0 1-1-.9z" />
+                  </svg>
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="relative min-h-0 flex-1 overflow-hidden">

@@ -19,7 +19,7 @@ export function SidePanelToggleButton({
       onClick={onClick}
       aria-label={label}
       title={label}
-      className={`h-6 w-6 shrink-0 rounded border border-slate-700 bg-slate-900 text-slate-300 hover:border-accent hover:text-slate-100 transition ${className}`}
+      className={`toolbar-button toolbar-icon text-slate-300 hover:text-slate-100 ${className}`}
     >
       <svg viewBox="0 0 16 16" className="mx-auto h-3.5 w-3.5" fill="none" aria-hidden="true">
         <path d={path} stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />

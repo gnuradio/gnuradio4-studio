@@ -42,15 +42,15 @@ export function ThemeManager() {
   }
 
   return (
-    <details ref={panel} className="shrink-0" onKeyDown={(event) => {
+    <details ref={panel} className="relative shrink-0" onKeyDown={(event) => {
       event.stopPropagation();
       if (event.key === 'Escape') {
         event.currentTarget.open = false;
         event.currentTarget.querySelector('summary')?.focus();
       }
     }}>
-      <summary className={`${button} cursor-pointer list-none`}>Appearance</summary>
-      <section aria-label="Appearance" className="fixed right-4 top-28 z-50 max-h-[70vh] w-80 overflow-auto rounded-lg border border-slate-600 bg-slate-900 p-4 text-sm text-slate-100 shadow-xl">
+      <summary className="toolbar-button cursor-pointer list-none">Appearance</summary>
+      <section aria-label="Appearance" className="absolute right-0 top-full z-50 mt-1 max-h-[70vh] w-80 max-w-[calc(100vw-7rem)] overflow-auto rounded-lg border border-slate-600 bg-slate-900 p-4 text-sm text-slate-100 shadow-xl">
         <h2 className="mb-3 text-lg font-semibold">Appearance</h2>
         <fieldset disabled={busy} className="space-y-3">
           <label className="block">

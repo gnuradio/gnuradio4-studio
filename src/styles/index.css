@@ -34,11 +34,52 @@ html:not([data-theme-ready]) #root { visibility: hidden; }
 }
 
 ::selection { background: var(--theme-app-selected); color: var(--theme-app-text); }
-[data-runtime-status='running'] { color: var(--theme-state-running); }
-[data-runtime-status='stopped'] { color: var(--theme-state-stopped); }
 
 button:disabled, select:disabled { cursor: not-allowed; }
 input[type='checkbox'], input[type='range'] { accent-color: var(--theme-app-accent); }
+
+/* Application commands share one surface and an inset focus outline. */
+.toolbar-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 1.75rem;
+  padding-inline: 8px;
+  border-radius: 3px;
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+}
+.toolbar-icon { width: 1.75rem; padding: 0; }
+.toolbar-button:not(:disabled):hover,
+details[open] > summary.toolbar-button { background: var(--theme-app-hover); }
+.toolbar-button:disabled { color: var(--theme-app-disabled); }
+.toolbar-icon:disabled { opacity: 0.55; }
+.toolbar-button:focus-visible { outline-offset: -2px; }
+
+.toolbar-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  font-size: var(--font-size-xs);
+  color: var(--theme-app-textSecondary);
+}
+.toolbar-status::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+[data-connection-status='connected']::before { background: var(--theme-state-success); }
+[data-connection-status='loading']::before { background: var(--theme-state-warning); }
+[data-runtime-status='running'] { color: var(--theme-state-running); }
+[data-runtime-status='stopped'] { color: var(--theme-state-stopped); }
+.toolbar-status[data-runtime-status='ready'] { color: var(--theme-state-info); }
+.toolbar-status[data-runtime-status='error'],
+[data-connection-status='error'] { color: var(--theme-state-error); }
 
 /* Keep the strip's baseline visible beneath the scrollable documents. */
 .navigation-scroll {
@@ -99,20 +140,31 @@ input[type='checkbox'], input[type='range'] { accent-color: var(--theme-app-acce
   .document-tab:not(:hover, :has(:focus-visible)) .document-dirty + .document-close svg { visibility: hidden; }
 }
 
-.workspace-views { max-height: 100%; }
-.workspace-views button {
+.view-navigation { display: flex; }
+.view-navigation button:focus-visible { outline-offset: -3px; }
+.view-navigation button {
   height: 2rem;
-  max-height: 100%;
   padding: 0 10px 2px;
   white-space: nowrap;
   color: var(--theme-app-textSecondary);
 }
-.workspace-views button:hover { background: color-mix(in srgb, var(--theme-app-hover) 50%, transparent); }
-.workspace-views button[aria-current] {
+.view-navigation button:hover { background: color-mix(in srgb, var(--theme-app-hover) 50%, transparent); }
+.view-navigation button:is([aria-current], [aria-pressed='true']) {
   color: var(--theme-app-text);
   padding-bottom: 0;
   border-bottom: 2px solid var(--theme-app-accent);
 }
+
+@media (max-width: 900px) {
+  .view-navigation button { padding-inline: 6px; }
+}
+
+/* Native disclosures preserve keyboard and nested category behavior. */
+.catalog-tree details[open] > summary > svg { transform: rotate(90deg); }
+.catalog-tree :is(summary, button):hover { background: var(--theme-app-hover); }
+.catalog-tree button[draggable] { cursor: grab; }
+.catalog-tree button[draggable]:active { cursor: grabbing; }
+.catalog-variant:hover { outline: 1px solid var(--theme-app-textSecondary); }
 
 /* A continuous properties inspector, with theme-aware controls and disclosures. */
 .inspector-section {

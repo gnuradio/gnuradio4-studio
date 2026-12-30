@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { formatMegabytes } from '../lib/utils/ui-formatting';
 import {
   controlPlaneWasmBinaryUrl,
   getControlPlaneWasmBinarySize,
@@ -6,7 +7,6 @@ import {
   isCrossOriginIsolated,
   subscribeToControlPlaneWasmBinarySize,
 } from '../lib/wasm/control-plane-wasm';
-import { formatMegabytes } from '../lib/utils/ui-formatting';
 
 // Takes the place of the backend endpoint label when the control plane runs in-process.
 // Connection health stays with the status badge next to it; this only identifies the backend.
@@ -26,16 +26,16 @@ export function WasmBackendPill({ className = '' }: { className?: string }) {
   const title = [
     'Control plane: in-process WASM module',
     `Module: ${moduleUrl}`,
-    `Binary: ${binaryUrl}${binarySizeBytes === null ? '' : ` (${binarySizeBytes.toLocaleString()} bytes)`}`,
+    `Binary: ${binaryUrl}${binarySizeBytes === null ? '' : ` (${formatMegabytes(binarySizeBytes)}, ${binarySizeBytes.toLocaleString()} bytes)`}`,
     `Cross-origin isolated: ${isCrossOriginIsolated() ? 'yes' : 'no'}`,
   ].join('\n');
 
   return (
     <span
       title={title}
-      className={`rounded-full border border-slate-600 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200 ${className}`}
+      className={`truncate ${className}`}
     >
-      {binarySizeBytes === null ? 'WASM' : `WASM: ${formatMegabytes(binarySizeBytes)}`}
+      WASM
     </span>
   );
 }
