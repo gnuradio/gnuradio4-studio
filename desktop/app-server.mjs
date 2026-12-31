@@ -6,6 +6,11 @@ import { request as httpsRequest } from 'node:https';
 import path from 'node:path';
 import { DESKTOP_CONTENT_SECURITY_POLICY } from './content-security-policy.mjs';
 
+// The renderer profile takes precedence over installed packages, regardless of backend.
+export function profileExtensions(userData) {
+  return path.join(userData, 'extensions');
+}
+
 const APP_API_BASE_PATH = '/api';
 
 function sleep(ms) {
@@ -285,6 +290,13 @@ async function serveStaticAsset(req, res, staticRoot) {
   const relativePath = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
   const resolvedPath = path.resolve(staticRoot, relativePath);
   const normalizedRoot = path.resolve(staticRoot);
+  // Prefix extensions are siblings of index.html. Only the verified asset
+  // handler may serve them, including on case-insensitive filesystems.
+  const first = path.relative(normalizedRoot, resolvedPath).split(path.sep)[0];
+  if (first.toLowerCase() === 'extensions') {
+    res.writeHead(404).end();
+    return;
+  }
 
   if (
     !resolvedPath.startsWith(`${normalizedRoot}${path.sep}`) &&

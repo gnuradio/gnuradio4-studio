@@ -109,19 +109,17 @@ to executable schema 2 packages. Reload Studio to apply the updated index.
 ## Author in Studio
 
 1. Add the native block from **Block Catalog** and connect it in the graph.
-2. Open **Layout Editor** and choose the block. For a new producer
+2. In **Design** → **Instrument Library** → **Visualizations**, choose the view and then the block. For a new producer
    declaration, choose the transport and review the contracts. If packages
    disagree on that transport, choose a contract from the listed providers.
-   Choose a compatible visualization and click **Accept stream and add
+   Click **Accept stream and add
    visualization**. Studio saves unambiguous contracts and any conflicting
    contracts you resolved before accepting.
 3. Choose another association and click **Add visualization** to add a
-   different view. Use **Duplicate visualization** for another copy of a
-   panel. Drag the panes and use **Plot Style…** to edit each copy.
+   different view. Select an instrument under **Bound Instruments** and use **Duplicate** for another copy. Drag the panes and use **Plot style** to edit each copy.
 4. Save the `.gr4s` document, then run and open the application display.
 
-To extend a saved producer, select **Transport contract to add** in
-Layout Editor. Choose a contract if the providers disagree, then click
+To extend a saved producer, open **Design** → **Instrument Library** → **Advanced** → **Transport contracts…** and choose the block and transport. Choose a contract if the providers disagree, then click
 **Add transport contract**. This adds only the selected transport and
 preserves the saved contracts and panels. Set the block's `transport`
 parameter in Block Properties to switch the active transport.

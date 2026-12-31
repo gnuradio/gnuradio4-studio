@@ -7,7 +7,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { probeBackendReady, startDesktopAppServer } from './app-server.mjs';
+import { probeBackendReady, profileExtensions, startDesktopAppServer } from './app-server.mjs';
 import { createBackendConsoleBuffer, BACKEND_CONSOLE_MAX_CHARACTERS } from './backend-console.mjs';
 import { readBackendLogTail, sanitizeBackendLogText } from './backend-diagnostics.mjs';
 import { normalizeBackendUrl, parseLaunchArgs, resolveDisplayApplicationUrl } from './launch-args.mjs';
@@ -712,10 +712,13 @@ async function resolveWindowStartUrl(runtimeConfig) {
   }
 
   if (!desktopAppServer) {
+    const prefix = await discoverInstallPrefix();
+    const roots = [profileExtensions(app.getPath('userData'))];
+    if (prefix) roots.push(path.join(prefix, 'share', 'gr4-studio', 'extensions'));
     desktopAppServer = await startDesktopAppServer({
       backendBaseUrl: runtimeConfig.controlPlaneBaseUrl,
       staticRoot: app.getAppPath(),
-      extensionRoot: path.join(app.getPath('userData'), 'extensions'),
+      extensionRoot: roots,
     });
     logDesktop(`Desktop app server listening at ${desktopAppServer.origin}`);
   }

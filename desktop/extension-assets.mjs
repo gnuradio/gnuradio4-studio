@@ -27,6 +27,34 @@ function verify(bytes, expected) {
   if (!expected || createHash('sha256').update(bytes).digest('hex') !== expected) throw Error('Unapproved extension contents.');
 }
 
+// Resolve an entire package from one root. A profile selection shadows all
+// versions of the same ID in the prefix, even if its files later go missing.
+async function desktopCatalog(roots) {
+  const sources = new Map();
+  const enabled = [];
+  for (const directory of roots) {
+    let root, data;
+    try {
+      root = await realpath(directory);
+      data = await readAsset(root, 'index.json', jsonLimit);
+    } catch (error) {
+      if (error.code === 'ENOENT') continue;
+      throw error;
+    }
+    const index = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data));
+    if (index?.schemaVersion !== 1 || !Array.isArray(index.enabled) || index.enabled.length > 64 ||
+        Object.keys(index).length !== 2) throw Error('Invalid extension index.');
+    const rows = index.enabled.filter(row => !sources.has(row?.id));
+    for (const row of rows) {
+      enabled.push(row);
+      sources.set(row?.id, root);
+    }
+  }
+  const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, enabled }));
+  if (enabled.length > 64 || bytes.length > jsonLimit) throw Error('Combined extension index exceeds limits.');
+  return { bytes, sources, enabled };
+}
+
 export async function serveExtensionAsset(req, res, extensionRoot) {
   const route = req.url?.split('?')[0] ?? '';
   if (route !== prefix.slice(0, -1) && !route.startsWith(prefix)) return false;
@@ -45,13 +73,20 @@ export async function serveExtensionAsset(req, res, extensionRoot) {
   }
 
   try {
-    const root = await realpath(extensionRoot);
-    const bytes = await readAsset(root, relative, script ? scriptLimit : jsonLimit);
-    if (match) {
-      const index = JSON.parse((await readAsset(root, 'index.json', jsonLimit)).toString('utf8'));
-      const versions = index.schemaVersion === 1 && Array.isArray(index.enabled) && index.enabled.length <= 64
+    const catalog = Array.isArray(extensionRoot) ? await desktopCatalog(extensionRoot) : undefined;
+    const root = catalog ? catalog.sources.get(match?.[1]) : await realpath(extensionRoot);
+    let bytes;
+    if (!match) {
+      bytes = catalog?.bytes ?? await readAsset(root, 'index.json', jsonLimit);
+    } else {
+      if (!root) throw Error('Extension is not enabled.');
+      const index = catalog ?? JSON.parse((await readAsset(root, 'index.json', jsonLimit)).toString('utf8'));
+      const versions = (catalog || index.schemaVersion === 1) && Array.isArray(index.enabled) && index.enabled.length <= 64
         ? index.enabled.filter(row => row?.id === match[1]) : [];
-      const files = versions.length === 1 && versions[0].version === match[2] ? versions[0].approvedFiles : undefined;
+      const selected = versions.length === 1 && versions[0].version === match[2] ? versions[0] : undefined;
+      if (catalog && !selected) throw Error('Ambiguous or inactive extension.');
+      const files = selected?.approvedFiles;
+      bytes = await readAsset(root, relative, script ? scriptLimit : jsonLimit);
       if (script || files) verify(bytes, files?.[match[3]]);
       if (script) {
         const manifest = await readAsset(root, match[1] + '/' + match[2] + '/manifest.json', jsonLimit);

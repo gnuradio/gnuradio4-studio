@@ -170,12 +170,17 @@ async function main() {
 
   await fs.access(distDir);
   await ensureElectronRuntime(projectRoot, electronDistDir, relativeElectronBinary);
-  await fs.rm(appDir, { recursive: true, force: true });
-  await fs.rm(electronRuntimeDir, { recursive: true, force: true });
+  // Separately installed packages and approvals survive a Studio update.
   await fs.mkdir(appDir, { recursive: true });
+  if (!(await fs.lstat(appDir)).isDirectory()) throw Error('Invalid application directory');
+  for (const name of await fs.readdir(appDir)) {
+    if (name !== 'extensions') await fs.rm(path.join(appDir, name), { recursive: true, force: true });
+  }
+  await fs.rm(electronRuntimeDir, { recursive: true, force: true });
   await fs.mkdir(binDir, { recursive: true });
 
-  await fs.cp(distDir, appDir, { recursive: true, force: true });
+  const withoutExtensions = source => path.basename(source) !== 'extensions';
+  await fs.cp(distDir, appDir, { recursive: true, force: true, filter: withoutExtensions });
   await fs.cp(path.join(projectRoot, 'desktop'), path.join(appDir, 'desktop'), { recursive: true, force: true });
   await fs.cp(electronDistDir, electronRuntimeDir, {
     recursive: true,
@@ -206,7 +211,7 @@ async function main() {
   // Supplying the app path remains useful for alternate Electron binaries, while
   // embedding the same app lets the bundled runtime launch directly (including
   // opening Electron.app from Finder on macOS).
-  await fs.cp(appDir, path.join(electronResourcesDir, 'app'), { recursive: true, force: true });
+  await fs.cp(appDir, path.join(electronResourcesDir, 'app'), { recursive: true, force: true, filter: withoutExtensions });
 
   const launcher = [
     '#!/bin/sh',

@@ -2,11 +2,12 @@ import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect, it } from 'vitest';
-import { startDesktopAppServer } from './app-server.mjs';
+import { profileExtensions, startDesktopAppServer } from './app-server.mjs';
 
 it('serves bounded declarative files through a dedicated namespace without SPA fallback', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'studio-extension-test-'));
-  const extensions = path.join(root, 'extensions');
+  const extensions = profileExtensions(root);
+  expect(extensions).toBe(path.join(root, 'extensions'));
   const manifest = 'org.test.view/1.0.0/manifest.json';
   const server = await startDesktopAppServer({ staticRoot: root, extensionRoot: extensions });
   try {
@@ -16,6 +17,7 @@ it('serves bounded declarative files through a dedicated namespace without SPA f
     await writeFile(path.join(extensions, manifest), '{}');
     await symlink(path.join(root, 'index.html'), path.join(extensions, 'org.test.view/2.0.0'));
     const get = route => fetch(server.origin + '/studio-extensions/' + route);
+    expect(await (await get('index.json')).json()).toEqual({});
     const response = await get(manifest);
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toContain('application/json');

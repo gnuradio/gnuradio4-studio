@@ -53,7 +53,7 @@ uses the node's saved stream contract. Built-in and custom panels on that
 stream share the same poller or WebSocket.
 
 After [installation](#install-and-approve), open a graph with the producer.
-In **Layout Editor**, select the block and the package-qualified view, then
+In **Design** → **Instrument Library** → **Visualizations**, select the view and its block, then
 click **Add visualization**. Save the `.gr4s` graph to retain the view selection.
 
 ## Add a native producer
@@ -246,8 +246,7 @@ the relevant index entry. The index selects the active version.
 
 Schema 1 packages use the [declarative index procedure](declarative-visualization-extensions.md#package-and-enable).
 After installing a package with a new producer, add and connect the
-reflected block in Studio. In **Layout Editor**, select the block and
-view, review and accept the proposed stream contract, then run the graph.
+reflected block in Studio. In **Design** → **Instrument Library** → **Visualizations**, select the view and block, review and accept the proposed stream contract, then run the graph.
 Use **Add visualization** for additional compatible views on a saved stream.
 
 To disable a package, keep its installed files and remove its row from
@@ -262,7 +261,7 @@ package, or reapprove a compatible version and reload to restore the view.
 | Studio deployment | Extension root and index discovery | Producer runtime and configuration |
 | --- | --- | --- |
 | Vite with a native Control Plane | Set `GR4_STUDIO_EXTENSION_DIR` to the absolute directory containing `index.json`. Vite serves it at `/studio-extensions/index.json`. | Start the native Control Plane with its plugins and set `VITE_CONTROL_PLANE_BASE_URL` when starting Vite. Use `npm run dev` with `VITE_CONTROL_PLANE_TRANSPORT` unset or set to a value other than `wasm`. |
-| Installed Electron Studio | Use `extensions` under the application's Electron user data directory. The desktop server serves the index under `/studio-extensions/`. Restart Studio to reload. | The local or remote native Control Plane loads plugins from its own search path. Select the backend with `GR4_STUDIO_BACKEND_MODE` and, for a remote runtime, `GR4_STUDIO_CONTROL_PLANE_BASE_URL`. |
+| Installed Electron Studio | Install and approve packages in `<prefix>/share/gr4-studio/extensions` or in `extensions` under Electron user data. Studio merges the two enabled indexes at `/studio-extensions/index.json`. A profile entry takes precedence for its entire package ID. Files and approvals always come from the same root. The combined limits are 64 entries and 64 KiB. Restart Studio to reload. | The local or remote native Control Plane loads plugins from its own search path. Select the backend with `GR4_STUDIO_BACKEND_MODE` and, for a remote runtime, `GR4_STUDIO_CONTROL_PLANE_BASE_URL`. |
 | Static web frontend with a native Control Plane | Serve the index and packages at `studio-extensions/` relative to the frontend entry page. | Leave `VITE_CONTROL_PLANE_TRANSPORT` unset when running `npm run build:web`. Proxy same-origin `/api/` requests to the native Control Plane with the `/api` prefix stripped. Forward WebSocket upgrades for WebSocket streams. That runtime loads the native plugins. |
 | Packaged WASM web ZIP | Serve the same page-relative `studio-extensions/` namespace alongside the packaged frontend. | The release build selects `VITE_CONTROL_PLANE_TRANSPORT=wasm` and executes producers available in the embedded runtime. Plugins installed on a separate native server are unavailable to it. |
 
@@ -301,7 +300,7 @@ Enable schema 1 packages alone for a declarative-only deployment.
 
 ## Troubleshooting
 
-- **View missing from Layout Editor:** Verify the enabled index, package paths,
+- **View missing from Instrument Library:** Verify the enabled index, package paths,
   approved hashes and exact reflected block ID. Check that the selected
   transport, payload format and wire encoding match the saved stream contract.
 - **Widget renders without frames:** Verify that the running session advertises
