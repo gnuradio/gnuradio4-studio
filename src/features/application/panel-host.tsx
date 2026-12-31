@@ -109,14 +109,15 @@ function BuiltinPanel({
   useEffect(() => {
     const element = container.current;
     if (!element) return;
-    const check = () => setVisible(!document.hidden && element.clientWidth > 0 && element.clientHeight > 0);
-    const observer = new ResizeObserver(check);
+    const owner = element.ownerDocument;
+    const check = () => setVisible(!owner.hidden && element.clientWidth > 0 && element.clientHeight > 0);
+    const observer = new (owner.defaultView ?? window).ResizeObserver(check);
     observer.observe(element);
-    document.addEventListener('visibilitychange', check);
+    owner.addEventListener('visibilitychange', check);
     check();
     return () => {
       observer.disconnect();
-      document.removeEventListener('visibilitychange', check);
+      owner.removeEventListener('visibilitychange', check);
     };
   }, []);
   // The host key includes the complete source. Session polls can recreate the

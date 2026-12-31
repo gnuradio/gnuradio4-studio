@@ -1,3 +1,4 @@
+import { restrictWindow } from './window-policy.mjs';
 import { app, BrowserWindow, Menu, dialog, ipcMain, shell } from 'electron';
 import { createDesktopDocuments } from './documents.mjs';
 import { createDesktopThemes } from './themes.mjs';
@@ -305,6 +306,7 @@ async function openRemotePicker(recentEndpoints) {
       },
     });
 
+    restrictWindow(remotePickerWindow.webContents);
     remotePickerResolve = resolve;
     remotePickerWindow.once('closed', () => {
       remotePickerWindow = null;
@@ -657,7 +659,10 @@ ipcMain.handle('gr4-studio:display-application:snapshot:get', async (_event, lau
   return key ? displayApplicationLaunchSnapshots.get(key) ?? null : null;
 });
 
-ipcMain.handle('gr4-studio:display-application:open', async (_event, input) => {
+ipcMain.handle('gr4-studio:display-application:open', async (event, input) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== event.sender.mainFrame) {
+    return { ok: false, error: 'Only the Studio editor can open a display.' };
+  }
   const launchId = typeof input?.launchId === 'string' ? input.launchId.trim() : '';
   if (!launchId) {
     return { ok: false, error: 'Missing display application launch id.' };
@@ -685,6 +690,7 @@ ipcMain.handle('gr4-studio:display-application:open', async (_event, input) => {
       },
     });
 
+    restrictWindow(displayWindow.webContents, { display: true });
     displayApplicationWindows.add(displayWindow);
     attachWindowMenu(displayWindow);
     displayWindow.on('closed', () => {
@@ -749,11 +755,10 @@ async function createWindow(startUrl, runtimeConfig) {
     },
   });
 
+  restrictWindow(mainWindow.webContents, { editorUrl: startUrl });
   attachWindowMenu(mainWindow);
-  mainWindow.webContents.on('did-start-navigation', (_event, _url, isInPlace, isMainFrame) => {
-    // BrowserRouter can update history without replacing the editor document.
-    // Keep restored handles alive across those same-document navigations.
-    if (!isMainFrame || isInPlace) return;
+  // Never discard file handles for blocked or same-document navigation.
+  mainWindow.webContents.on('did-navigate', () => {
     desktopDocuments.clear();
     editorMenuState = { commands: {}, editingText: false, recentDocuments: [] };
     updateApplicationMenu();

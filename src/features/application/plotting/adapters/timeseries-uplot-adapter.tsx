@@ -293,12 +293,16 @@ export function TimeseriesUplotAdapter({ spec, frame, width, height, axisMode = 
         },
       },
     };
-    const plot = persistence ? createPhosphorPlot(host, options, {
+    // uPlot discriminates its third argument with instanceof HTMLElement.
+    // Keep the mount in its JS realm while adopting it into the actual viewport.
+    const mount = document.createElement('div');
+    host.append(mount);
+    const plot = persistence ? createPhosphorPlot(mount, options, {
       palette: tuning?.colorMap === 'viridis' || tuning?.colorMap === 'grayscale' ? tuning.colorMap : 'turbo',
       intensity: tuning?.intensity, decayMs: tuning?.decayMs,
     }) : frame.meta?.xyRenderMode === 'scatter'
-      ? createScatterPlot(host, options, { color: resolvedPalette[0], size: frame.meta.xyPointSize, alpha: frame.meta.xyPointAlpha })
-      : createLinePlot(host, options);
+      ? createScatterPlot(mount, options, { color: resolvedPalette[0], size: frame.meta.xyPointSize, alpha: frame.meta.xyPointAlpha })
+      : createLinePlot(mount, options);
     const chart = plot.chart;
     const legend = chart.root.querySelector<HTMLElement>('.u-legend');
     if (legend) {
@@ -397,10 +401,11 @@ export function TimeseriesUplotAdapter({ spec, frame, width, height, axisMode = 
       applyViewRanges(chart, customViewRangesRef.current);
       renderCurrentTags();
     };
+    const viewport = chart.over.ownerDocument.defaultView ?? window;
     const removeDragListeners = () => {
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', finishDrag);
-      window.removeEventListener('keydown', cancelDrag);
+      viewport.removeEventListener('mousemove', handleMouseMove);
+      viewport.removeEventListener('mouseup', finishDrag);
+      viewport.removeEventListener('keydown', cancelDrag);
     };
     const clearDrag = () => {
       selectionElement.style.display = 'none';
@@ -474,9 +479,9 @@ export function TimeseriesUplotAdapter({ spec, frame, width, height, axisMode = 
           height: next.height,
         });
       }
-      window.addEventListener('mousemove', handleMouseMove);
-      window.addEventListener('mouseup', finishDrag);
-      window.addEventListener('keydown', cancelDrag);
+      viewport.addEventListener('mousemove', handleMouseMove);
+      viewport.addEventListener('mouseup', finishDrag);
+      viewport.addEventListener('keydown', cancelDrag);
     };
     const preventMiddleClick = (event: MouseEvent) => {
       if (event.button === 1) {
@@ -503,6 +508,7 @@ export function TimeseriesUplotAdapter({ spec, frame, width, height, axisMode = 
       chart.over.removeEventListener('auxclick', preventMiddleClick);
       removeDragListeners();
       selectionElement.remove();
+      mount.remove();
       plotRef.current?.destroy();
       plotRef.current = null;
       if (overlay) {

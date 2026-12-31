@@ -32,8 +32,10 @@ export function WaterfallCanvasAdapter({ spec, frame, width, height }: PlotAdapt
   const palette = waterfallPalette(spec.colorMap ?? image?.colorMap);
   const [ratio, setRatio] = useState(window.devicePixelRatio || 1);
   useLayoutEffect(() => {
-    const resolution = matchMedia(`(resolution: ${ratio}dppx)`);
-    const update = () => setRatio(window.devicePixelRatio || 1);
+    const viewport = host.current?.ownerDocument.defaultView ?? window;
+    const resolution = viewport.matchMedia(`(resolution: ${ratio}dppx)`);
+    const update = () => setRatio(viewport.devicePixelRatio || 1);
+    update();
     resolution.addEventListener('change', update);
     return () => resolution.removeEventListener('change', update);
   }, [ratio]);

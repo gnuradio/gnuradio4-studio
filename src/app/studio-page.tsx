@@ -70,6 +70,8 @@ import type { BindingGraph } from '../features/application/runtime/named-binding
 import type { StudioDataPanelSpec } from '../features/graph-document/model/studio-workspace';
 import { validatePatch } from '../features/runtime-session/model/scoped-settings';
 import type { RuntimeSettingsObject } from '../lib/api/block-settings';
+import { keepEditor, type BlockEditor } from '../features/workspace/editor-windows';
+import { useInstrumentWindows } from '../features/workspace/instrument-windows';
 import { ExtensionAuthoring } from '../features/workspace/extension-authoring';
 import { VisualizationAuthoring } from '../features/workspace/visualization-authoring';
 import { WorkspaceView, type WorkspacePanelViewModel } from '../features/workspace/workspace-view';
@@ -640,7 +642,12 @@ export function StudioPage() {
     if (link) link.send(extensionGraph(activeRuntimeContext?.session, variableTargetsKnown).variables);
   }, [extensionGraph, activeExecution, activeRuntimeContext?.session, variableTargetsKnown]);
   const selectedNodeId = useEditorStore(state => state.selectedNodeId);
-  const [editor, setEditor] = useState<{ tab: string; identity: symbol; panel: StudioDataPanelSpec }>();
+  const [editor, setEditor] = useState<BlockEditor>();
+  const floating = useInstrumentWindows<BlockEditor & { execution?: string }>(row =>
+    keepEditor(row, activeTabId, nodes, activeExecution));
+  useEffect(() => {
+    if (activeExecution) for (const row of floating.active) row.target.execution ??= activeExecution;
+  }, [activeExecution, floating.active]);
   const editorNode = nodes.find(node => node[editorNodeIdentity] === editor?.identity && node.instanceId === editor?.panel.nodeId);
   useEffect(() => {
     if (editor && (!editorNode || editor.tab !== activeTabId)) setEditor(undefined);
@@ -654,7 +661,8 @@ export function StudioPage() {
     setActiveCenterView(applicationMode === 'in_app' ? 'application' : 'workspace');
   }
 
-  function customEditor() {
+  function customEditor(editor?: BlockEditor, close?: () => void) {
+    const editorNode = nodes.find(node => node[editorNodeIdentity] === editor?.identity && node.instanceId === editor?.panel.nodeId);
     if (!editor || !editorNode || editor.tab !== activeTabId) return null;
     const graph: BindingGraph = extensionGraph(activeExecution ? activeRuntimeContext?.session : undefined, variableTargetsKnown);
     const tab = editor.tab;
@@ -696,18 +704,25 @@ export function StudioPage() {
     };
     const entry = { panel: editor.panel, graph };
     const plan = planPanel(entry, new Set());
+    const host = <PanelHost plan={plan} entry={entry} executionState={runtimeView?.executionState}
+      onUpdateVariableValue={updateVariableValueByName} />;
+    if (close) return <section aria-label="Floating block editor" className="h-full p-1">{host}</section>;
     return <section aria-label="Custom block editor" className="absolute right-4 top-4 z-30 flex flex-col gap-2 rounded-lg border border-slate-600 bg-panel p-2 shadow-xl"
       style={{ width: 'min(560px, 95%)', height: 'min(670px, 94%)', resize: 'both', overflow: 'auto', maxWidth: '98%', maxHeight: '98%' }}>
       <header className="flex items-center justify-between gap-2 text-sm">
         <span>{editorNode.instanceId} · {activeExecution ? 'Live settings' : graph.draft ? 'Graph settings' : 'Unavailable'}</span>
         <button type="button" className="ml-auto rounded border px-3 py-1" onClick={() => {
+          if (floating.open(editor.panel.id, editor.panel.title ?? editor.panel.nodeId, { ...editor, execution: activeExecution })) setEditor(undefined);
+          else setLastError('Allow popups to open an editor window.');
+        }}>Float editor</button>
+        <button type="button" className="rounded border px-3 py-1" onClick={() => {
           persistPanel({ ...editor.panel, id: allocateWorkspaceId('panel', studioPanels) });
           setEditor(undefined);
         }}>Add to layout</button>
         <button type="button" onClick={() => setEditor(undefined)} className="rounded border px-3 py-1">Close editor</button>
       </header>
       <div className="min-h-0 flex-1">
-        <PanelHost plan={plan} entry={entry} executionState={runtimeView?.executionState} onUpdateVariableValue={updateVariableValueByName} />
+        {host}
       </div>
     </section>;
   }
@@ -1912,7 +1927,8 @@ export function StudioPage() {
           </div>
 
           <div className="relative min-h-0 flex-1 overflow-hidden">
-            {customEditor()}
+            {customEditor(editor)}
+            {floating.render(customEditor)}
             {activeCenterView === 'graph' ? (
               <GraphEditorPanel
                 portsByNode={portsByNode}

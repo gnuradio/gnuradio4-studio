@@ -60,6 +60,8 @@ export function ModulePanel(props: Props) {
   useEffect(() => {
     const element = root.current;
     if (!element || panel.kind === 'control') return;
+    const owner = element.ownerDocument;
+    const viewport = owner.defaultView ?? window;
     const lifetime = new AbortController();
     let instance: MountedPanel | undefined;
     let observer: ResizeObserver | undefined;
@@ -103,7 +105,7 @@ export function ModulePanel(props: Props) {
       lifetime.abort();
       observer?.disconnect();
       resolution?.removeEventListener('change', onResolution);
-      document.removeEventListener('visibilitychange', update);
+      owner.removeEventListener('visibilitychange', update);
       for (const subscription of subscriptions) subscription.release?.();
       subscriptions.clear();
       const mounted = instance;
@@ -158,12 +160,12 @@ export function ModulePanel(props: Props) {
     function readState(): PanelState {
       const width = element?.clientWidth ?? 0;
       const height = element?.clientHeight ?? 0;
-      visible = width > 0 && height > 0 && !document.hidden;
+      visible = width > 0 && height > 0 && !owner.hidden;
       if (!visible) { connection = 'none'; connectionReason = undefined; }
       for (const subscription of subscriptions) sync(subscription);
       for (const control of controls) control.update(visible);
       return {
-        size: { width, height, pixelRatio: window.devicePixelRatio || 1 }, visible,
+        size: { width, height, pixelRatio: viewport.devicePixelRatio || 1 }, visible,
         execution: latest.current.execution ?? 'idle', connection, connectionReason,
         theme: currentTheme.current,
         canReadSettings: current() && readable.length > 0, canWriteSettings: current() && writable.length > 0,
@@ -185,7 +187,7 @@ export function ModulePanel(props: Props) {
 
     function onResolution() {
       resolution?.removeEventListener('change', onResolution);
-      resolution = window.matchMedia('(resolution: ' + window.devicePixelRatio + 'dppx)');
+      resolution = viewport.matchMedia('(resolution: ' + viewport.devicePixelRatio + 'dppx)');
       resolution.addEventListener('change', onResolution);
       update();
     }
@@ -377,9 +379,9 @@ export function ModulePanel(props: Props) {
       if (typeof mounted.update !== 'function') throw Error('Mount must return an instance with update.');
       if (mountSavedConfig || savedVersion !== targetVersion) latest.current.save?.(panel.id, targetVersion, config);
       ready = true;
-      observer = new ResizeObserver(update);
+      observer = new viewport.ResizeObserver(update);
       observer.observe(element);
-      document.addEventListener('visibilitychange', update);
+      owner.addEventListener('visibilitychange', update);
       onResolution();
     })().catch(fail);
     return () => { controller.current = undefined; destroy(); };

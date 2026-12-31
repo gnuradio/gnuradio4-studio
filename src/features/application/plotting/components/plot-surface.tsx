@@ -118,19 +118,25 @@ export function PlotSurface({
       return;
     }
 
-    const observer = new ResizeObserver((entries) => {
+    const viewport = host.ownerDocument.defaultView ?? window;
+    let pending = 0;
+    const observer = new viewport.ResizeObserver((entries) => {
       const next = entries[0];
       if (!next) {
         return;
       }
-      setSize({
-        width: Math.floor(next.contentRect.width),
-        height: Math.floor(next.contentRect.height),
+      const width = Math.floor(next.contentRect.width);
+      const height = Math.floor(next.contentRect.height);
+      // Resizing the chart synchronously can trigger another observation during delivery.
+      viewport.cancelAnimationFrame(pending);
+      pending = viewport.requestAnimationFrame(() => {
+        setSize(prev => prev.width === width && prev.height === height ? prev : { width, height });
       });
     });
     observer.observe(host);
 
     return () => {
+      viewport.cancelAnimationFrame(pending);
       observer.disconnect();
     };
   }, []);
@@ -140,6 +146,7 @@ export function PlotSurface({
       return undefined;
     }
 
+    const viewport = hostRef.current?.ownerDocument.defaultView ?? window;
     const closeMenu = () => setContextMenu(null);
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -147,13 +154,13 @@ export function PlotSurface({
       }
     };
 
-    window.addEventListener('pointerdown', closeMenu);
-    window.addEventListener('scroll', closeMenu, true);
-    window.addEventListener('keydown', handleKeyDown);
+    viewport.addEventListener('pointerdown', closeMenu);
+    viewport.addEventListener('scroll', closeMenu, true);
+    viewport.addEventListener('keydown', handleKeyDown);
     return () => {
-      window.removeEventListener('pointerdown', closeMenu);
-      window.removeEventListener('scroll', closeMenu, true);
-      window.removeEventListener('keydown', handleKeyDown);
+      viewport.removeEventListener('pointerdown', closeMenu);
+      viewport.removeEventListener('scroll', closeMenu, true);
+      viewport.removeEventListener('keydown', handleKeyDown);
     };
   }, [contextMenu]);
 

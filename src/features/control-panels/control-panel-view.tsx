@@ -207,6 +207,7 @@ function ControlWidgetField({
       return;
     }
 
+    const viewport = triggerRef.current?.ownerDocument.defaultView ?? window;
     const updateMenuPosition = () => {
       const triggerRect = triggerRef.current?.getBoundingClientRect();
       if (!triggerRect) {
@@ -216,15 +217,15 @@ function ControlWidgetField({
       const desiredWidth = 320;
       const viewportPadding = 12;
       const gap = 10;
-      const left = Math.max(12, Math.min(triggerRect.right - desiredWidth, window.innerWidth - desiredWidth - 12));
+      const left = Math.max(12, Math.min(triggerRect.right - desiredWidth, viewport.innerWidth - desiredWidth - 12));
       const menuHeight = menuRef.current?.offsetHeight ?? 360;
-      const maxHeight = Math.max(220, window.innerHeight - viewportPadding * 2);
+      const maxHeight = Math.max(220, viewport.innerHeight - viewportPadding * 2);
       const renderedHeight = Math.min(menuHeight, maxHeight);
-      const spaceBelow = window.innerHeight - triggerRect.bottom - viewportPadding;
+      const spaceBelow = viewport.innerHeight - triggerRect.bottom - viewportPadding;
       const spaceAbove = triggerRect.top - viewportPadding;
       const opensBelow = spaceBelow >= renderedHeight || spaceBelow >= spaceAbove;
       const top = opensBelow
-        ? Math.min(triggerRect.bottom + gap, window.innerHeight - renderedHeight - viewportPadding)
+        ? Math.min(triggerRect.bottom + gap, viewport.innerHeight - renderedHeight - viewportPadding)
         : Math.max(viewportPadding, triggerRect.top - renderedHeight - gap);
       setMenuStyle({
         left,
@@ -237,7 +238,7 @@ function ControlWidgetField({
 
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target;
-      if (!(target instanceof Node) || !menuRef.current || menuRef.current.contains(target)) {
+      if (!(target instanceof viewport.Node) || !menuRef.current || menuRef.current.contains(target)) {
         return;
       }
       setIsMenuOpen(false);
@@ -253,15 +254,15 @@ function ControlWidgetField({
       updateMenuPosition();
     };
 
-    window.addEventListener('pointerdown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('resize', onWindowChange);
-    window.addEventListener('scroll', onWindowChange, true);
+    viewport.addEventListener('pointerdown', onPointerDown);
+    viewport.addEventListener('keydown', onKeyDown);
+    viewport.addEventListener('resize', onWindowChange);
+    viewport.addEventListener('scroll', onWindowChange, true);
     return () => {
-      window.removeEventListener('pointerdown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('resize', onWindowChange);
-      window.removeEventListener('scroll', onWindowChange, true);
+      viewport.removeEventListener('pointerdown', onPointerDown);
+      viewport.removeEventListener('keydown', onKeyDown);
+      viewport.removeEventListener('resize', onWindowChange);
+      viewport.removeEventListener('scroll', onWindowChange, true);
     };
   }, [isMenuOpen]);
 
@@ -509,7 +510,7 @@ function ControlWidgetField({
               </div>
             </div>
           </div>,
-          document.body,
+          triggerRef.current?.ownerDocument.body ?? document.body,
         )
       : null;
 

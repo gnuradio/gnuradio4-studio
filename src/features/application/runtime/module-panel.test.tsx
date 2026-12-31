@@ -6,7 +6,7 @@ import { snapshots } from './snapshot-hub';
 import { loadVerifiedModule } from './verified-module';
 
 const host = vi.hoisted(() => ({
-  root: { clientWidth: 300, clientHeight: 200, replaceChildren: vi.fn() },
+  root: { get ownerDocument() { return document; }, clientWidth: 300, clientHeight: 200, replaceChildren: vi.fn() },
   setError: vi.fn(),
   dispose: undefined as (() => void) | undefined,
 }));
@@ -27,8 +27,7 @@ vi.mock('./verified-module', () => ({ loadVerifiedModule: vi.fn() }));
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubGlobal('document', new EventTarget());
-  vi.stubGlobal('window', { matchMedia: () => new EventTarget() });
-  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  vi.stubGlobal('window', { matchMedia: () => new EventTarget(), ResizeObserver: class { observe() {} disconnect() {} } });
 });
 afterEach(() => {
   host.dispose?.();
