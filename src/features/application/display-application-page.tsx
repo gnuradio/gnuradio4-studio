@@ -9,7 +9,7 @@ import { useRuntimePlotSettings } from './plotting/use-runtime-plot-settings';
 import { sessionKey, executionKey } from '../runtime-session/model/stream-identity';
 import { variableReadback } from './runtime/variable-readback';
 import type { BindingVariable } from './runtime/named-bindings';
-import { rebindDisplay } from './runtime/rebind-display';
+import { displayWriteExecution, rebindDisplay } from './runtime/rebind-display';
 import { OwnedDisplay } from './runtime/owned-display';
 import { ApplicationView } from './application-view';
 import {
@@ -31,6 +31,7 @@ function DisplayApplicationRuntime({ snapshot }: { snapshot: DisplayApplicationL
   const session = sessionQuery.isSuccess && sessionQuery.isFetchedAfterMount && observed &&
     sessionKey(observed) === snapshot.sessionKey ? observed : undefined;
   const execution = session?.state === 'running' ? executionKey(session) : undefined;
+  const writeExecution = displayWriteExecution(session, snapshot.launchExecution);
   const [readback, setReadback] = useState<{ execution: string; variables: readonly BindingVariable[] }>();
   useEffect(() => {
     if (!execution) return;
@@ -40,7 +41,7 @@ function DisplayApplicationRuntime({ snapshot }: { snapshot: DisplayApplicationL
   }, [execution, snapshot.sourceTabId]);
   const entries = useMemo(() => {
     if (!session) return [];
-    const panels = rebindDisplay(snapshot.panelEntries, session);
+    const panels = rebindDisplay(snapshot.panelEntries, session, snapshot.launchExecution);
     if (!execution || execution !== readback?.execution) return panels;
     return panels.map(entry => entry.graph ? { ...entry, graph: { ...entry.graph, variables: readback.variables } } : entry);
   }, [execution, session, snapshot, readback]);
@@ -50,9 +51,9 @@ function DisplayApplicationRuntime({ snapshot }: { snapshot: DisplayApplicationL
     ? 'Session unavailable or replaced'
     : session.lastError ?? session.completionReason ?? `Session ${snapshot.sessionId}`;
   const updateVariableValue = (variableName: string, binding: ExpressionBinding) => {
-    if (!execution) return;
+    if (!writeExecution) return;
     publishDisplayApplicationVariableUpdate({
-      launchId: snapshot.launchId, execution,
+      launchId: snapshot.launchId, execution: writeExecution,
       sourceTabId: snapshot.sourceTabId,
       variableName,
       binding,
@@ -68,17 +69,20 @@ function DisplayApplicationRuntime({ snapshot }: { snapshot: DisplayApplicationL
       <header className="flex min-h-12 shrink-0 items-center justify-between gap-3 border-b border-slate-800 bg-slate-950 px-4 py-2">
         <div className="min-w-0">
           <h1 className="truncate text-base font-semibold text-slate-100">{title}</h1>
-          <p className="truncate text-xs text-slate-500">{statusText}</p>
+          <p className="truncate text-xs text-slate-500">{statusText}{execution && !writeExecution && ' · Read-only display'}</p>
         </div>
         <StatusPill status={session?.state ?? 'error'} />
       </header>
       <main className="min-h-0 flex-1 overflow-hidden">
         {session && (
-          <DetachedSettings.Provider value={{ execution, submitted: snapshot.submitted ?? {} }}>
-          <DisplaySession.Provider value={{ sourceTabId: snapshot.sourceTabId, runningId: session.id, executionId: execution ? session.executionId : undefined }}>
-            <ApplicationView key={execution ?? session.state} panelEntries={panelEntries} layout={snapshot.layout}
-              executionState={session.state} onUpdateVariableValue={updateVariableValue} />
-          </DisplaySession.Provider>
+          <DetachedSettings.Provider value={{ execution: writeExecution, submitted: snapshot.submitted ?? {} }}>
+            <DisplaySession.Provider value={{
+              sourceTabId: snapshot.sourceTabId, runningId: session.id,
+              executionId: writeExecution ? session.executionId : undefined,
+            }}>
+              <ApplicationView key={execution ?? session.state} panelEntries={panelEntries} layout={snapshot.layout} board={snapshot.board}
+                executionState={session.state} onUpdateVariableValue={writeExecution ? updateVariableValue : undefined} />
+            </DisplaySession.Provider>
           </DetachedSettings.Provider>
         )}
       </main>

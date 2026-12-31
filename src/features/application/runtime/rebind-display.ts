@@ -1,15 +1,24 @@
 import type { SessionRecord } from '../../../lib/api/sessionsApi';
 import type { WorkspacePanelViewModel } from '../../workspace/workspace-view';
 import { resolveCurrentSessionStudioBindingView } from '../../runtime-session/model/runtime-binding-resolution';
-import { streamSource } from '../../runtime-session/model/stream-identity';
+import { executionKey, streamSource } from '../../runtime-session/model/stream-identity';
 
-export function rebindDisplay(entries: WorkspacePanelViewModel[], session: SessionRecord): WorkspacePanelViewModel[] {
+// Telemetry can follow a restart. A launch never authorizes a different run.
+export function displayWriteExecution(session: SessionRecord | undefined, launchExecution?: string) {
+  return session?.state === 'running' && session.executionId && executionKey(session) === launchExecution
+    ? launchExecution : undefined;
+}
+
+export function rebindDisplay(entries: WorkspacePanelViewModel[], session: SessionRecord,
+  launchExecution?: string): WorkspacePanelViewModel[] {
   return entries.map(entry => {
     const { panel, nodeBlockTypeId, bindingParameters } = entry;
     if (panel.kind === 'control') {
-      if (session.state === 'running') return entry;
+      if (displayWriteExecution(session, launchExecution)) return entry;
+      const running = session.state === 'running';
       return { ...entry, controlWidgets: entry.controlWidgets?.map(widget => ({
-        ...widget, runtimeSessionId: null, state: 'stopped' as const, reason: 'Session is not running.',
+        ...widget, runtimeSessionId: null, state: running ? 'stale' as const : 'stopped' as const,
+        reason: running ? 'Reopen the display for the current execution.' : 'Session is not running.',
       })) };
     }
     if (panel.bindings && entry.graph) return { ...entry, graph: { ...entry.graph, session } };

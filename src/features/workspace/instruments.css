@@ -1,0 +1,77 @@
+.instrument-nav {
+  width: min(18rem, 40vw);
+  padding: 14px;
+  background: var(--theme-app-surface);
+  border-right: 1px solid var(--theme-app-border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: auto;
+  font-size: 13px;
+}
+.instrument-nav.is-collapsed { width: 42px; padding: 6px; }
+.instrument-nav h2 { font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: .09em; overflow-wrap: anywhere; margin-top: 6px; }
+.instrument-nav :is(button, select, input:not([type=checkbox])) {
+  max-width: 100%; min-width: 0; padding: 5px 8px; border-radius: 5px;
+  background: var(--theme-app-control); color: var(--theme-app-text);
+}
+.instrument-nav li { display: flex; align-items: center; gap: 4px; padding: 3px 0; border-radius: 5px; }
+.instrument-nav li button { background: transparent; }
+.instrument-nav li[data-selected=true] { background: var(--theme-app-selected); }
+.instrument-nav button:hover:enabled { background: var(--theme-app-hover); }
+.instrument-nav .instrument-title { flex: 1; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.instrument-title[draggable=true] { cursor: grab; }
+.instrument-nav .instrument-state, .instrument-nav p { font-size: 12px; color: var(--theme-app-textSecondary); }
+.instrument-nav .instrument-state[data-on=true], .instrument-nav strong { color: var(--theme-app-accent); font-size: 11px; }
+.instrument-nav summary { cursor: pointer; color: var(--theme-app-accent); padding: 8px 0; }
+.instrument-actions { border-block: 1px solid var(--theme-app-border); padding: 6px 0 12px; }
+.instrument-actions h2 { margin-bottom: 10px; }
+.instrument-viewport { height: 100%; overflow: auto; isolation: isolate; background: var(--theme-canvas-background); }
+.instrument-viewport[data-design=true] {
+  background-image: radial-gradient(var(--theme-canvas-grid) 1px, transparent 1.4px);
+  background-size: 16px 16px; background-attachment: local; background-position: -8px -8px;
+}
+.instrument-frame {
+  position: absolute; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--theme-app-surface); border: 1px solid var(--theme-app-border);
+  border-radius: 9px; box-shadow: 0 6px 16px #0003;
+}
+.instrument-frame[data-selected=true] { outline: 2px solid var(--theme-app-accent); }
+.instrument-frame[data-invalid=true] { outline: 2px solid var(--theme-state-error); }
+.instrument-grip {
+  display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; height: 100%;
+  background: var(--theme-app-control); color: var(--theme-app-text);
+  cursor: grab; touch-action: none; font-size: 12px; font-weight: 600;
+}
+.instrument-grip:active { cursor: grabbing; }
+.instrument-grip small { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--theme-app-textSecondary); }
+.instrument-resize {
+  position: absolute; bottom: 0; right: 0; width: 19px; height: 19px; cursor: nwse-resize; touch-action: none;
+  background: linear-gradient(135deg, transparent 54%, var(--theme-app-accent) 55% 62%, transparent 63% 69%, var(--theme-app-accent) 70%);
+}
+.instrument-guide { position: absolute; z-index: 2147483647; pointer-events: none; border-color: var(--theme-app-accent); }
+/* Preserve saved rectangles, including small legacy placements. */
+.instrument-body { min-height: 0; flex: 1; overflow: auto; }
+.instrument-body > article { min-width: 238px; min-height: 158px; }
+.instrument-body > article:has(.plot-toolbar) { min-width: 320px; min-height: 220px; }
+.instrument-body > article:has(input) { min-width: 304px; }
+.instrument-body > article > header { display: none; }
+.instrument-body > article > h3 { display: none; }
+.instrument-bar {
+  display: flex; flex: none; align-items: center; justify-content: space-between;
+  gap: 8px; padding: 0 6px 0 10px; height: 30px;
+  background: var(--theme-app-control); color: var(--theme-app-text);
+  font-size: 12px; font-weight: 600;
+}
+.instrument-detach { width: 26px; height: 26px; flex: none; font-size: 16px; border-radius: 4px; }
+.instrument-bar > button:last-child { flex-shrink: 0; }
+.instrument-detach:hover, .instrument-bar > button:last-child:hover { background: var(--theme-app-hover); }
+.instrument-bar button:focus-visible, .instrument-resize:focus-visible, .instrument-nav :focus-visible {
+  outline: 2px solid var(--theme-app-accent); outline-offset: -2px;
+}
+.instrument-nav > * { flex-shrink: 0; }
+.instrument-nav .instrument-state:disabled { opacity: .65; }
+.instrument-nav select { text-overflow: ellipsis; }
+.instrument-frame:focus-within { outline: 2px solid var(--theme-app-accent); }
+.instrument-nav details > div { margin-block: 10px; }
+.instrument-nav details label { min-width: 0; }

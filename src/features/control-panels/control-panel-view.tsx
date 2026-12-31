@@ -342,7 +342,8 @@ function ControlWidgetField({
           ::
         </button>
       ) : null}
-      <span className="truncate" title={widget.parameterMeta && parameterHint(widget.parameterMeta, widget.enumOptions)}>
+      <span className={isEditable || isTiled ? 'truncate' : 'break-words min-w-0'}
+        title={(widget.parameterMeta && parameterHint(widget.parameterMeta, widget.enumOptions)) || labelText}>
         {labelText}{widget.parameterMeta?.unit && ` (${widget.parameterMeta.unit})`}
       </span>
       {status && <small role="status" className="truncate text-xs text-amber-300">{status}</small>}

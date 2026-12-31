@@ -13,7 +13,8 @@ import { isControlPlaneWasmEnabled } from '../lib/wasm/control-plane-wasm';
 import { editorNodeIdentity } from '../features/graph-editor/model/types';
 import { useRuntimePlotSettings } from '../features/application/plotting/use-runtime-plot-settings';
 import { OwnedDisplay } from '../features/application/runtime/owned-display';
-import { ApplicationView } from '../features/application/application-view';
+import { ParameterInstrument } from '../features/workspace/parameter-instrument';
+import { Instruments } from '../features/workspace/instrument-workspace';
 import { useAudioSessionStore } from '../features/application/audio/audio-session-store';
 import { VariablesView } from '../features/variables/variables-view';
 import {
@@ -125,8 +126,8 @@ type ConnectionStatus = 'idle' | 'loading' | 'connected' | 'error';
 const centerViews = [
   { id: 'graph', label: 'Graph' },
   { id: 'variables', label: 'Variables' },
-  { id: 'workspace', label: 'Layout Editor' },
-  { id: 'application', label: 'In-app' },
+  { id: 'workspace', label: 'Design' },
+  { id: 'application', label: 'Operate' },
 ] as const;
 type CenterViewMode = typeof centerViews[number]['id'];
 type LaunchableApplicationMode = Extract<ApplicationMode, 'new_tab' | 'popout'>;
@@ -591,6 +592,7 @@ export function StudioPage() {
   const activeCenterView: CenterViewMode = activeTabId ? centerViewByTabId[activeTabId] ?? 'graph' : 'graph';
   const workspaceNav = useRevealCurrent<HTMLButtonElement>(activeCenterView);
   const compactDisplay = compact && activeCenterView === 'application';
+  const instrumentsOpen = activeCenterView === 'workspace' || activeCenterView === 'application';
   const isLeftPanelCollapsed = compactDisplay ? compactLeft : leftCollapsed;
   const isRightPanelCollapsed = compactDisplay ? compactRight : rightCollapsed;
   const setIsLeftPanelCollapsed = compactDisplay ? setCompactLeft : setLeftCollapsed;
@@ -658,7 +660,7 @@ export function StudioPage() {
       : [...studioPanels, panel];
     setStudioPanels(panels);
     setStudioLayout(buildEffectiveRenderedStudioLayout(studioLayout, panels.filter(shouldShowPanelInRenderedLayout)));
-    setActiveCenterView(applicationMode === 'in_app' ? 'application' : 'workspace');
+    setActiveCenterView('workspace');
   }
 
   function customEditor(editor?: BlockEditor, close?: () => void) {
@@ -1380,6 +1382,9 @@ export function StudioPage() {
       .map(node => [node.instanceId, node.blockTypeId]));
     const snapshot = writeDisplayApplicationLaunchSnapshot({
       sessionKey: sessionKey(params.session), submitted,
+      launchExecution: params.session.executionId && context?.session && !context.busy &&
+        executionKey(context.session) === executionKey(params.session) && context.submittedNodeIdentities
+        ? executionKey(params.session) : undefined,
       sourceTabId: params.tabId,
       sessionId: params.session.id,
       title: applicationTitle,
@@ -1387,6 +1392,7 @@ export function StudioPage() {
       executionState: 'running',
       panelEntries: params.panelEntries,
       layout: displayLayout,
+      board: workspaces?.boards.find(row => row.id === workspaces.active),
     });
     const url = buildDisplayApplicationUrl(snapshot.launchId);
     const target = params.mode === 'new_tab' ? '_blank' : `gr4-studio-app-${snapshot.launchId}`;
@@ -1821,9 +1827,9 @@ export function StudioPage() {
 
       <main
         className="min-h-0 flex-1 overflow-hidden grid transition-[grid-template-columns] duration-150"
-        style={{ gridTemplateColumns: getStudioShellGridTemplate(isLeftPanelCollapsed, isRightPanelCollapsed) }}
+        style={{ gridTemplateColumns: instrumentsOpen ? '0 minmax(0, 1fr) 0' : getStudioShellGridTemplate(isLeftPanelCollapsed, isRightPanelCollapsed) }}
       >
-        <aside className="min-h-0 overflow-hidden border-r border-border bg-panel">
+        <aside hidden={instrumentsOpen} className="min-h-0 overflow-hidden border-r border-border bg-panel">
           <div className={isLeftPanelCollapsed ? 'hidden' : 'h-full'}>
             <BlockCatalogPanel
               onCollapse={() => setIsLeftPanelCollapsed(true)}
@@ -1841,7 +1847,7 @@ export function StudioPage() {
           ) : null}
         </aside>
 
-        <section className="relative min-h-0 overflow-hidden bg-slate-950 flex flex-col">
+        <section className="col-start-2 relative min-h-0 overflow-hidden bg-slate-950 flex flex-col">
           <div
             className="flex min-h-9 shrink-0 flex-wrap items-center gap-x-2 border-b border-border bg-panel pl-1 pr-2"
             onKeyDown={handleNavigationKey}
@@ -1855,6 +1861,7 @@ export function StudioPage() {
                     <button
                       key={id}
                       ref={isActive ? workspaceNav.current : null}
+                      title={id === 'workspace' ? 'Layout Editor' : id === 'application' ? 'In-app' : undefined}
                       type="button"
                       aria-current={isActive ? 'page' : undefined}
                       onClick={() => executeStudioCommand(id)}
@@ -1865,7 +1872,10 @@ export function StudioPage() {
                 })}
               </nav>
             </div>
-            {activeCenterView === 'graph' && selectedNodeId && commandsAvailable && authoring(false)}
+            {activeCenterView === 'graph' && selectedNodeId && commandsAvailable && <>
+              {authoring(false)}
+              <ParameterInstrument selectedId={selectedNodeId} graph={extensionGraph()} added={() => setActiveCenterView('workspace')} />
+            </>}
             {runtimeView && activeTabId && (
               <div role="group" aria-label="Execution" className="ml-auto flex items-center">
                 <span className="toolbar-status mr-2 capitalize" data-runtime-status={runtimeView.executionState} aria-live="polite">
@@ -1939,67 +1949,6 @@ export function StudioPage() {
                 isBlockPropertiesOpen={Boolean(editingBlockId)}
                 commandsDisabled={!commandsAvailable || isSessionsDrawerOpen}
               />
-            ) : activeCenterView === 'workspace' ? (
-              <div className="flex h-full min-h-0 flex-col">
-                {commandsAvailable && authoring(true)}
-                <VisualizationAuthoring
-                  key={`${activeTabId}:${activeTab?.document.internalDocumentId}`}
-                  nodes={nodes.filter(node => (node.executionMode ?? 'active') === 'active')}
-                  details={blockDetailsByType}
-                  transportFor={node => String(resolvedGraphForRuntime.parametersByNodeId[node.instanceId]?.transport?.value ??
-                    node.parameters.transport?.value ??
-                    blockDetailsByType.get(node.blockTypeId)?.parameters.find(field => field.name === 'transport')?.defaultValue ?? '')}
-                  onAddContract={(node, contract) => useEditorStore.setState(state => ({
-                    nodes: state.nodes.map(current => current.instanceId === node.instanceId ? appendTransportContract(current, contract) : current),
-                  }))}
-                  onAdd={(node, view, stream, transport) => {
-                    const panel = {
-                      id: allocateWorkspaceId('panel', studioPanels), nodeId: node.instanceId, kind: view.kind,
-                      visualizationId: view.visualizationId, bindingId: view.bindingId, title: view.title,
-                      visible: true, previewOnCanvas: false,
-                    };
-                    const panels = [...studioPanels, panel];
-                    useEditorStore.setState(state => ({
-                      nodes: node.stream ? state.nodes : state.nodes.map(current => current.instanceId !== node.instanceId ? current : {
-                        ...current, stream,
-                        parameters: current.parameters.transport?.value === transport ? current.parameters : {
-                          ...current.parameters, transport: { value: transport, bindingKind: 'literal' as const },
-                        },
-                      }),
-                      studioPanels: panels,
-                      studioLayout: buildEffectiveRenderedStudioLayout(studioLayout, panels.filter(shouldShowPanelInRenderedLayout)),
-                    }));
-                  }}
-                />
-                <div className="min-h-0 flex-1">
-              <WorkspaceView
-                key={`${activeTabId}:${activeTab?.document.internalDocumentId}:${activeExecution}`}
-                panelEntries={renderedWorkspacePanelEntries}
-                layout={workspaceLayout}
-                onSplitDrop={applyLayoutEditorSplitDrop}
-                onSplitSizesChange={applyLayoutEditorSplitSizes}
-                onOpenPanelPlotStyleEditor={(entry) => setPlotStyleEditorPanelId(entry.panel.id)}
-                onVisualizationAction={(id, action) => {
-                  const original = studioPanels.find(panel => panel.id === id);
-                  if (!original || original.kind === 'control') return;
-                  const panels = action === 'remove' ? studioPanels.filter(panel => panel.id !== id)
-                    : [...studioPanels, { ...structuredClone(original), id: allocateWorkspaceId('panel', studioPanels), previewOnCanvas: false }];
-                  setStudioPanels(panels);
-                  setStudioLayout(buildEffectiveRenderedStudioLayout(studioLayout, panels.filter(shouldShowPanelInRenderedLayout)));
-                }}
-                onCreateControlPanel={createEmptyControlPanel}
-                onRenameControlPanel={renameControlPanel}
-                onUpdateControlPanelLayout={updateControlPanelLayout}
-                onUpdateControlWidgetLabel={updateControlWidgetLabelInWorkspace}
-                onUpdateControlWidgetInputKind={updateControlWidgetInputKindInWorkspace}
-                onUpdateControlWidgetSliderConfig={updateControlWidgetSliderConfigInWorkspace}
-                onMoveControlWidget={moveControlWidgetInWorkspace}
-                onRemoveControlWidget={removeControlWidgetInWorkspace}
-                onMoveControlWidgetToPanel={moveControlWidgetToPanelInWorkspace}
-                onUpdateVariableValue={updateVariableValueByName}
-              />
-                </div>
-              </div>
             ) : activeCenterView === 'variables' ? (
               <VariablesView
               variables={studioVariables}
@@ -2013,7 +1962,7 @@ export function StudioPage() {
             />
             ) : (
               <OwnedDisplay key={displayOwner} ownerKey={displayOwner}>
-                <ApplicationView
+                <Instruments
                   key={`${activeTabId}:${activeTab?.document.internalDocumentId}:${activeExecution}`}
                   panelEntries={renderedWorkspacePanelEntries}
                   layout={workspaceLayout}
@@ -2025,6 +1974,70 @@ export function StudioPage() {
                     }));
                   }}
                   onUpdateVariableValue={updateVariableValueByName}
+                  design={activeCenterView === 'workspace'}
+                  editPlot={setPlotStyleEditorPanelId}
+                  authoring={<>
+                    {commandsAvailable && <ParameterInstrument graph={extensionGraph()} />}
+                    {commandsAvailable && authoring(true)}
+                    <VisualizationAuthoring
+                      key={`visualization:${activeTabId}:${activeTab?.document.internalDocumentId}`}
+                      nodes={nodes.filter(node => (node.executionMode ?? 'active') === 'active')}
+                      details={blockDetailsByType}
+                      transportFor={node => String(resolvedGraphForRuntime.parametersByNodeId[node.instanceId]?.transport?.value ??
+                        node.parameters.transport?.value ??
+                        blockDetailsByType.get(node.blockTypeId)?.parameters.find(field => field.name === 'transport')?.defaultValue ?? '')}
+                      onAddContract={(node, contract) => useEditorStore.setState(state => ({
+                        nodes: state.nodes.map(current => current.instanceId === node.instanceId ? appendTransportContract(current, contract) : current),
+                      }))}
+                      onAdd={(node, view, stream, transport) => {
+                        const panel = {
+                          id: allocateWorkspaceId('panel', studioPanels), nodeId: node.instanceId, kind: view.kind,
+                          visualizationId: view.visualizationId, bindingId: view.bindingId, title: view.title,
+                          visible: true, previewOnCanvas: false,
+                        };
+                        const panels = [...studioPanels, panel];
+                        useEditorStore.setState(state => ({
+                          nodes: node.stream ? state.nodes : state.nodes.map(current => current.instanceId !== node.instanceId ? current : {
+                            ...current, stream,
+                            parameters: current.parameters.transport?.value === transport ? current.parameters : {
+                              ...current.parameters, transport: { value: transport, bindingKind: 'literal' as const },
+                            },
+                          }),
+                          studioLayout: buildEffectiveRenderedStudioLayout(studioLayout, panels.filter(shouldShowPanelInRenderedLayout)),
+                        }));
+                        setStudioPanels(panels);
+                      }}
+                    />
+                  </>}
+                  docked={(entries, detach) => (
+                    <WorkspaceView
+                      key={`${activeTabId}:${activeTab?.document.internalDocumentId}:${activeExecution}`}
+                      onDetach={detach}
+                      panelEntries={entries}
+                      layout={workspaceLayout}
+                      onSplitDrop={applyLayoutEditorSplitDrop}
+                      onSplitSizesChange={applyLayoutEditorSplitSizes}
+                      onOpenPanelPlotStyleEditor={(entry) => setPlotStyleEditorPanelId(entry.panel.id)}
+                      onVisualizationAction={(id, action) => {
+                        const original = studioPanels.find(panel => panel.id === id);
+                        if (!original || original.kind === 'control') return;
+                        const panels = action === 'remove' ? studioPanels.filter(panel => panel.id !== id)
+                          : [...studioPanels, { ...structuredClone(original), id: allocateWorkspaceId('panel', studioPanels), previewOnCanvas: false }];
+                        setStudioPanels(panels);
+                        setStudioLayout(buildEffectiveRenderedStudioLayout(studioLayout, panels.filter(shouldShowPanelInRenderedLayout)));
+                      }}
+                      onCreateControlPanel={createEmptyControlPanel}
+                      onRenameControlPanel={renameControlPanel}
+                      onUpdateControlPanelLayout={updateControlPanelLayout}
+                      onUpdateControlWidgetLabel={updateControlWidgetLabelInWorkspace}
+                      onUpdateControlWidgetInputKind={updateControlWidgetInputKindInWorkspace}
+                      onUpdateControlWidgetSliderConfig={updateControlWidgetSliderConfigInWorkspace}
+                      onMoveControlWidget={moveControlWidgetInWorkspace}
+                      onRemoveControlWidget={removeControlWidgetInWorkspace}
+                      onMoveControlWidgetToPanel={moveControlWidgetToPanelInWorkspace}
+                      onUpdateVariableValue={updateVariableValueByName}
+                    />
+                  )}
                 />
               </OwnedDisplay>
             )}
@@ -2041,7 +2054,7 @@ export function StudioPage() {
           </div>
         </section>
 
-        <aside className="min-h-0 overflow-hidden border-l border-border bg-panel">
+        <aside hidden={instrumentsOpen} className="min-h-0 overflow-hidden border-l border-border bg-panel">
           <div className={isRightPanelCollapsed ? 'hidden' : 'h-full'}>
             <InspectorPanel portsByNode={portsByNode} onCollapse={() => setIsRightPanelCollapsed(true)} />
           </div>

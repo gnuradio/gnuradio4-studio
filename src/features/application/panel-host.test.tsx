@@ -4,7 +4,8 @@ import type { StudioDataPanelSpec } from '../graph-document/model/studio-workspa
 import { defaultStream } from '../graph-editor/runtime/producer-contracts';
 import { visualizationsFor } from '../workspace/model/visualization-registry';
 import type { WorkspacePanelViewModel } from '../workspace/workspace-view';
-import { rebindDisplay } from './runtime/rebind-display';
+import { executionKey } from '../runtime-session/model/stream-identity';
+import { displayWriteExecution, rebindDisplay } from './runtime/rebind-display';
 import { PanelHost } from './panel-host';
 import { planPanel } from './panel-plan';
 import { derivePlotPanelSpec } from './plotting/model/panel-spec';
@@ -77,4 +78,23 @@ describe('static panel host', () => {
     expect(owners.size).toBe(0);
     expect(planPanel(entry(), owners)).toHaveProperty('rendererId');
   });
+});
+
+it('keeps whole-display controls read-only after restart or an unverified launch', () => {
+  const session = { id: 's', createdAt: 't', serverInstanceId: 'server', executionId: 'a',
+    state: 'running' as const, name: 'test', updatedAt: 't', lastError: null };
+  const run = executionKey(session);
+  const control: WorkspacePanelViewModel = {
+    panel: { kind: 'control', id: 'c', visible: true, widgets: [] },
+    controlWidgets: [{ id: 'w', label: 'Gain', binding: { kind: 'variable', variableName: 'gain' },
+      inputKind: 'number', currentValue: '1', state: 'ready', runtimeSessionId: 's' }],
+  };
+  expect(displayWriteExecution(session, run)).toBe(run);
+  expect(rebindDisplay([control], session, run)[0]).toBe(control);
+  expect(displayWriteExecution(session)).toBeUndefined();
+  for (const next of [{ ...session, executionId: 'b' }, { ...session, serverInstanceId: 'other' },
+    { ...session, executionId: undefined }, { ...session, state: 'stopped' as const }]) {
+    expect(displayWriteExecution(next, run)).toBeUndefined();
+    expect(rebindDisplay([control], next, run)[0].controlWidgets?.[0].runtimeSessionId).toBeNull();
+  }
 });

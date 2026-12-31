@@ -4,12 +4,17 @@ import { type ReactNode } from 'react';
 import { Panel, Separator } from 'react-resizable-panels';
 import type { StudioLayoutSpec } from '../graph-document/model/studio-workspace';
 import type { StudioLayoutNode } from '../graph-document/model/studio-workspace';
-import { PanelHost } from './panel-host';
-import { planPanel } from './panel-plan';
+import { Freeform } from '../workspace/freeform';
+import type { InstrumentWorkspace } from '../graph-document/model/studio-workspace';
+import { planInstruments } from './plan-instruments';
 import type { WorkspacePanelViewModel } from '../workspace/workspace-view';
 import type { ExpressionBinding } from '../variables/model/types';
 
-type ApplicationViewProps = {
+export type ApplicationViewProps = {
+  locked?: boolean;
+  onDetach?(id: string): void;
+  board?: InstrumentWorkspace;
+  mounted?: ReturnType<typeof planInstruments>;
   panelEntries: readonly WorkspacePanelViewModel[];
   layout: StudioLayoutSpec;
   executionState?: 'idle' | 'ready' | 'running' | 'stopped' | 'error';
@@ -41,11 +46,13 @@ function countVisibleLayoutRows(
     : Math.max(...childRows);
 }
 
-export function ApplicationView({ panelEntries, layout, executionState, onUpdateVariableValue, onSaveConfig }: ApplicationViewProps) {
-  const visibleEntries = panelEntries.filter((entry) => entry.panel.visible);
+export function ApplicationView({ locked, onDetach, board, mounted, panelEntries, layout, ...runtime }: ApplicationViewProps) {
+  const placed = new Set(board?.placements.filter(p => !p.hidden).map(p => p.panelId));
+  const visibleEntries = panelEntries.filter(({ panel }) => board ? placed.has(panel.id) : panel.visible);
+  const instruments = mounted ?? planInstruments(visibleEntries, runtime);
+  if (board) return <Freeform board={board} design={false} instruments={instruments}
+    select={() => {}} move={() => {}} drop={() => {}} />;
   const visibleEntryByPanelId = new Map(visibleEntries.map((entry) => [entry.panel.id, entry]));
-  // Ordered audio uses its existing playback owner. Snapshots share the hub.
-  const audioOwners = new Set<string>();
   const renderedPanelIds = new Set<string>();
 
   const renderLayoutNode = (node: StudioLayoutNode, nodePath: readonly number[] = []): ReactNode => {
@@ -58,8 +65,15 @@ export function ApplicationView({ panelEntries, layout, executionState, onUpdate
         return null;
       }
       renderedPanelIds.add(entry.panel.id);
-      const plan = planPanel(entry, audioOwners);
-      return <PanelHost entry={entry} plan={plan} executionState={executionState} onSaveConfig={onSaveConfig} onUpdateVariableValue={onUpdateVariableValue} />;
+      const instrument = instruments.get(entry.panel.id);
+      return <div className="flex h-full flex-col" tabIndex={-1} data-instrument={entry.panel.id}>
+        {onDetach && <header className="instrument-bar">
+          <span className="truncate">{instrument?.title}</span>
+          <button type="button" className="instrument-detach" aria-label={'Detach ' + instrument?.title}
+            title="Detach instrument" onClick={() => onDetach(entry.panel.id)}>↗</button>
+        </header>}
+        <div className={onDetach ? 'instrument-body' : 'h-full'}>{instrument?.content}</div>
+      </div>;
     }
 
     const children: Array<{ key: string; index: number; node: ReactNode }> = node.children
@@ -103,7 +117,7 @@ export function ApplicationView({ panelEntries, layout, executionState, onUpdate
       );
       if (index < children.length - 1) {
         groupChildren.push(
-          <Separator
+          <Separator disabled={locked}
             key={`separator-${child.key}`}
             className={
               node.direction === 'row'

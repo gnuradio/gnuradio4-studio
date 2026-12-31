@@ -228,9 +228,11 @@ try {
   const second = plainHttp ? await openIndependentDisplay() : await open();
   assert.equal(await evaluate('document.body.innerText.includes("Browser blocked")'), false);
   await first.waitFor(`${diagnostics}.length===0 && document.body.innerText.includes("Display moved")`);
+  assert.equal(await second.evaluate('document.body.innerText.includes("Read-only display")'), false);
   const prior = await second.evaluate(fft);
   await evaluate(`fetch('/api/sessions/${session.id}/restart',{method:'POST'}).then(r=>r.json())`);
   await second.waitFor(`${fft}?.received>2 && ${fft}.execution!==${JSON.stringify(prior.execution)}`);
+  await second.waitFor('document.body.innerText.includes("Read-only display")');
   const restarted = await second.evaluate(fft);
   assert.equal(restarted.endpoint, prior.endpoint);
   assert.equal(restarted.sockets, http ? 0 : 1);

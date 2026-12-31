@@ -12,12 +12,14 @@ export type DisplayApplicationLaunchSnapshot = {
   sourceTabId: string;
   sessionId: string;
   sessionKey?: string;
+  launchExecution?: string;
   submitted?: Record<string, string>;
   title: string;
   mode: Extract<ApplicationMode, 'new_tab' | 'popout'>;
   executionState: ExecutionState;
   panelEntries: WorkspacePanelViewModel[];
   layout: StudioLayoutSpec;
+  board?: import('../../graph-document/model/studio-workspace').InstrumentWorkspace;
   createdAt: string;
 };
 

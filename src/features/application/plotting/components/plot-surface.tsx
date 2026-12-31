@@ -230,7 +230,7 @@ export function PlotSurface({
         if (event.key === 'Escape') setDiagnosticsCollapsed(true);
         if (navigation && event.key === 'Home') { event.preventDefault(); resetView(); }
       }}>
-      <div className="flex h-7 shrink-0 items-center gap-2 px-2 text-xs">
+      <div className="plot-toolbar flex h-7 shrink-0 items-center gap-2 px-2 text-xs">
         <span className="min-w-0 flex-1 truncate font-semibold" title={spec.title}>{spec.title}</span>
         <span role="status">{isPaused ? 'Paused' : stale ? 'Stale' : ''}</span>
         <button type="button" className="px-1 hover:underline" aria-expanded={!diagnosticsCollapsed}

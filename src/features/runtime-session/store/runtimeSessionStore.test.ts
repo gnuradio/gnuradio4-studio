@@ -714,6 +714,35 @@ describe('runtimeSessionStore (sessions-only model)', () => {
       expect(await run()).toMatchObject({ ok: true, sessionId: 'owned-1' });
     });
 
+    it('keeps authority across presentation edits and rejects a same-name replacement with equal YAML', () => {
+      const original = content();
+      const submitted = context().submittedNodeIdentities;
+      const drift = () => runtime().getTabRuntimeView('tab-1', content(), undefined, editor().nodes).graphDriftState;
+      editor().setStudioPanels([{ id: 'gain', nodeId: 'left', kind: 'visualization', visualizationId: 'ext/gain',
+        visible: true, previewOnCanvas: false, bindings: {} }]);
+      useEditorStore.setState({ workspaces: { active: 'a', boards: [{
+        id: 'a', name: 'A', snap: false, overlap: true,
+        placements: [{ panelId: 'gain', x: 40, y: 0, width: 300, height: 220, hidden: true }],
+      }] } });
+      expect(content()).toBe(original);
+      expect(drift()).toBe('in-sync');
+      expect(context().submittedNodeIdentities).toBe(submitted);
+      const snapshot = editor().getGraphSnapshot();
+      editor().removeNode('left');
+      expect(editor().workspaces?.boards[0].placements).toEqual([]);
+      // Reload the same public fields, with a newly allocated identity for left.
+      const left = snapshot.nodes[0];
+      editor().replaceGraph({ ...snapshot, nodes: [{
+        instanceId: left.instanceId, blockTypeId: left.blockTypeId, displayName: left.displayName,
+        parameters: left.parameters, position: left.position,
+      }, snapshot.nodes[1]] });
+      expect(content()).toBe(original);
+      expect(drift()).toBe('out-of-sync');
+      expect(context().submittedNodeIdentities).toBe(submitted);
+      expect(createSession).toHaveBeenCalledTimes(1);
+      expect(stopSession).not.toHaveBeenCalled();
+    });
+
     it('restores the submission only when its originating tab relinks', async () => {
       const original = context();
       runtime().unlinkSessionFromTab('tab-1');

@@ -1,3 +1,4 @@
+import { place } from '../../graph-document/model/placement';
 import { remapTargets } from '../../application/runtime/named-bindings';
 import { create } from 'zustand';
 import { rotateGraphNodes } from '../model/node-rotation';
@@ -76,15 +77,22 @@ function disconnectPanels(panels: StudioPanelSpec[], deleted: ReadonlySet<string
 }
 
 function updatePanelLayout(state: EditorState, studioPanels: StudioPanelSpec[]) {
-  const studioLayout = state.studioLayout && studioPanels.length !== state.studioPanels.length
+  const previous = new Set(state.studioPanels.map(panel => panel.id));
+  const added = studioPanels.filter(panel => !previous.has(panel.id));
+  if (!added.length && studioPanels.length === previous.size) return { studioPanels };
+  const studioLayout = state.studioLayout
     ? normalizeStudioLayoutSpec(state.studioLayout, studioPanels.map(panel => panel.id))
     : state.studioLayout;
   const ids = new Set(studioPanels.map(panel => panel.id));
   const workspaces = state.workspaces && {
     ...state.workspaces,
-    boards: state.workspaces.boards.map(board => ({
-      ...board, placements: board.placements.filter(p => ids.has(p.panelId)),
-    })),
+    boards: state.workspaces.boards.map(board => {
+      let next = { ...board, placements: board.placements.filter(p => ids.has(p.panelId)) };
+      if (board.id === state.workspaces?.active) {
+        for (const panel of added) next = place(next, panel.id);
+      }
+      return next;
+    }),
   };
   return { studioPanels, studioLayout, workspaces };
 }
