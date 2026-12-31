@@ -57,8 +57,9 @@ export async function serveExtensionAsset(req, res, extensionRoot) {
         const manifest = await readAsset(root, match[1] + '/' + match[2] + '/manifest.json', jsonLimit);
         verify(manifest, files?.['manifest.json']);
         const pkg = JSON.parse(manifest.toString('utf8'));
-        if (pkg.schemaVersion !== 2 || pkg.id !== match[1] || pkg.version !== match[2] ||
-            !Array.isArray(pkg.visualizations) || !pkg.visualizations.some(view => view?.entry === match[3])) {
+        const views = pkg.schemaVersion === 3 ? pkg.panels : pkg.schemaVersion === 2 ? pkg.visualizations : undefined;
+        if (pkg.id !== match[1] || pkg.version !== match[2] ||
+            !Array.isArray(views) || !views.some(view => view?.entry === match[3])) {
           throw Error('Module is not an approved manifest entry.');
         }
       }

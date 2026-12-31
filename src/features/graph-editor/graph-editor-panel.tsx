@@ -662,7 +662,9 @@ export function GraphEditorPanel({
         return;
       }
 
-      if (isTextEditingTarget(event.target)) return;
+      // Shadow DOM retargets keyboard events to the panel root. Leave
+      // navigation and editing keys with the focused extension control.
+      if (event.defaultPrevented || event.composedPath().some(isTextEditingTarget)) return;
       if (event.metaKey || event.ctrlKey) {
         const key = event.key.toLowerCase();
         const command = key === 'c' ? 'copy' : key === 'v' ? 'paste' : key === 'x' ? 'cut' : key === 'a' ? 'selectAll' : null;

@@ -24,6 +24,10 @@ const dir = new URL('dist/', sdk);
 await mkdir(dir, { recursive: true });
 await build({ stdin: { contents: code, resolveDir: process.cwd() }, bundle: true, platform: 'node',
   banner: { js: '/*!\n' + license + '*/' }, outfile: new URL('validation.cjs', dir).pathname });
+const zodLicense = await readFile(new URL('../node_modules/zod/LICENSE', sdk), 'utf8');
+await build({ entryPoints: [new URL('extension-manifest.ts', sdk).pathname], bundle: true,
+  banner: { js: '/*!\n' + zodLicense + '*/' },
+  platform: 'node', format: 'esm', outfile: new URL('extension-manifest.mjs', dir).pathname });
 const inventory = Object.fromEntries(Object.keys(producers).flatMap(kind =>
   producers[kind].blockTypes.map(id => [id, kind === 'audio' ? [] : supportedContracts(kind)])));
 await writeFile(new URL('contracts.json', dir), JSON.stringify(inventory, null, 2) + '\n');

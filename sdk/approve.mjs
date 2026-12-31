@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import checks from './dist/validation.cjs';
 import contracts from './dist/contracts.json' with { type: 'json' };
+import { extensionManifest } from './dist/extension-manifest.mjs';
 import { bindingProblem } from './binding.mjs';
 
 // Run only after reviewing a trusted package. This records approved bytes.
@@ -35,7 +36,7 @@ const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const manifestFile = await read(path.join(folder, 'manifest.json'), 65536);
 const parse = bytes => JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
 const manifest = parse(manifestFile);
-if (manifest?.id !== id || manifest.version !== version || (manifest.schemaVersion !== 2 && !check))
+if (manifest?.id !== id || manifest.version !== version || (![2, 3].includes(manifest.schemaVersion) && !check))
   throw Error('Invalid executable manifest identity or schema for ' + id + '@' + version);
 const validate = manifest.schemaVersion === 1 ? checks.declarative : checks.executable;
 function verify(check, value) {
@@ -43,15 +44,16 @@ function verify(check, value) {
   const { instancePath, message, params } = check.errors[0];
   throw Error(id + '@' + version + ' ' + instancePath + ' ' + message + ' ' + JSON.stringify(params));
 }
-verify(validate, manifest);
-for (const binding of manifest.bindings) {
+if (manifest.schemaVersion === 3) extensionManifest.parse(manifest);
+else verify(validate, manifest);
+for (const binding of manifest.bindings ?? []) {
   const problem = bindingProblem(manifest, binding, Object.hasOwn(contracts, binding.blockType) ? contracts[binding.blockType] : undefined);
   if (problem) throw Error(problem);
 }
 console.log('Static manifest and published tuples checked. Native reflection, runtime compatibility and code behavior remain unchecked.');
 if (manifest.schemaVersion === 1) process.exit(0);
 const approvedFiles = { 'manifest.json': hash(manifestFile) };
-for (const { entry } of manifest.visualizations) {
+for (const { entry } of manifest.panels ?? manifest.visualizations) {
   if (typeof entry !== 'string' || !/^[A-Za-z0-9_-]{1,80}\.mjs$/.test(entry)) throw Error('Invalid entry pathname');
   approvedFiles[entry] = hash(await read(path.join(folder, entry), 4 * 1024 * 1024));
 }

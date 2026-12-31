@@ -31,6 +31,7 @@ import { readExplicitPlotPanelTitle } from './model/panel-display-title';
 import type { ExpressionBinding } from '../variables/model/types';
 
 export type WorkspacePanelViewModel = {
+  graph?: import('../application/runtime/named-bindings').BindingGraph;
   panel: StudioPanelSpec;
   studioPlotPalettes?: readonly StudioPlotPaletteSpec[];
   nodePanelTitle?: string;

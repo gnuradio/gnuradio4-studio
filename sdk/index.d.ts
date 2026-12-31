@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 
+export type * from './extension.js';
 export type Json = null | boolean | number | string | readonly Json[] | { readonly [key: string]: Json };
 /** JSON object. See the SDK README for the limits on configuration and settings patches. */
 export type Values = Readonly<Record<string, Json>>;

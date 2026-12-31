@@ -12,6 +12,7 @@ export function rebindDisplay(entries: WorkspacePanelViewModel[], session: Sessi
         ...widget, runtimeSessionId: null, state: 'stopped' as const, reason: 'Session is not running.',
       })) };
     }
+    if (panel.bindings && entry.graph) return { ...entry, graph: { ...entry.graph, session } };
     const binding = resolveCurrentSessionStudioBindingView({
       nodeInstanceId: panel.nodeId, blockTypeId: nodeBlockTypeId ?? '',
       parameterValues: bindingParameters ?? {}, stream: entry.producerStream, session,

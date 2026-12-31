@@ -100,6 +100,10 @@ visualization packages are installed separately from saved graphs.
 | Use an existing Studio view with a custom native producer | Yes | No | [Declarative visualizations](docs/declarative-visualization-extensions.md) | [Declarative spectrum](qualification/declarative-spectrum/README.md) |
 | Pair a custom native producer with a custom widget | Yes | Yes | [Custom visualizations](docs/custom-visualization-extensions.md#add-a-native-producer) | [Constellation density](qualification/constellation-density/README.md) |
 
+For interactive block editors, named controls, SDK packaging and operator approval, start with the
+[extension guide](DEVELOPER_GUIDE.md), [public SDK](PUBLIC_SDK.md), [architecture](ARCHITECTURE.md)
+and [control service](CONTROL_SERVICE.md). See [graph migration](MIGRATION.md) before upgrading live installations.
+
 See the [Visualization SDK](sdk/README.md) and [published payload contracts](docs/studio-blocks-payload-contracts.md).
 Native plugins require a native-backed Studio deployment. The packaged web ZIP
 uses an embedded WASM runtime with its own block catalog. See the [deployment options](docs/custom-visualization-extensions.md#deployment).
@@ -336,14 +340,6 @@ docker compose -f docker-compose.dev.yml up --build
 ```
 
 Docker development uses `VITE_CONTROL_PLANE_BASE_URL=http://host.docker.internal:8080`.
-
-With Docker Engine on Linux, a control plane that listens on `127.0.0.1` alone does not answer the container. In the control plane's checkout, start it on the address of Docker's default bridge (`docker0`), which is `172.17.0.1` unless Docker is configured otherwise:
-
-```bash
-GR4CP_HOST=172.17.0.1 ./build/gr4cp_server
-```
-
-The server then does not answer on `127.0.0.1`. `GR4CP_HOST=0.0.0.0` serves both, and every machine that can reach this one.
 
 ## Example Flowgraphs
 

@@ -1,3 +1,4 @@
+import { remapTargets } from '../../application/runtime/named-bindings';
 import { create } from 'zustand';
 import { rotateGraphNodes } from '../model/node-rotation';
 import type { EdgeChange, NodeChange } from '@xyflow/react';
@@ -63,6 +64,15 @@ function panelsAfterInsertion(state: EditorState, added: EditorGraphNode[]) {
     });
   }
   return updatePanelLayout(state, panels);
+}
+
+function disconnectPanels(panels: StudioPanelSpec[], deleted: ReadonlySet<string>) {
+  return panels.filter(panel => panel.kind === 'control' || !deleted.has(panel.nodeId)).map(panel => {
+    if (panel.kind === 'control' || !panel.bindings) return panel;
+    let bindings = panel.bindings;
+    for (const id of deleted) bindings = remapTargets(bindings, id);
+    return { ...panel, bindings };
+  });
 }
 
 function updatePanelLayout(state: EditorState, studioPanels: StudioPanelSpec[]) {
@@ -330,8 +340,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
       return {
         nodes: nextNodes,
-        ...(removedNodeIds.size ? updatePanelLayout(state, state.studioPanels.filter(panel =>
-          panel.kind === 'control' || !removedNodeIds.has(panel.nodeId))) : {}),
+        ...(removedNodeIds.size ? updatePanelLayout(state, disconnectPanels(state.studioPanels, removedNodeIds)) : {}),
         edges: nextEdges,
         selectedNodeId: nextSelectedNodeId,
       };
@@ -371,6 +380,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
     const studioPanels = state.studioPanels.map((panel) => ({
       ...panel,
+      ...(panel.kind !== 'control' && panel.bindings ? { bindings: remapTargets(panel.bindings, nodeId, instanceId) } : {}),
       ...(panel.nodeId === nodeId ? { nodeId: instanceId } : {}),
       ...(panel.kind === 'control' ? { widgets: panel.widgets.map((widget) =>
         widget.binding.kind === 'parameter' && widget.binding.nodeId === nodeId
@@ -437,7 +447,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   removeNode: (nodeId) => {
     set((state) => ({
       nodes: state.nodes.filter((node) => node.instanceId !== nodeId),
-      ...updatePanelLayout(state, state.studioPanels.filter(panel => panel.kind === 'control' || panel.nodeId !== nodeId)),
+      ...updatePanelLayout(state, disconnectPanels(state.studioPanels, new Set([nodeId]))),
       edges: state.edges.filter(
         (edge) => edge.sourceInstanceId !== nodeId && edge.targetInstanceId !== nodeId,
       ),
@@ -638,6 +648,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   removeVariable: (variableId) => {
     set((state) => ({
       studioVariables: state.studioVariables.filter((variable) => variable.id !== variableId),
+      studioPanels: state.studioPanels.map(panel => panel.kind === 'control' || !panel.bindings ? panel : {
+        ...panel, bindings: Object.fromEntries(Object.entries(panel.bindings).filter(([, target]) =>
+          target.kind !== 'variable' || target.variableId !== variableId)),
+      }),
     }));
   },
   copyNodesToClipboard: (nodeIds, sourceGraphId) => {

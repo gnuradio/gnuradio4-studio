@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { getBlockDetails } from '../../lib/api/block-details';
 import { mappingProblem } from '../workspace/model/declarative-contracts';
 import type { Values } from '../../../sdk/index';
+import { executionKey } from '../runtime-session/model/stream-identity';
 import { ModulePanel } from './runtime/module-panel';
 import type { PanelPlan } from './panel-plan';
 import { PlotPanel } from './plotting/components/plot-panel';
@@ -32,11 +33,32 @@ type PanelProps = {
 };
 
 export function PanelHost({ plan, ...props }: PanelProps & { plan: PanelPlan }) {
+  if ('rendererId' in plan && plan.rendererId === 'extension') {
+    const { definition, targets } = plan;
+    const { panel, graph } = props.entry;
+    const session = graph?.session;
+    const key = JSON.stringify([panel.id, panel.nodeId, definition.key, definition.sha256, session && executionKey(session),
+      session?.state, Boolean(graph?.draft), Object.entries(targets).map(([name, target]) => [name, target.kind,
+        target.kind === 'measurement' ? target.source : target.kind === 'variable'
+          ? [target.variable.id, target.variable.name, typeof target.variable.value, target.variable.writable]
+          : [target.node.id, target.node.type, target.field, target.writable]])]);
+    return <PanelBoundary key={key}>
+      <article className="h-full min-h-0 flex flex-col overflow-hidden rounded-lg bg-panel">
+        <h3 className="px-3 py-2 shrink-0 text-sm font-semibold">{panel.title ?? definition.title}</h3>
+        <div className="flex-1 min-h-0">
+          <ModulePanel entry={props.entry} named={plan} variableWrite={props.onUpdateVariableValue}
+            view={{ visualizationId: definition.key, bindingId: definition.key, kind: 'visualization',
+              rendererId: 'module', contracts: [], module: { ...definition, read: [], write: [] } }}
+            wire="json" execution={props.executionState} save={props.onSaveConfig} />
+        </div>
+      </article>
+    </PanelBoundary>;
+  }
   if ('unavailable' in plan) return <Unavailable message={plan.unavailable} />;
   return (plan.rendererId === 'module' || (plan.rendererId === 'plot' && plan.external)) ? <ExternalPanel {...props} plan={plan} /> : <AvailablePanel {...props} plan={plan} />;
 }
 
-type AvailableProps = PanelProps & { plan: Exclude<PanelPlan, { unavailable: string }> };
+type AvailableProps = PanelProps & { plan: Exclude<PanelPlan, { unavailable: string } | { rendererId: 'extension' }> };
 
 function ExternalPanel(props: PanelProps & { plan: Extract<PanelPlan, { rendererId: 'plot' | 'module' }> }) {
   const { nodeBlockTypeId } = props.entry;
@@ -80,7 +102,7 @@ function BuiltinPanel({
   entry,
   executionState,
   onUpdateVariableValue,
-}: PanelProps & { plan: Exclude<PanelPlan, { unavailable: string }> }) {
+}: PanelProps & { plan: Exclude<PanelPlan, { unavailable: string } | { rendererId: 'extension' }> }) {
   const { panel } = entry;
   const container = useRef<HTMLElement>(null);
   const [visible, setVisible] = useState(false);

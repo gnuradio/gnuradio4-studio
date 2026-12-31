@@ -1,3 +1,5 @@
+import { panelExtension } from '../workspace/model/panel-extensions';
+import { resolveBinding, type ResolvedTarget } from './runtime/named-bindings';
 import { derivePlotPanelSpec } from './plotting/model/panel-spec';
 import type { PlotDecoder, PlotPanelSpec } from './plotting/model/types';
 import { spectrumPlotParameters } from '../workspace/model/declarative-contracts';
@@ -6,6 +8,7 @@ import type { WorkspacePanelViewModel } from '../workspace/workspace-view';
 
 type External = { external?: VisualizationAssociation };
 export type PanelPlan =
+  | { rendererId: 'extension'; definition: NonNullable<ReturnType<typeof panelExtension>>; targets: Record<string, ResolvedTarget> }
   | { unavailable: string }
   | { rendererId: Exclude<RendererId, 'plot'> | 'control' }
   | { rendererId: 'module'; external: VisualizationAssociation; wire: 'binary' | 'text' | 'json' }
@@ -19,6 +22,22 @@ function plotDecoder(id?: string): id is PlotDecoder {
 export function planPanel(entry: WorkspacePanelViewModel, audioOwners: Set<string>): PanelPlan {
   const { panel, nodeBlockTypeId, bindingTransport, producerStream } = entry;
   if (panel.kind === 'control') return { rendererId: 'control' };
+  if (panel.bindings) {
+    const view = panelExtension(panel.visualizationId);
+    const graph = entry.graph;
+    if (!view || !graph) return { unavailable: 'Extension unavailable · ' + panel.visualizationId + ' · Review installed packages and reload.' };
+    const owner = graph.nodes.find(node => node.id === panel.nodeId);
+    if (view.blockTypes && (!owner || !view.blockTypes.includes(owner.type))) {
+      return { unavailable: 'The associated block is missing or incompatible.' };
+    }
+    const targets: Record<string, ResolvedTarget> = Object.create(null);
+    for (const [name, field] of Object.entries(view.bindings)) {
+      const target = resolveBinding(graph, field, panel.bindings[name], panel.nodeId);
+      if (target) targets[name] = target;
+      else if (!field.optional) return { unavailable: 'Check the saved binding for ' + name + ' in Layout Editor.' };
+    }
+    return { rendererId: 'extension', definition: view, targets };
+  }
   const view = resolveVisualization(nodeBlockTypeId ?? '', panel);
   if (!view) {
     const id = panel.bindingId ?? panel.visualizationId ?? panel.kind;

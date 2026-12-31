@@ -1,6 +1,16 @@
 <!-- SPDX-License-Identifier: MIT -->
 
-# GNU Radio Studio Visualization SDK 1.3
+# GNU Radio Studio extension SDK
+
+## Application panels and custom editors
+
+For schema 3, Studio API 1.5 and SDK 1.5.0-beta.2, start with [Panel bindings and controls](EXTENSIONS.md).
+The existing package name carries plotting, snapshot widgets and the new framework-independent extension API.
+The examples below use the earlier visualization schemas. Schema 2 only has the producer-local context.
+
+
+
+## Visualization API 1.3
 
 The SDK supplies TypeScript declarations for trusted out-of-tree (OOT)
 snapshot widgets. Use a type-only import from `@gnuradio/studio-sdk`
@@ -8,8 +18,8 @@ and compile each entry as a self-contained `.mjs` file.
 
 Create a standalone SDK tarball with
 `npm ci && npm pack ./sdk` in a Studio checkout. From your independent Node project
-run `npm install --save-dev /path/to/gnuradio-studio-sdk-1.3.0.tgz`.
-The tarball includes `index.d.ts`, `manifest.schema.json`, `index.schema.json`,
+run `npm install --save-dev /path/to/gnuradio-studio-sdk-1.5.0-beta.2.tgz`.
+For schema 3 use [panel-manifest.schema.json](panel-manifest.schema.json). The tarball includes `index.d.ts`, `manifest.schema.json`, `index.schema.json`,
 a `@gnuradio/studio-sdk/mock-host` entry for local tests and
 the `gr4-approve-visualization` helper.
 
@@ -36,9 +46,9 @@ The package root is types only. Runtime imports use the named subpaths below.
 
 ## Distribution
 
-Treat local 1.3.0 builds as review artifacts until approved. For a public
-prerelease use a distinct SDK version such as `1.3.0-rc.1` and an explicit
-prerelease distribution tag such as `rc`. Reserve `1.3.0` and `latest` for
+Treat prerelease builds as review artifacts until approved. For a public
+prerelease use a distinct SDK version such as `1.5.0-beta.2` and an explicit
+prerelease distribution tag such as `rc`. Reserve `1.5.0` and `latest` for
 stable publication. This does not change the numeric widget manifest version.
 
 Pack from a clean checkout with the repository lockfile. Record the source
@@ -84,10 +94,11 @@ and reapprove changed bytes and reload Studio to clear cached evaluation.
 
 | Version | Meaning |
 | --- | --- |
-| SDK 1.3.0 | Build-time definitions and optional libraries. Studio never imports the author's npm installation. |
+| SDK 1.5.0-beta.2 | Build-time definitions and optional libraries. Studio never imports the author's npm installation. |
 | Enabled index 1 | One installed version per package ID. Save this file with reviewed packages to record exact digests. |
 | Manifest 1 / 2 | Declarative spectrum mappings / executable widgets. Each has a distinct schema. |
-| Studio API | Major must match. The only supported minimum minors today are 0 for schema 1 and 1 for schema 2. Future same-major hosts must retain those floors. Newer requirements fail closed. |
+| Schema 3 | Named bindings and explicitly associated editors. Use the validation export. |
+| Studio API | Major 1. Require minMinor 0 for schema 1, 1 for schema 2 or 4 for schema 3. Declare 5 when using the editor additions. Unknown requirements are rejected. |
 | Package x.y.z | Operator selects exact files. Reuse qualified binding and view IDs only for compatible meanings. Graph v2 stores IDs independently of installed versions. |
 | Payload | Match transport, wire and format as one tuple. Use a new version for incompatible units, ordering or framing. |
 | Widget config | Read old versions through synchronous `migrateConfig`, save the current version. A missing migration or a future version leaves the graph intact. Back up the graph before upgrading for rollback. |
@@ -284,3 +295,13 @@ The SDK and its examples use the [MIT license](LICENSE). The Studio host
 is distributed separately under GPL-3.0-or-later. The SDK has no Studio host
 imports. Preserve the SDK notice in bundles and include the uPlot MIT notice
 when bundling uPlot, as the standalone example does.
+
+See [the panel guide](EXTENSIONS.md) for schema 3. The historical package name remains valid for existing builds.
+
+## Package transition for 1.5
+
+Use the single extension SDK in the install command above for plotting, controls and editors. Change the npm import and local tarball path together, refresh the lockfile and rebuild the self-contained module. Preserve saved manifest IDs, panel names, binding keys and configuration migrations. Deploy new bytes under a new extension version. Review and explicitly approve those bytes. Existing graph files and previously approved bundles resolve by extension and panel ID. A settings-only author can install the archive alone. Optional plotting and compiler peers can be added separately.
+
+## Mock contract
+
+The mock binding is a deterministic author fixture. A write resolves when the mock accepts the value. Call apply to advance the simulated block. Pass an explicit normalized value to model native rounding. The mock stores the supplied JSON value verbatim. Native reflection, grouped runtime dispatch, block-wide admission limits and cross-handle arbitration require a host fixture. Disconnect expires delayed operations. Reconnect supplies a fresh effective value. Dispose the observer or the mock mount on teardown. Validate native ranges, unsafe integer input and signedness with the real catalog.

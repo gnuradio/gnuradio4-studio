@@ -13,7 +13,7 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
 cmake --build build
 ctest --test-dir build --output-on-failure
 cmake --install build
-npm install --save-dev typescript@~5.7.3 ./gnuradio-studio-sdk-1.3.0.tgz
+npm install --save-dev typescript@~5.7.3 ./gnuradio-studio-sdk-1.5.0-beta.2.tgz
 npm run build
 npm test
 ```

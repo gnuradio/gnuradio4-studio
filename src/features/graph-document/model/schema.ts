@@ -86,7 +86,12 @@ const dataPanelKind = z.enum(['series', 'series2d', 'histogram', 'waterfall', 'i
 
 const studioDataPanelSpecSchema = z.object({
   id: z.string().min(1),
-  nodeId: z.string().min(1),
+  nodeId: z.string(),
+  bindings: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,95}$/), z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('parameter'), nodeId: z.string().min(1), name: z.string().min(1) }).strict(),
+    z.object({ kind: z.literal('measurement'), nodeId: z.string().min(1) }).strict(),
+    z.object({ kind: z.literal('variable'), variableId: z.string().min(1) }).strict(),
+  ])).refine(rows => Object.keys(rows).length <= 32).optional(),
   kind: dataPanelKind,
   title: z.string().optional(),
   visible: z.boolean(),
@@ -231,7 +236,15 @@ const graphDocumentSchema = z.object({
   }
   const widgetIds = new Set<string>();
   studio.panels.forEach((panel, index) => {
-    if (panel.kind !== 'control') return;
+    if (panel.kind !== 'control') {
+      if (panel.bindings && panel.kind !== 'visualization') {
+        ctx.addIssue({ code: 'custom', path: [...path, 'panels', index], message: 'Named bindings require a visualization panel.' });
+      }
+      if (!panel.nodeId && (panel.kind !== 'visualization' || !panel.bindings)) {
+        ctx.addIssue({ code: 'custom', path: [...path, 'panels', index], message: 'Missing visualization block.' });
+      }
+      return;
+    }
     const panelPath = [...path, 'panels', index];
     panel.widgets.forEach((widget, widgetIndex) => {
       if (widgetIds.has(widget.id) || widget.id === EMPTY_LAYOUT_PANEL_ID) {

@@ -63,6 +63,14 @@ import { resolveCurrentSessionStudioBindingView } from '../features/runtime-sess
 import { settingsExecutionId, useRuntimeSessionStore } from '../features/runtime-session/store/runtimeSessionStore';
 import { buildCurrentGraphSubmissionFromEditorSnapshot } from '../features/runtime-submission/model/current-graph-submission';
 import { appendTransportContract } from '../features/workspace/model/declarative-authoring';
+import { variableReadback } from '../features/application/runtime/variable-readback';
+import { PanelHost } from '../features/application/panel-host';
+import { planPanel } from '../features/application/panel-plan';
+import type { BindingGraph } from '../features/application/runtime/named-bindings';
+import type { StudioDataPanelSpec } from '../features/graph-document/model/studio-workspace';
+import { validatePatch } from '../features/runtime-session/model/scoped-settings';
+import type { RuntimeSettingsObject } from '../lib/api/block-settings';
+import { ExtensionAuthoring } from '../features/workspace/extension-authoring';
 import { VisualizationAuthoring } from '../features/workspace/visualization-authoring';
 import { WorkspaceView, type WorkspacePanelViewModel } from '../features/workspace/workspace-view';
 import { resolveGraphPorts } from '../features/ports/model/resolveGraphPorts';
@@ -600,6 +608,126 @@ export function StudioPage() {
     window.addEventListener('keydown', handleFindShortcut);
     return () => window.removeEventListener('keydown', handleFindShortcut);
   }, [setIsLeftPanelCollapsed]);
+  const extensionGraph = useCallback((session?: SessionRecord | null, targetsKnown?: boolean) => ({
+        session,
+        nodes: nodes.filter(node => (node.executionMode ?? 'active') === 'active').map(node => ({
+          id: node.instanceId, type: node.blockTypeId, stream: node.stream,
+          parameters: blockDetailsByType.get(node.blockTypeId)?.parameters ?? [],
+          values: buildResolvedParameterValues(
+            buildEffectiveParameterValues(node.parameters, blockDetailsByType.get(node.blockTypeId)),
+            resolvedGraphForRuntime.parametersByNodeId[node.instanceId]),
+        })),
+        variables: studioVariables.map(({ id, name }) => {
+          const resolved = resolvedGraphForRuntime.variablesByName[name];
+          return { id, name, value: resolved?.value,
+            writable: (resolved?.state === 'literal' || resolved?.state === 'resolved') && (session?.state !== 'running' || Boolean(targetsKnown)) };
+        }),
+      }), [nodes, blockDetailsByType, resolvedGraphForRuntime, studioVariables]);
+  const variableLink = useRef<ReturnType<typeof variableReadback>>();
+  useEffect(() => {
+    if (!activeTabId || !activeExecution) return;
+    const link = variableReadback({ tabId: activeTabId, execution: activeExecution });
+    variableLink.current = link;
+    return () => {
+      link?.close();
+      variableLink.current = undefined;
+    };
+  }, [activeExecution, activeTabId]);
+  useEffect(() => {
+    const link = variableLink.current;
+    if (link) link.send(extensionGraph(activeRuntimeContext?.session, variableTargetsKnown).variables);
+  }, [extensionGraph, activeExecution, activeRuntimeContext?.session, variableTargetsKnown]);
+  const selectedNodeId = useEditorStore(state => state.selectedNodeId);
+  const [editor, setEditor] = useState<{ tab: string; identity: symbol; panel: StudioDataPanelSpec }>();
+  const editorNode = nodes.find(node => node[editorNodeIdentity] === editor?.identity && node.instanceId === editor?.panel.nodeId);
+  useEffect(() => {
+    if (editor && (!editorNode || editor.tab !== activeTabId)) setEditor(undefined);
+  }, [activeTabId, editor, editorNode]);
+  function persistPanel(panel: StudioDataPanelSpec) {
+    const panels = studioPanels.some(row => row.id === panel.id)
+      ? studioPanels.map(row => row.id === panel.id ? panel : row)
+      : [...studioPanels, panel];
+    setStudioPanels(panels);
+    setStudioLayout(buildEffectiveRenderedStudioLayout(studioLayout, panels.filter(shouldShowPanelInRenderedLayout)));
+    setActiveCenterView(applicationMode === 'in_app' ? 'application' : 'workspace');
+  }
+
+  function customEditor() {
+    if (!editor || !editorNode || editor.tab !== activeTabId) return null;
+    const graph: BindingGraph = extensionGraph(activeExecution ? activeRuntimeContext?.session : undefined, variableTargetsKnown);
+    const tab = editor.tab;
+    const lookup = (id: string) => useEditorStore.getState().nodes.find(node => node.instanceId === id);
+    const editable = (id: string) => {
+      const ctx = useRuntimeSessionStore.getState().contextsByTabId[tab];
+      const target = lookup(id);
+      const original = nodes.find(node => node.instanceId === id);
+      return useGraphTabsStore.getState().activeTabId === tab && !ctx?.busy &&
+        (!ctx?.sessionId || ctx.session?.state === 'stopped') &&
+        Boolean(original?.[editorNodeIdentity] && target?.[editorNodeIdentity] === original[editorNodeIdentity]);
+    };
+    if (editable(editorNode.instanceId)) graph.draft = {
+      current: node => editable(node.id),
+      read(node, name) {
+        const meta = node.parameters.find(field => field.name === name);
+        const parameter = lookup(node.id)?.parameters[name];
+        if (parameter?.bindingKind === 'expression') return;
+        const raw = parameter?.value ?? meta?.defaultValue;
+        if (raw === undefined) return;
+        if (meta?.valueKind === 'enum') return raw;
+        if (/bool/i.test(meta?.valueType ?? '')) return raw === 'true';
+        if (/float|double/i.test(meta?.valueType ?? '')) return raw.trim() && Number.isFinite(Number(raw)) ? Number(raw) : undefined;
+        return raw;
+      },
+      apply(node, patch) {
+        if (!editable(node.id)) throw Error('The graph is no longer editable.');
+        const values = { ...patch } as RuntimeSettingsObject;
+        validatePatch(node.parameters, values, 'draft');
+        const bindings = Object.entries(values).map(([name, value]) => {
+          if (lookup(node.id)?.parameters[name]?.bindingKind === 'expression') throw Error('Edit the expression in Properties.');
+          if (typeof value !== 'number' && typeof value !== 'string' && typeof value !== 'boolean') {
+            throw Error('Use Properties for collection settings.');
+          }
+          return [name, { kind: 'literal', value }];
+        });
+        useEditorStore.getState().updateNodeParameterBindings(node.id, Object.fromEntries(bindings));
+      },
+    };
+    const entry = { panel: editor.panel, graph };
+    const plan = planPanel(entry, new Set());
+    return <section aria-label="Custom block editor" className="absolute right-4 top-4 z-30 flex flex-col gap-2 rounded-lg border border-slate-600 bg-panel p-2 shadow-xl"
+      style={{ width: 'min(560px, 95%)', height: 'min(670px, 94%)', resize: 'both', overflow: 'auto', maxWidth: '98%', maxHeight: '98%' }}>
+      <header className="flex items-center justify-between gap-2 text-sm">
+        <span>{editorNode.instanceId} · {activeExecution ? 'Live settings' : graph.draft ? 'Graph settings' : 'Unavailable'}</span>
+        <button type="button" className="ml-auto rounded border px-3 py-1" onClick={() => {
+          persistPanel({ ...editor.panel, id: allocateWorkspaceId('panel', studioPanels) });
+          setEditor(undefined);
+        }}>Add to layout</button>
+        <button type="button" onClick={() => setEditor(undefined)} className="rounded border px-3 py-1">Close editor</button>
+      </header>
+      <div className="min-h-0 flex-1">
+        <PanelHost plan={plan} entry={entry} executionState={runtimeView?.executionState} onUpdateVariableValue={updateVariableValueByName} />
+      </div>
+    </section>;
+  }
+  const authoring = (layout: boolean) => <ExtensionAuthoring
+    key={activeTabId + ':' + activeTab?.document.internalDocumentId}
+    graph={extensionGraph(activeRuntimeContext?.session, variableTargetsKnown)}
+    panels={layout ? studioPanels : undefined} selectedId={layout ? undefined : selectedNodeId}
+    onSave={({ definition, nodeId, original }, bindings) => {
+      const panel: StudioDataPanelSpec = original ? { ...original, bindings } : {
+        id: allocateWorkspaceId('panel', studioPanels), kind: 'visualization', visible: true,
+        previewOnCanvas: false, nodeId, bindings, visualizationId: definition.key,
+        title: definition.title + (nodeId ? ' · ' + nodeId : ''),
+      };
+      if (!layout && !original && activeTabId) {
+        const identity = nodes.find(node => node.instanceId === nodeId)?.[editorNodeIdentity];
+        if (identity) setEditor({ tab: activeTabId, identity, panel });
+        return;
+      }
+      persistPanel(panel);
+    }}
+  />;
+
   const buildWorkspacePanelEntriesForRuntime = useCallback(
     (runtime: {
       sessionId: string | null;
@@ -610,6 +738,7 @@ export function StudioPage() {
       graphDriftState: NonNullable<typeof runtimeView>['graphDriftState'];
     } | null): WorkspacePanelViewModel[] => {
       const nodeById = new Map(nodes.map((node) => [node.instanceId, node]));
+      const graph = extensionGraph(runtime?.session, runtime?.variableTargetsKnown);
       const nodePanelTitlesById = buildDisambiguatedPanelTitles(
         nodes.map((node) => ({
           instanceId: node.instanceId,
@@ -620,6 +749,7 @@ export function StudioPage() {
       return studioPanels.filter(panel =>
         panel.kind === 'control' || (nodeById.get(panel.nodeId)?.executionMode ?? 'active') === 'active',
       ).map((panel) => {
+        if (panel.kind !== 'control' && panel.bindings) return { panel, graph };
         if (!panel.nodeId) {
           if (panel.kind === 'control') {
             return {
@@ -707,7 +837,7 @@ export function StudioPage() {
         };
       });
     },
-    [blockDetailsByType, effectiveStudioPlotPalettes, studioPanels, nodes, resolvedGraphForRuntime],
+    [blockDetailsByType, effectiveStudioPlotPalettes, studioPanels, nodes, resolvedGraphForRuntime, extensionGraph],
   );
   // Launch snapshots carry authored parameters only. Each window reads its own
   // confirmed display values for the currently running execution.
@@ -1718,6 +1848,7 @@ export function StudioPage() {
                 })}
               </nav>
             </div>
+            {activeCenterView === 'graph' && selectedNodeId && commandsAvailable && authoring(false)}
             {runtimeView && activeTabId && (
               <div role="group" aria-label="Execution" className="ml-auto flex items-center">
                 <span className="toolbar-status mr-2 capitalize" data-runtime-status={runtimeView.executionState} aria-live="polite">
@@ -1779,6 +1910,7 @@ export function StudioPage() {
           </div>
 
           <div className="relative min-h-0 flex-1 overflow-hidden">
+            {customEditor()}
             {activeCenterView === 'graph' ? (
               <GraphEditorPanel
                 portsByNode={portsByNode}
@@ -1791,6 +1923,7 @@ export function StudioPage() {
               />
             ) : activeCenterView === 'workspace' ? (
               <div className="flex h-full min-h-0 flex-col">
+                {commandsAvailable && authoring(true)}
                 <VisualizationAuthoring
                   key={`${activeTabId}:${activeTab?.document.internalDocumentId}`}
                   nodes={nodes.filter(node => (node.executionMode ?? 'active') === 'active')}

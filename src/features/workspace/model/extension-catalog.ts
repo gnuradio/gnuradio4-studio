@@ -1,5 +1,7 @@
 import { bindingProblem } from '../../../../sdk/binding.mjs';
 import { z } from 'zod';
+import { extensionManifest } from '../../../../sdk/extension-manifest';
+import { installPanelExtensions, type ExtensionDefinition } from './panel-extensions';
 import { producerKind, producers, supportedContracts, binaryWaterfall } from '../../graph-editor/runtime/producer-contracts';
 import { publishedVisualizations, spectrumContracts } from './declarative-contracts';
 import { sha256 } from '../../application/runtime/verified-module';
@@ -142,13 +144,14 @@ async function fetchJson(url: URL, fetcher: typeof fetch, expectedHash?: string)
 
 export async function loadExtensionCatalog(base: URL, fetcher = fetch) {
   const errors: string[] = [];
+  const panels: ExtensionDefinition[] = [];
   const associations: Array<Parameters<typeof installDeclarativeAssociations>[0][number]> = [];
   const url = new URL(indexName, base);
   // The caller supplies the frontend document directory. Catalog content
   // cannot supply or redirect a URL.
   try {
     const json = await fetchJson(url, fetcher);
-    if (json === undefined) return { associations, errors };
+    if (json === undefined) return { panels, associations, errors };
     const index = indexSchema.parse(json);
     const enabled = index.enabled.flatMap(row => {
       const parsed = approvedIdentity.safeParse(row);
@@ -164,14 +167,19 @@ export async function loadExtensionCatalog(base: URL, fetcher = fetch) {
         const packageUrl = new URL(pkg.id + '/' + pkg.version + '/', url);
         const json = await fetchJson(new URL('manifest.json', packageUrl), fetcher, pkg.approvedFiles?.['manifest.json']);
         if (json === undefined) throw Error('Manifest missing. Install the package and reload.');
-        const parsed = z.union([manifestSchema, executableManifest]).safeParse(json);
+        const schema = json && typeof json === 'object' && 'schemaVersion' in json ? json.schemaVersion : undefined;
+        const parsed = schema === 3 ? extensionManifest.safeParse(json)
+          : z.union([manifestSchema, executableManifest]).safeParse(json);
         if (!parsed.success) {
-          const schema = json && typeof json === 'object' && 'schemaVersion' in json ? json.schemaVersion : undefined;
-          const supported = schema === 1 ? '1.0' : schema === 2 ? '1.1' : undefined;
+          if (schema === 3) {
+            const issue = parsed.error.issues[0];
+            throw Error('Panel ' + issue.path.join('.') + ' · ' + issue.message + ' · expected Studio API 1.4.');
+          }
+          const supported = schema === 1 ? '1.0' : schema === 2 ? '1.1' : schema === 3 ? '1.4 or 1.5' : undefined;
           throw Error(supported ? 'Invalid manifest or incompatible Studio API. Expected ' + supported + '.' : 'Unsupported manifest schema.');
         }
         const manifest = parsed.data;
-        if (manifest.schemaVersion === 2 && !pkg.approvedFiles) throw Error('Executable approval required.');
+        if (manifest.schemaVersion !== 1 && !pkg.approvedFiles) throw Error('Executable approval required.');
         if (manifest.id !== pkg.id || manifest.version !== pkg.version) throw Error('Index and manifest identities differ.');
         return { manifest, packageUrl, approvedFiles: pkg.approvedFiles };
       } catch (cause) {
@@ -181,6 +189,15 @@ export async function loadExtensionCatalog(base: URL, fetcher = fetch) {
     for (const result of results) {
       if (!result.manifest) {
         errors.push(result.error);
+        continue;
+      }
+      if (result.manifest.schemaVersion === 3) {
+        for (const panel of result.manifest.panels) {
+          const key = result.manifest.id + '/' + panel.id;
+          const sha256 = result.approvedFiles?.[panel.entry];
+          if (!sha256) errors.push('Entry approval required for ' + key);
+          else panels.push({ ...panel, key, url: new URL(panel.entry, result.packageUrl).href, sha256 });
+        }
         continue;
       }
       if (result.manifest.schemaVersion === 2) {
@@ -214,11 +231,12 @@ export async function loadExtensionCatalog(base: URL, fetcher = fetch) {
   } catch {
     errors.push('Invalid Studio extension index.');
   }
-  return { associations, errors: [...new Set(errors)] };
+  return { panels, associations, errors: [...new Set(errors)] };
 }
 
 export async function initializeExtensions(location: Location) {
-  const { associations, errors } = await loadExtensionCatalog(new URL(import.meta.env.DEV ? '/' : '.', location.href));
+  const { panels, associations, errors } = await loadExtensionCatalog(new URL(import.meta.env.DEV ? '/' : '.', location.href));
   installDeclarativeAssociations(associations, errors);
+  installPanelExtensions(panels);
   for (const error of errors) console.warn('[gr4-studio:extensions]', error);
 }

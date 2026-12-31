@@ -75,7 +75,13 @@ export type StudioControlPanelSpec = {
   widgetLayout?: StudioLayoutSpec;
 };
 
+export type SavedPanelBinding =
+  | { kind: 'parameter'; nodeId: string; name: string }
+  | { kind: 'measurement'; nodeId: string }
+  | { kind: 'variable'; variableId: string };
+
 export type StudioDataPanelSpec = {
+  bindings?: Record<string, SavedPanelBinding>;
   id: string;
   nodeId: string;
   kind: Exclude<StudioPanelKind, 'control'>;

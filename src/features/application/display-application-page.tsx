@@ -7,6 +7,8 @@ import { DetachedSettings } from '../inspector/hooks/use-runtime-block-settings'
 import { DisplaySession } from '../control-panels/display-session';
 import { useRuntimePlotSettings } from './plotting/use-runtime-plot-settings';
 import { sessionKey, executionKey } from '../runtime-session/model/stream-identity';
+import { variableReadback } from './runtime/variable-readback';
+import type { BindingVariable } from './runtime/named-bindings';
 import { rebindDisplay } from './runtime/rebind-display';
 import { OwnedDisplay } from './runtime/owned-display';
 import { ApplicationView } from './application-view';
@@ -29,13 +31,20 @@ function DisplayApplicationRuntime({ snapshot }: { snapshot: DisplayApplicationL
   const session = sessionQuery.isSuccess && sessionQuery.isFetchedAfterMount && observed &&
     sessionKey(observed) === snapshot.sessionKey ? observed : undefined;
   const execution = session?.state === 'running' ? executionKey(session) : undefined;
-  const entries = useMemo(() => session ? rebindDisplay(snapshot.panelEntries, session) : [], [session, snapshot]);
+  const [readback, setReadback] = useState<{ execution: string; variables: readonly BindingVariable[] }>();
+  useEffect(() => {
+    if (!execution) return;
+    const link = variableReadback({ tabId: snapshot.sourceTabId, execution },
+      variables => setReadback({ execution, variables }));
+    return () => link?.close();
+  }, [execution, snapshot.sourceTabId]);
+  const entries = useMemo(() => {
+    if (!session) return [];
+    const panels = rebindDisplay(snapshot.panelEntries, session);
+    if (!execution || execution !== readback?.execution) return panels;
+    return panels.map(entry => entry.graph ? { ...entry, graph: { ...entry.graph, variables: readback.variables } } : entry);
+  }, [execution, session, snapshot, readback]);
   const panelEntries = useRuntimePlotSettings(entries, session, true);
-  const verify = async (sessionId: string, executionId: string) => {
-    if (!execution || session?.id !== sessionId || session.executionId !== executionId) return false;
-    const result = await sessionQuery.refetch();
-    return result.isSuccess && result.data.state === 'running' && executionKey(result.data) === execution;
-  };
   const title = snapshot.title.trim() || 'Application';
   const statusText = sessionQuery.isPending ? 'Checking session…' : !session
     ? 'Session unavailable or replaced'
@@ -66,7 +75,7 @@ function DisplayApplicationRuntime({ snapshot }: { snapshot: DisplayApplicationL
       <main className="min-h-0 flex-1 overflow-hidden">
         {session && (
           <DetachedSettings.Provider value={{ execution, submitted: snapshot.submitted ?? {} }}>
-          <DisplaySession.Provider value={{ sourceTabId: snapshot.sourceTabId, runningId: session.id, executionId: execution ? session.executionId : undefined, verify }}>
+          <DisplaySession.Provider value={{ sourceTabId: snapshot.sourceTabId, runningId: session.id, executionId: execution ? session.executionId : undefined }}>
             <ApplicationView key={execution ?? session.state} panelEntries={panelEntries} layout={snapshot.layout}
               executionState={session.state} onUpdateVariableValue={updateVariableValue} />
           </DisplaySession.Provider>

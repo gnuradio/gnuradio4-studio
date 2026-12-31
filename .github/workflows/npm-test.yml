@@ -38,11 +38,15 @@ jobs:
           npm install ./*.tgz typescript@5.7.3 esbuild@0.25.12 uplot@1.6.32
           cp -r node_modules/@gnuradio/studio-sdk/examples .
           cd examples
-          ../node_modules/.bin/tsc --strict --target ES2022 --module NodeNext --lib ES2022,DOM --outDir out test.mts iq/widget.mts standalone.mts waterfall.mts
+          ../node_modules/.bin/tsc --strict --target ES2022 --module NodeNext --lib ES2022,DOM --outDir out test.mts iq/widget.mts standalone.mts waterfall.mts channel.mts
           node out/test.mjs
+          node -e 'import("./out/channel.mjs").then(async m => (await import("@gnuradio/studio-sdk/validation")).extensionManifest.parse(m.manifest))'
           node build.mjs
           for folder in dist/extensions/*/1.0.0; do
             ../node_modules/.bin/gr4-approve-visualization --check dist/extensions "$(basename "$(dirname "$folder")")" 1.0.0
             grep -qi 'MIT License' "$folder"/*.mjs
           done
           test ! -e dist/extensions/index.json
+
+      - name: Verify clean author installs and CLI examples
+        run: node scripts/check-packed-authors.mjs

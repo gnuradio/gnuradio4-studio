@@ -1,0 +1,296 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Studio panel package · schema 3",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^(?!builtin\\.)([a-z][a-z0-9-]*\\.)+[a-z][a-z0-9-]*$",
+      "maxLength": 96
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9]\\d*)(\\.(0|[1-9]\\d*)){2}$",
+      "maxLength": 32
+    },
+    "schemaVersion": {
+      "const": 3
+    },
+    "studioApi": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "major": {
+          "const": 1
+        },
+        "minMinor": {
+          "enum": [
+            4,
+            5
+          ]
+        }
+      },
+      "required": [
+        "major",
+        "minMinor"
+      ]
+    },
+    "panels": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/panel"
+      },
+      "minItems": 1,
+      "maxItems": 16
+    }
+  },
+  "required": [
+    "id",
+    "version",
+    "schemaVersion",
+    "studioApi",
+    "panels"
+  ],
+  "$defs": {
+    "name": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,95}$",
+      "not": {
+        "enum": [
+          "__proto__",
+          "prototype",
+          "constructor"
+        ]
+      }
+    },
+    "measurement": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "measurement"
+        },
+        "optional": {
+          "type": "boolean"
+        },
+        "self": {
+          "const": true
+        },
+        "format": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "kind",
+        "format"
+      ]
+    },
+    "parameter": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "parameter"
+        },
+        "optional": {
+          "type": "boolean"
+        },
+        "access": {
+          "enum": [
+            "read",
+            "write"
+          ]
+        },
+        "minimum": {
+          "type": "number"
+        },
+        "maximum": {
+          "type": "number"
+        },
+        "step": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "unit": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "self": {
+          "$ref": "#/$defs/name"
+        }
+      },
+      "required": [
+        "kind",
+        "access"
+      ]
+    },
+    "variable": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "variable"
+        },
+        "optional": {
+          "type": "boolean"
+        },
+        "access": {
+          "enum": [
+            "read",
+            "write"
+          ]
+        },
+        "minimum": {
+          "type": "number"
+        },
+        "maximum": {
+          "type": "number"
+        },
+        "step": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "unit": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "type": {
+          "enum": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "access"
+      ]
+    },
+    "panel": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,63}$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "entry": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,80}\\.mjs$"
+        },
+        "configVersion": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "blockTypes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "minItems": 1,
+          "maxItems": 32
+        },
+        "bindings": {
+          "type": "object",
+          "maxProperties": 32,
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/parameter"
+              },
+              {
+                "$ref": "#/$defs/measurement"
+              },
+              {
+                "$ref": "#/$defs/variable"
+              }
+            ]
+          }
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "entry",
+        "configVersion",
+        "bindings"
+      ],
+      "if": {
+        "properties": {
+          "bindings": {
+            "not": {
+              "additionalProperties": {
+                "not": {
+                  "required": [
+                    "self"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "blockTypes"
+        ]
+      }
+    }
+  },
+  "$comment": "Also run the SDK validator for distinct panel IDs, compatible minimum API and ordered display ranges.",
+  "if": {
+    "properties": {
+      "studioApi": {
+        "properties": {
+          "minMinor": {
+            "const": 4
+          }
+        }
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "panels": {
+        "items": {
+          "properties": {
+            "bindings": {
+              "additionalProperties": {
+                "not": {
+                  "properties": {
+                    "kind": {
+                      "const": "measurement"
+                    }
+                  },
+                  "required": [
+                    "self"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -13,7 +13,7 @@ SDK works independently of the web ZIP. From your Node project, install the
 tarball as a development dependency.
 
 ```sh
-npm install --save-dev /path/to/gnuradio-studio-sdk-1.3.0.tgz
+npm install --save-dev /path/to/gnuradio-studio-sdk-1.5.0-beta.2.tgz
 ```
 
 The [SDK README](../sdk/README.md) describes the public API and tools.
