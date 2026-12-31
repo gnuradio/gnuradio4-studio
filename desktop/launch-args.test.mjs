@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeBackendUrl, parseLaunchArgs } from './launch-args.mjs';
+import { normalizeBackendUrl, parseLaunchArgs, resolveDisplayApplicationUrl } from './launch-args.mjs';
 
 describe('desktop launch arguments', () => {
   it('normalizes supported backend urls', () => {
@@ -51,5 +51,19 @@ describe('desktop launch arguments', () => {
     expect(
       parseLaunchArgs(['electron', '/app', '--remote=not-a-url'], { defaultApp: true, environment: {} }),
     ).toMatchObject({ mode: 'remote', remoteUrl: null, promptForRemote: true });
+  });
+});
+
+describe('desktop display routing', () => {
+  it('uses a hash with the packaged renderer, including on loopback HTTP', () => {
+    expect(resolveDisplayApplicationUrl('http://127.0.0.1:8371/', 'a/b', true))
+      .toBe('http://127.0.0.1:8371/#/app-runtime/a%2Fb');
+    expect(resolveDisplayApplicationUrl('file:///tmp/index.html#/', 'x', false))
+      .toBe('file:///tmp/index.html#/app-runtime/x');
+  });
+
+  it('keeps browser routing with the development server', () => {
+    expect(resolveDisplayApplicationUrl('http://localhost:5173/', 'x', false))
+      .toBe('http://localhost:5173/app-runtime/x');
   });
 });

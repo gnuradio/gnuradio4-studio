@@ -54,3 +54,18 @@ export function parseLaunchArgs(
 
   return { mode: 'local', remoteUrl: null, promptForRemote: false };
 }
+
+export function resolveDisplayApplicationUrl(mainStartUrl, launchId, bundled) {
+  if (!mainStartUrl) {
+    throw new Error('Studio has not finished opening its main window.');
+  }
+
+  const encodedLaunchId = encodeURIComponent(String(launchId));
+  // The production renderer uses HashRouter even on the local HTTP server.
+  if (bundled || mainStartUrl.startsWith('file:')) {
+    const [base] = mainStartUrl.split('#', 1);
+    return `${base}#/app-runtime/${encodedLaunchId}`;
+  }
+
+  return new URL(`/app-runtime/${encodedLaunchId}`, mainStartUrl).toString();
+}

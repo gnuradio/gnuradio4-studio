@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 import { probeBackendReady, startDesktopAppServer } from './app-server.mjs';
 import { createBackendConsoleBuffer, BACKEND_CONSOLE_MAX_CHARACTERS } from './backend-console.mjs';
 import { readBackendLogTail, sanitizeBackendLogText } from './backend-diagnostics.mjs';
-import { normalizeBackendUrl, parseLaunchArgs } from './launch-args.mjs';
+import { normalizeBackendUrl, parseLaunchArgs, resolveDisplayApplicationUrl } from './launch-args.mjs';
 import { buildLocalBackendEnvironment, startLocalBackend } from './local-backend.mjs';
 
 const APP_NAME = 'gr4-studio';
@@ -657,20 +657,6 @@ ipcMain.handle('gr4-studio:display-application:snapshot:get', async (_event, lau
   return key ? displayApplicationLaunchSnapshots.get(key) ?? null : null;
 });
 
-function resolveDisplayApplicationUrl(launchId) {
-  if (!mainStartUrl) {
-    throw new Error('Studio has not finished opening its main window.');
-  }
-
-  const encodedLaunchId = encodeURIComponent(String(launchId));
-  if (mainStartUrl.startsWith('file:')) {
-    const [base] = mainStartUrl.split('#', 1);
-    return `${base}#/app-runtime/${encodedLaunchId}`;
-  }
-
-  return new URL(`/app-runtime/${encodedLaunchId}`, mainStartUrl).toString();
-}
-
 ipcMain.handle('gr4-studio:display-application:open', async (_event, input) => {
   const launchId = typeof input?.launchId === 'string' ? input.launchId.trim() : '';
   if (!launchId) {
@@ -707,7 +693,7 @@ ipcMain.handle('gr4-studio:display-application:open', async (_event, input) => {
     });
     attachRendererDiagnostics(displayWindow, 'display-application');
 
-    const displayUrl = resolveDisplayApplicationUrl(launchId);
+    const displayUrl = resolveDisplayApplicationUrl(mainStartUrl, launchId, Boolean(desktopAppServer));
     await displayWindow.loadURL(displayUrl);
     displayWindow.focus();
     return { ok: true };
