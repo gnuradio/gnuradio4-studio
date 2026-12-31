@@ -1,194 +1,40 @@
-import { describe, expect, it, vi } from 'vitest';
-import {
-  buildPhosphorSpectrumRaster,
-  createPhosphorSpectrumBuffer,
-  decayPhosphorSpectrumBuffer,
-  stampPhosphorSpectrumBuffer,
-  updatePhosphorSpectrumBuffer,
-} from './phosphor-spectrum-rendering';
-import { drawPhosphorSpectrumRaster } from './histogram-spectrum-uplot-adapter';
+import { describe, expect, it } from 'vitest';
+import { Matrix } from '../../../../../sdk/plotting/matrix';
+import { accumulate } from '../../../../../sdk/plotting/phosphor';
 
 describe('phosphor spectrum rendering', () => {
-  it('allocates a bounded buffer and decays in place', () => {
-    const buffer = createPhosphorSpectrumBuffer(3, 4);
-    expect(buffer).not.toBeNull();
-    buffer!.values.fill(1);
-    decayPhosphorSpectrumBuffer(buffer!, 0.5);
-    expect(buffer!.values.every((value) => value === 0.5)).toBe(true);
+  function field() {
+    return new Matrix({ columns: 3, rows: 16, values: new Float32Array(48) }, true);
+  }
+
+  it('places high power at the top and stamps neighboring cells with a weaker halo', () => {
+    const buffer = field();
+    accumulate(buffer, [[0, 1, 2], [0, .5, 1]], [0, 2], [0, 1], 1, 1);
+    expect(buffer.values[2]).toBe(1);
+    expect(buffer.values[5]).toBeCloseTo(.68);
+    expect(buffer.values[47]).toBe(0);
+    expect(buffer.values[25]).toBe(.5);
   });
 
-  it('stamps the trace into the phosphor buffer', () => {
-    const buffer = createPhosphorSpectrumBuffer(3, 5);
-    expect(buffer).not.toBeNull();
-    stampPhosphorSpectrumBuffer(buffer!, [0, 0.5, 1], 0, 1);
-    expect(buffer!.values.some((value) => value > 0)).toBe(true);
+  it('decays in place and retains multiple power levels within one displayed RF bin', () => {
+    const buffer = field();
+    const previous = buffer.values;
+    const x = Float64Array.of(1e9, 1e9 + .01, 1e9 + .125);
+    accumulate(buffer, [x, [.25, 1, .5]], [1e9, 1e9 + .25], [0, 1], 1, 1);
+    expect(buffer.values[0]).toBe(1);
+    expect(buffer.values[36]).toBe(.25);
+    expect(buffer.values[25]).toBe(.5);
+    accumulate(buffer, [[1e9], [.5]], [1e9, 1e9 + .25], [0, 1], 1, .25);
+    expect(buffer.values).toBe(previous);
+    expect(buffer.values[0]).toBe(.25);
+    expect(buffer.values[24]).toBe(.5);
   });
 
-  it('places high power near the top of the phosphor field', () => {
-    const buffer = updatePhosphorSpectrumBuffer({
-      previous: null,
-      spectrum: [1],
-      minValue: 0,
-      maxValue: 1,
-      height: 8,
-    });
-
-    expect(buffer).not.toBeNull();
-    expect(buffer!.values[0]).toBeGreaterThan(0);
-    expect(buffer!.values[buffer!.width * (buffer!.height - 1)]).toBe(0);
-  });
-
-  it('produces deterministic raster colors for the same phosphor buffer and color map', () => {
-    const first = updatePhosphorSpectrumBuffer({
-      previous: null,
-      spectrum: [0, 0.5, 1],
-      minValue: 0,
-      maxValue: 1,
-      height: 8,
-    });
-    const second = updatePhosphorSpectrumBuffer({
-      previous: null,
-      spectrum: [0, 0.5, 1],
-      minValue: 0,
-      maxValue: 1,
-      height: 8,
-    });
-
-    expect(first).not.toBeNull();
-    expect(second).not.toBeNull();
-    expect(
-      buildPhosphorSpectrumRaster({ buffer: first, colorMap: 'viridis' })?.pixels,
-    ).toEqual(buildPhosphorSpectrumRaster({ buffer: second, colorMap: 'viridis' })?.pixels);
-  });
-
-  it('keeps the current trace visibly brighter than older persistence cells', () => {
-    const buffer = updatePhosphorSpectrumBuffer({
-      previous: null,
-      spectrum: [0, 0.25, 0.5, 0.75, 1],
-      minValue: 0,
-      maxValue: 1,
-      height: 16,
-    });
-    expect(buffer).not.toBeNull();
-    const raster = buildPhosphorSpectrumRaster({ buffer, colorMap: 'turbo' });
-    expect(raster).not.toBeNull();
-    const brightestPixel = Math.max(...Array.from(raster!.pixels));
-    expect(brightestPixel).toBeGreaterThan(0);
-  });
-
-  it('respects Fosphor-style rise and decay tuning', () => {
-    const seededFast = updatePhosphorSpectrumBuffer({
-      previous: null,
-      spectrum: [1],
-      minValue: 0,
-      maxValue: 1,
-      height: 8,
-      elapsedMs: 16,
-      tuning: {
-        intensity: 1.1,
-        decayMs: 1000,
-        colorMap: 'gqrx',
-      },
-    });
-    const seededSlow = updatePhosphorSpectrumBuffer({
-      previous: null,
-      spectrum: [1],
-      minValue: 0,
-      maxValue: 1,
-      height: 8,
-      elapsedMs: 16,
-      tuning: {
-        intensity: 1.1,
-        decayMs: 1000,
-        colorMap: 'gqrx',
-      },
-    });
-
-    const fastDecay = updatePhosphorSpectrumBuffer({
-      previous: seededFast,
-      spectrum: [0],
-      minValue: 0,
-      maxValue: 1,
-      height: 8,
-      elapsedMs: 1000,
-      tuning: {
-        intensity: 1.1,
-        decayMs: 50,
-        colorMap: 'gqrx',
-      },
-    });
-
-    const slowDecay = updatePhosphorSpectrumBuffer({
-      previous: seededSlow,
-      spectrum: [0],
-      minValue: 0,
-      maxValue: 1,
-      height: 8,
-      elapsedMs: 1000,
-      tuning: {
-        intensity: 1.1,
-        decayMs: 5000,
-        colorMap: 'gqrx',
-      },
-    });
-
-    expect(fastDecay).not.toBeNull();
-    expect(slowDecay).not.toBeNull();
-    expect(Array.from(slowDecay!.values).some((value, index) => value > fastDecay!.values[index])).toBe(true);
-  });
-
-  it('draws the raster into the visible plot rect for resize-sensitive rendering', () => {
-    const drawImage = vi.fn();
-    const fillRect = vi.fn();
-    const save = vi.fn();
-    const restore = vi.fn();
-    const beginPath = vi.fn();
-    const rect = vi.fn();
-    const clip = vi.fn();
-    const createImageData = vi.fn(() => ({ data: new Uint8ClampedArray(2 * 2 * 4) }));
-    const putImageData = vi.fn();
-    const sourceContext = { createImageData, putImageData } as unknown as CanvasRenderingContext2D;
-    const sourceCanvas = {
-      width: 0,
-      height: 0,
-      getContext: vi.fn(() => sourceContext),
-    } as unknown as HTMLCanvasElement;
-    const fakeDocument = {
-      createElement: vi.fn(() => sourceCanvas),
-    } as unknown as Document;
-    vi.stubGlobal('document', fakeDocument);
-    const ctx = {
-      save,
-      restore,
-      beginPath,
-      rect,
-      clip,
-      fillRect,
-      drawImage,
-      fillStyle: '',
-      imageSmoothingEnabled: false,
-      imageSmoothingQuality: 'low',
-    } as unknown as CanvasRenderingContext2D;
-
-    drawPhosphorSpectrumRaster({
-      ctx,
-      bbox: {
-        left: 12,
-        top: 24,
-        width: 220,
-        height: 140,
-      },
-      raster: {
-        width: 2,
-        height: 2,
-        pixels: new Uint8ClampedArray(16),
-      },
-      offscreenCanvasRef: { current: null },
-    });
-
-    expect(drawImage).toHaveBeenCalledWith(sourceCanvas, 12, 24, 220, 140);
-    expect(fillRect).toHaveBeenCalledWith(12, 24, 220, 140);
-
-    vi.unstubAllGlobals();
+  it('ignores out-of-view samples and respects intensity', () => {
+    const buffer = field();
+    accumulate(buffer, [[-1, 0, 1, 2], [1, NaN, 1, 2]], [0, 2], [0, 1], .5, 1);
+    expect(buffer.values[0]).toBe(0);
+    expect(buffer.values[1]).toBe(.25);
+    expect(buffer.values[2]).toBe(0);
   });
 });

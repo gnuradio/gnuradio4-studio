@@ -28,6 +28,7 @@ export const editorNodeIdentity = Symbol('editorNodeIdentity');
 
 export type EditorGraphNode = {
   [editorNodeIdentity]?: symbol;
+  stream?: import('../runtime/producer-contracts').ProducerStream;
   instanceId: string;
   blockTypeId: string;
   displayName: string;

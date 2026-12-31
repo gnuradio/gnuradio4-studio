@@ -1,47 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import {
-  calculateWaterfallCanvasDimensions,
-  resolveWaterfallHoverSample,
-} from './waterfall-canvas-adapter';
-import type { WaterfallRaster } from './waterfall-rendering';
+import { expect, it } from 'vitest';
+import { waterfallHover } from './waterfall-geometry';
 
-describe('waterfall canvas adapter helpers', () => {
-  it('rounds canvas dimensions against device pixel ratio for crisp resizing', () => {
-    expect(
-      calculateWaterfallCanvasDimensions({
-        width: 321.5,
-        height: 123.4,
-        devicePixelRatio: 2,
-      }),
-    ).toEqual({
-      pixelWidth: 643,
-      pixelHeight: 246,
-    });
-  });
-
-  it('resolves hover readout against known synthetic data', () => {
-    const raster: WaterfallRaster = {
-      width: 2,
-      height: 2,
-      pixels: new Uint8ClampedArray(16),
-      minValue: 1,
-      maxValue: 4,
-    };
-
-    expect(
-      resolveWaterfallHoverSample({
-        raster,
-        sourceValues: [1, 2, 3, 4],
-        frequencyBins: [10, 20],
-        rect: { width: 200, height: 100 },
-        clientX: 150,
-        clientY: 75,
-      }),
-    ).toEqual({
-      row: 1,
-      column: 1,
-      frequency: 20,
-      value: 4,
-    });
-  });
+it('reports the displayed row and exact frequency at cell boundaries and the last pixel', () => {
+  const image = { width: 2, height: 2, values: Float32Array.of(1, 2, 3, 4), xAxis: Float64Array.of(1e9, 1e9 + .125) };
+  expect(waterfallHover(image, .5, .25)).toEqual({ row: 0, column: 1, frequency: 1e9 + .125, value: 2 });
+  expect(waterfallHover(image, 1, 1).value).toBe(4);
+  expect(waterfallHover(image, 0, 0).value).toBe(1);
 });

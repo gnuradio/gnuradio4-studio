@@ -95,6 +95,17 @@ void testWebSocketStopUnblocksIncompleteHandshake() {
 }
 #endif
 
+void testRfCoordinates() {
+    gr::studio::detail::PowerSpectrumWindow<std::complex<float>> window;
+    window.configure(4, 1, 8, 2800000001.0, 50, gr::algorithm::window::Type::rectangular, false, false, 1, 100, true, -100, 0);
+    assert(window.snapshotJson().find("[2799999997,0],[2799999999,0],[2800000001,0],[2800000003,0]") != std::string::npos);
+    const auto bytes = window.snapshotWebSocketBinaryFrame();
+    std::string header;
+    gr::studio::detail::appendLittleEndian(header, 2800000000.0);
+    gr::studio::detail::appendLittleEndian(header, 6.0);
+    assert(bytes.substr(12, 16) == header);
+}
+
 void testFloatSpectrum() {
     gr::studio::StudioPowerSpectrumSink<float> block(spectrumSettings());
     setUp(block);
@@ -199,6 +210,7 @@ int main() {
 #if !defined(_WIN32)
     testWebSocketStopUnblocksIncompleteHandshake();
 #endif
+    testRfCoordinates();
     testFloatSpectrum();
     testPowerSpectrumComputationIsThrottledByUpdateMs();
     testDbFloorIsFinite();

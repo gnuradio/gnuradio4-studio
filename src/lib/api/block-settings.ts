@@ -56,10 +56,10 @@ function parseRuntimeSettingsObject(payload: unknown, context: string): RuntimeS
   return payload;
 }
 
-export async function getBlockSettings(sessionId: string, uniqueName: string): Promise<RuntimeSettingsObject> {
+export async function getBlockSettings(sessionId: string, uniqueName: string, signal?: AbortSignal): Promise<RuntimeSettingsObject> {
   const payload = await jsonRequest<unknown>({
     path: `/sessions/${encodeURIComponent(sessionId)}/blocks/${encodeURIComponent(uniqueName)}/settings`,
-    method: 'GET',
+    method: 'GET', signal,
   });
 
   if (!payload || Array.isArray(payload) || typeof payload !== 'object') {
@@ -75,11 +75,12 @@ export async function setBlockSettings(
   uniqueName: string,
   patch: RuntimeSettingsObject,
   mode: RuntimeSettingsMode = 'staged',
+  signal?: AbortSignal,
 ): Promise<SetBlockSettingsResult> {
   const query = mode === 'immediate' ? '?mode=immediate' : '';
   const payload = await jsonRequest<unknown>({
     path: `/sessions/${encodeURIComponent(sessionId)}/blocks/${encodeURIComponent(uniqueName)}/settings${query}`,
-    method: 'POST',
+    method: 'POST', signal,
     headers: {
       'Content-Type': 'application/json',
     },

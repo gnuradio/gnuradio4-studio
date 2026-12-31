@@ -1,157 +1,21 @@
+import { applyDataUpdateScales, applyExplicitScales } from './series-extent';
 import { useTheme } from '../../../themes/theme-store';
 import { canvasUiFont } from '../../../../styles/typography';
 import { useEffect, useMemo, useRef } from 'react';
-import uPlot from 'uplot';
+import type uPlot from 'uplot';
+import { createLinePlot, createScatterPlot, createPhosphorPlot, type UPlotSeriesPlot } from '../../../../../sdk/plotting';
 import 'uplot/dist/uPlot.min.css';
-import type { PlotAdapterProps, PlotAxisMode, PlotSeriesFrame, PlotTagAnnotation, PlotViewSpec } from '../model/types';
+import type { PlotAdapterProps, PlotAxisMode, PlotTagAnnotation } from '../model/types';
 import { buildPlotXAxis, buildPlotYLabel } from './plot-axis-format';
-import { STUDIO_BUILTIN_PLOT_PALETTES } from '../model/plot-style';
+import { paperTrace, STUDIO_BUILTIN_PLOT_PALETTES } from '../model/plot-style';
 import { buildPlotTagMarkers, type PlotTagMarker } from './timeseries-tag-markers';
 
-const X_SCALE_KEY = 'x';
-const Y_SCALE_KEY = 'y';
-
-type NumericRange = {
-  min: number;
-  max: number;
-};
-
-type ViewRanges = {
-  x?: NumericRange;
-  y?: NumericRange;
-};
-
-function toNumberArray(values: number[] | Float32Array | Float64Array): number[] {
-  return Array.isArray(values) ? values : Array.from(values);
-}
-
-export type NormalizedTimeseriesData = {
-  x: number[];
-  yBySeries: number[][];
-  labels: string[];
-};
-
-export function normalizeSeriesData(
-  series: PlotSeriesFrame[] | undefined,
-  xMode: 'time' | 'sample-index' | 'frequency' | undefined,
-  windowSize: number | undefined,
-  xyRenderMode: 'line' | 'scatter',
-): NormalizedTimeseriesData {
-  if (!series || series.length === 0) {
-    return { x: [], yBySeries: [], labels: [] };
-  }
-
-  const yArrays = series.map((item) => toNumberArray(item.y));
-  const maxLen = yArrays.reduce((max, values) => Math.max(max, values.length), 0);
-  const fixedSampleWindow =
-    xMode === 'sample-index' && typeof windowSize === 'number' && Number.isFinite(windowSize) && windowSize > 0
-      ? Math.floor(windowSize)
-      : undefined;
-  const targetLen = fixedSampleWindow ?? maxLen;
-  const useSourceX = xMode === 'time' || xMode === 'frequency';
-  const xFromSource = useSourceX && series[0].x ? Array.from(series[0].x) : undefined;
-  const canUseScatterPairs =
-    xyRenderMode === 'scatter' && xFromSource && xFromSource.length > 0 && yArrays.length > 0 && yArrays[0].length > 0;
-  const sortedScatterPairs = canUseScatterPairs
-    ? xFromSource
-        .map((xValue, index) => [xValue, yArrays[0][index]] as const)
-        .filter((point) => Number.isFinite(point[0]) && Number.isFinite(point[1]))
-        .sort((a, b) => a[0] - b[0])
-    : undefined;
-  const scatterLen = sortedScatterPairs?.length ?? 0;
-  if (xyRenderMode === 'scatter' && scatterLen > 0) {
-    return {
-      x: sortedScatterPairs!.map((point) => point[0]),
-      yBySeries: [sortedScatterPairs!.map((point) => point[1])],
-      labels: series.map((item) => item.label || item.id),
-    };
-  }
-  const x =
-    xFromSource && xFromSource.length > 0
-      ? xFromSource.slice(-targetLen)
-      : Array.from({ length: targetLen }, (_, i) => i);
-
-  const yBySeries = yArrays.map((values) => {
-    const trimmed = values.slice(-targetLen);
-    if (trimmed.length === targetLen) {
-      return trimmed;
-    }
-    const padded = Array.from({ length: targetLen }, () => Number.NaN);
-    const offset = 0;
-    trimmed.forEach((value, index) => {
-      padded[offset + index] = value;
-    });
-    return padded;
-  });
-
-  return {
-    x,
-    yBySeries,
-    labels: series.map((item) => item.label || item.id),
-  };
-}
-
-export function assertTimeseriesAdapterShape(normalized: NormalizedTimeseriesData): void {
-  if (normalized.yBySeries.length !== normalized.labels.length) {
-    throw new Error(
-      `Timeseries adapter shape mismatch: labels=${normalized.labels.length} series=${normalized.yBySeries.length}`,
-    );
-  }
-  for (let index = 0; index < normalized.yBySeries.length; index += 1) {
-    const y = normalized.yBySeries[index];
-    if (y.length !== normalized.x.length) {
-      throw new Error(
-        `Timeseries adapter shape mismatch: x.length=${normalized.x.length}, y[${index}].length=${y.length}, label=${normalized.labels[index]}`,
-      );
-    }
-  }
-}
-
-function colorWithAlpha(hexColor: string, alpha: number): string {
-  const clamped = Math.max(0, Math.min(1, alpha));
-  const encoded = Math.round(clamped * 255)
-    .toString(16)
-    .padStart(2, '0');
-  return `${hexColor}${encoded}`;
-}
-
-export function buildSeriesOptions(
-  labels: string[],
-  palette: readonly string[],
-  mode: 'line' | 'scatter',
-  pointSize?: number,
-  pointAlpha?: number,
-): uPlot.Series[] {
-  return [
-    {},
-    ...labels.map((label, index) => {
-      const color = palette[index % palette.length];
-      return {
-        label,
-        stroke: mode === 'scatter' ? colorWithAlpha(color, 0) : color,
-        width: mode === 'scatter' ? 1 : 1.8,
-        points: {
-          show: mode === 'scatter',
-          size: pointSize && Number.isFinite(pointSize) ? Math.max(2, pointSize) : 4,
-          width: mode === 'scatter' ? 2 : 1,
-          stroke: color,
-          fill: mode === 'scatter' ? colorWithAlpha(color, pointAlpha ?? 0.9) : color,
-        },
-      } satisfies uPlot.Series;
-    }),
-  ];
-}
-
-export function buildEmptyAlignedData(seriesCount: number): uPlot.AlignedData {
-  return Array.from({ length: seriesCount + 1 }, () => []) as unknown as uPlot.AlignedData;
-}
-
-export function buildTimeseriesScaleOptions(xMode: PlotViewSpec['xMode']): uPlot.Options['scales'] {
-  return {
-    x: { time: xMode === 'time' },
-    y: {},
-  };
-}
+import {
+  X_SCALE_KEY, Y_SCALE_KEY, type ViewRanges, includesAxis, clamp, deriveWheelZoomRanges,
+  deriveDragZoomRanges, hasViewRanges, applyViewRanges, panRangesByPixels, equalUnits, normalizeSeriesData,
+  buildSeriesOptions, buildEmptyAlignedData, buildTimeseriesScaleOptions,
+  assertTimeseriesAdapterShape, shouldAutoscaleOnDataUpdate,
+} from './series-geometry';
 
 function formatTagValue(value: PlotTagAnnotation['value']): string {
   if (value === undefined) {
@@ -189,11 +53,13 @@ function renderTagOverlay(
   maxLabels: number,
 ): void {
   clearOverlay(overlay);
-  const bbox = chart.bbox;
-  const plotLeft = bbox.left;
-  const plotTop = bbox.top;
-  const plotRight = bbox.left + bbox.width;
-  const plotBottom = bbox.top + bbox.height;
+  if (!markers.length) return;
+  const bbox = chart.over.getBoundingClientRect();
+  const origin = overlay.getBoundingClientRect();
+  const plotLeft = bbox.left - origin.left;
+  const plotTop = bbox.top - origin.top;
+  const plotRight = plotLeft + bbox.width;
+  const plotBottom = plotTop + bbox.height;
 
   markers.forEach((marker, index) => {
     const plotX = chart.valToPos(marker.x, 'x', false);
@@ -257,138 +123,6 @@ function renderTagOverlay(
   });
 }
 
-export function shouldAutoscaleOnDataUpdate(
-  ranges: Pick<PlotViewSpec, 'xRange' | 'yRange'>,
-  hasCustomView: boolean,
-): boolean {
-  return !hasCustomView && ranges.xRange?.auto !== false && ranges.yRange?.auto !== false;
-}
-
-function finiteExtent(values: readonly number[]): { min: number; max: number } | null {
-  let min = Number.POSITIVE_INFINITY;
-  let max = Number.NEGATIVE_INFINITY;
-  values.forEach((value) => {
-    if (!Number.isFinite(value)) {
-      return;
-    }
-    min = Math.min(min, value);
-    max = Math.max(max, value);
-  });
-
-  if (!Number.isFinite(min) || !Number.isFinite(max)) {
-    return null;
-  }
-  if (min === max) {
-    const padding = Math.abs(min) > 0 ? Math.abs(min) * 0.01 : 1;
-    return { min: min - padding, max: max + padding };
-  }
-  return { min, max };
-}
-
-function applyExplicitScales(chart: uPlot, ranges: Pick<PlotViewSpec, 'xRange' | 'yRange'>): void {
-  if (ranges.xRange?.auto === false) {
-    chart.setScale(X_SCALE_KEY, {
-      min: ranges.xRange.min ?? 0,
-      max: ranges.xRange.max ?? 1,
-    });
-  }
-  if (ranges.yRange?.auto === false) {
-    chart.setScale(Y_SCALE_KEY, {
-      min: ranges.yRange.min ?? 0,
-      max: ranges.yRange.max ?? 1,
-    });
-  }
-}
-
-function applyDataUpdateScales(
-  chart: uPlot,
-  data: uPlot.AlignedData,
-  ranges: Pick<PlotViewSpec, 'xRange' | 'yRange'>,
-): void {
-  if (ranges.xRange?.auto === false) {
-    chart.setScale(X_SCALE_KEY, {
-      min: ranges.xRange.min ?? 0,
-      max: ranges.xRange.max ?? 1,
-    });
-  } else {
-    const xExtent = finiteExtent((data[0] ?? []) as readonly number[]);
-    if (xExtent) {
-      chart.setScale(X_SCALE_KEY, xExtent);
-    }
-  }
-
-  if (ranges.yRange?.auto === false) {
-    chart.setScale(Y_SCALE_KEY, {
-      min: ranges.yRange.min ?? 0,
-      max: ranges.yRange.max ?? 1,
-    });
-  } else {
-    const values: number[] = [];
-    data.slice(1).forEach((series) => {
-      for (const value of series ?? []) {
-        if (typeof value === 'number') values.push(value);
-      }
-    });
-    const yExtent = finiteExtent(values);
-    if (yExtent) {
-      chart.setScale(Y_SCALE_KEY, yExtent);
-    }
-  }
-}
-
-function includesAxis(mode: PlotAxisMode | undefined, scaleKey: 'x' | 'y'): boolean {
-  const resolved = mode ?? 'x';
-  return resolved === scaleKey || resolved === 'xy';
-}
-
-function zoomRangeAroundAnchor(min: number, max: number, anchor: number, factor: number): { min: number; max: number } | null {
-  if (!Number.isFinite(min) || !Number.isFinite(max) || !Number.isFinite(anchor) || !Number.isFinite(factor) || factor <= 0) {
-    return null;
-  }
-  const span = max - min;
-  if (span <= 0) {
-    return null;
-  }
-  const nextSpan = span * factor;
-  const ratio = (anchor - min) / span;
-  return {
-    min: anchor - nextSpan * ratio,
-    max: anchor + nextSpan * (1 - ratio),
-  };
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
-}
-
-function deriveWheelZoomRanges(chart: uPlot, event: WheelEvent, mode: PlotAxisMode | undefined): ViewRanges {
-  const factor = event.deltaY < 0 ? 0.82 : 1.22;
-  const rect = chart.over.getBoundingClientRect();
-  const cursorLeft = clamp(event.clientX - rect.left, 0, rect.width);
-  const cursorTop = clamp(event.clientY - rect.top, 0, rect.height);
-  const ranges: ViewRanges = {};
-
-  if (includesAxis(mode, 'x')) {
-    const scale = chart.scales[X_SCALE_KEY];
-    const anchor = chart.posToVal(cursorLeft, X_SCALE_KEY);
-    const next = zoomRangeAroundAnchor(scale.min ?? 0, scale.max ?? 1, anchor, factor);
-    if (next) {
-      ranges.x = next;
-    }
-  }
-
-  if (includesAxis(mode, 'y')) {
-    const scale = chart.scales[Y_SCALE_KEY];
-    const anchor = chart.posToVal(cursorTop, Y_SCALE_KEY);
-    const next = zoomRangeAroundAnchor(scale.min ?? 0, scale.max ?? 1, anchor, factor);
-    if (next) {
-      ranges.y = next;
-    }
-  }
-
-  return ranges;
-}
-
 function createZoomSelectionElement(): HTMLDivElement {
   const element = document.createElement('div');
   element.className = 'absolute z-20 border border-cyan-300/90 bg-cyan-400/20 shadow-sm';
@@ -420,106 +154,43 @@ function updateZoomSelectionElement(
   element.style.height = `${Math.max(1, height)}px`;
 }
 
-function deriveDragZoomRanges(
-  chart: uPlot,
-  start: { left: number; top: number },
-  end: { left: number; top: number },
-  mode: PlotAxisMode,
-): ViewRanges {
-  const x0 = Math.min(start.left, end.left);
-  const x1 = Math.max(start.left, end.left);
-  const y0 = Math.min(start.top, end.top);
-  const y1 = Math.max(start.top, end.top);
-  const ranges: ViewRanges = {};
-
-  if (includesAxis(mode, 'x') && x1 - x0 >= 3) {
-    ranges.x = {
-      min: chart.posToVal(x0, X_SCALE_KEY),
-      max: chart.posToVal(x1, X_SCALE_KEY),
-    };
-  }
-
-  if (includesAxis(mode, 'y') && y1 - y0 >= 3) {
-    ranges.y = {
-      min: chart.posToVal(y1, Y_SCALE_KEY),
-      max: chart.posToVal(y0, Y_SCALE_KEY),
-    };
-  }
-
-  return ranges;
-}
-
-function hasViewRanges(ranges: ViewRanges): boolean {
-  return Boolean(ranges.x || ranges.y);
-}
-
-export function panRangesByPixels(
-  ranges: ViewRanges,
-  deltaX: number,
-  deltaY: number,
-  width: number,
-  height: number,
-  mode: PlotAxisMode,
-): ViewRanges {
-  const next: ViewRanges = {};
-  if (includesAxis(mode, 'x') && ranges.x && width > 0) {
-    const shift = -deltaX * (ranges.x.max - ranges.x.min) / width;
-    next.x = {
-      min: ranges.x.min + shift,
-      max: ranges.x.max + shift,
-    };
-  }
-  if (includesAxis(mode, 'y') && ranges.y && height > 0) {
-    const shift = deltaY * (ranges.y.max - ranges.y.min) / height;
-    next.y = {
-      min: ranges.y.min + shift,
-      max: ranges.y.max + shift,
-    };
-  }
-  return next;
-}
-
-function applyViewRanges(chart: uPlot, ranges: ViewRanges): void {
-  chart.batch(() => {
-    if (ranges.x) {
-      chart.setScale(X_SCALE_KEY, ranges.x);
-    }
-    if (ranges.y) {
-      chart.setScale(Y_SCALE_KEY, ranges.y);
-    }
-  });
-}
-
 export function TimeseriesUplotAdapter({ spec, frame, width, height, axisMode = 'x', viewResetKey = 0 }: PlotAdapterProps) {
   const theme = useTheme();
   const minWidth = 180;
   const minHeight = 120;
   const canRender = width >= minWidth && height >= minHeight;
-  const showLegend = (spec.legend ?? true) && width >= 420 && height >= 220;
+  const showLegend = spec.legend ?? true;
+  const persistence = spec.kind === 'histogram';
+  const equal = spec.equalAspect && frame.meta?.xyRenderMode === 'scatter';
+  const tuning = spec.phosphor;
+  const legendHeight = !showLegend ? 0 : frame.meta?.xyRenderMode === 'scatter' ? 52 : 30;
   const plotHostRef = useRef<HTMLDivElement | null>(null);
   const overlayRef = useRef<HTMLDivElement | null>(null);
-  const chartRef = useRef<uPlot | null>(null);
-  const lastDataSignatureRef = useRef<string>('');
+  const plotRef = useRef<UPlotSeriesPlot | null>(null);
   const customViewRangesRef = useRef<ViewRanges>({});
   const axisModeRef = useRef(axisMode);
   const alignedDataRef = useRef<uPlot.AlignedData>(buildEmptyAlignedData(0));
   const tagMarkersRef = useRef<readonly PlotTagMarker[]>([]);
   const maxLabelsRef = useRef(100);
+  const { xMode, xLabel, yLabel } = spec;
+  const { axisName, axisUnit, signalName, signalUnit } = frame.meta?.axisMetadata ?? {};
+  const paletteKey = spec.plotColors?.join(',') ?? '';
   const resolvedPalette = useMemo(() => {
-    if (spec.plotColors && spec.plotColors.length > 0) {
-      return spec.plotColors;
-    }
-    return STUDIO_BUILTIN_PLOT_PALETTES['studio-default'];
-  }, [spec.plotColors]);
+    const colors = paletteKey ? paletteKey.split(',') : [...STUDIO_BUILTIN_PLOT_PALETTES['studio-default']];
+    return theme.colorScheme === 'light' && !persistence ? colors.map(paperTrace) : colors;
+  }, [paletteKey, theme.colorScheme, persistence]);
 
+  const indexCount = spec.xMode === 'sample-index' ? (spec.windowSize && spec.windowSize > 0
+    ? Math.floor(spec.windowSize) : Math.max(0, ...(frame.series ?? []).map(s => s.y.length))) : 0;
+  const sampleAxis = useMemo(() => Array.from({ length: indexCount }, (_, i) => i), [indexCount]);
   const normalized = useMemo(
-    () => normalizeSeriesData(frame.series, spec.xMode, spec.windowSize, frame.meta?.xyRenderMode ?? 'line'),
-    [frame.meta?.xyRenderMode, frame.series, spec.windowSize, spec.xMode],
+    () => normalizeSeriesData(frame.series, spec.xMode, spec.windowSize, frame.meta?.xyRenderMode ?? 'line', sampleAxis),
+    [frame.meta?.xyRenderMode, frame.series, spec.windowSize, spec.xMode, sampleAxis],
   );
   if (import.meta.env.DEV) {
     assertTimeseriesAdapterShape(normalized);
   }
-  const seriesLabelSignature = useMemo(() => normalized.labels.join('|'), [normalized.labels]);
+  const seriesLabelSignature = useMemo(() => JSON.stringify(normalized.labels), [normalized.labels]);
   const alignedData = useMemo<uPlot.AlignedData>(
     () => [normalized.x, ...normalized.yBySeries],
     [normalized.x, normalized.yBySeries],
@@ -527,7 +198,7 @@ export function TimeseriesUplotAdapter({ spec, frame, width, height, axisMode = 
   const seriesOptions = useMemo(
     () =>
       buildSeriesOptions(
-        seriesLabelSignature.length > 0 ? seriesLabelSignature.split('|') : [],
+        JSON.parse(seriesLabelSignature),
         resolvedPalette,
         frame.meta?.xyRenderMode ?? 'line',
         frame.meta?.xyPointSize,
@@ -546,7 +217,11 @@ export function TimeseriesUplotAdapter({ spec, frame, width, height, axisMode = 
   alignedDataRef.current = alignedData;
   tagMarkersRef.current = tagMarkers;
   maxLabelsRef.current = maxLabels;
-  axisModeRef.current = axisMode;
+  axisModeRef.current = equal ? 'xy' : axisMode;
+  const rangeKey = [spec.xRange?.auto, spec.xRange?.min, spec.xRange?.max,
+    spec.yRange?.auto, spec.yRange?.min, spec.yRange?.max, equal].join('/');
+  const ranges = useRef({ xRange: spec.xRange, yRange: spec.yRange });
+  ranges.current = { xRange: spec.xRange, yRange: spec.yRange };
 
   useEffect(() => {
     const host = plotHostRef.current;
@@ -555,63 +230,92 @@ export function TimeseriesUplotAdapter({ spec, frame, width, height, axisMode = 
     }
 
     if (!canRender) {
-      chartRef.current?.destroy();
-      chartRef.current = null;
+      plotRef.current?.destroy();
+      plotRef.current = null;
       if (overlayRef.current) {
         clearOverlay(overlayRef.current);
       }
       return;
     }
 
-    if (chartRef.current) {
-      chartRef.current.destroy();
-      chartRef.current = null;
+    if (plotRef.current) {
+      plotRef.current.destroy();
+      plotRef.current = null;
     }
 
     const overlay = overlayRef.current;
     const hostWidth = Math.max(minWidth, Math.floor(host.clientWidth || 320));
-    const hostHeight = Math.max(minHeight, Math.floor(host.clientHeight || 180));
-    const chart = new uPlot(
-      {
-        width: hostWidth,
-        height: hostHeight,
-        legend: {
-          show: showLegend,
+    const hostHeight = Math.max(60, Math.floor(host.clientHeight || 180) - legendHeight);
+    const axes = { xMode, xLabel, yLabel };
+    const metadata = { axisName, axisUnit, signalName, signalUnit };
+    const options: uPlot.Options = {
+      padding: [8, 18, 0, 0],
+      width: hostWidth,
+      height: hostHeight,
+      legend: {
+        show: showLegend,
+      },
+      series: [{ label: xMode === 'frequency' ? 'Hz' : xLabel || axisName || 'X' }, ...seriesOptions.slice(1)],
+      scales: buildTimeseriesScaleOptions(xMode),
+      axes: [
+        {
+          font: canvasUiFont(), labelFont: canvasUiFont('medium'),
+          labelSize: 18, size: 25, gap: 3,
+          ...buildPlotXAxis(axes, metadata),
+          stroke: theme.tokens['app.textSecondary'],
+          grid: {
+            stroke: persistence ? '#9bb5d431' : theme.tokens['canvas.grid'],
+            width: 1,
+          },
         },
-        series: seriesOptions,
-        scales: buildTimeseriesScaleOptions(spec.xMode),
-        axes: [
-          {
-            font: canvasUiFont(), labelFont: canvasUiFont('medium'),
-            ...buildPlotXAxis(spec, frame.meta?.axisMetadata),
-            stroke: theme.tokens['app.textSecondary'],
-            grid: {
-              stroke: theme.tokens['canvas.grid'],
-              width: 1,
-            },
+        {
+          font: canvasUiFont(), labelFont: canvasUiFont('medium'),
+          labelSize: 22, size: 52, gap: 4,
+          label: buildPlotYLabel(axes, metadata),
+          stroke: theme.tokens['app.textSecondary'],
+          grid: {
+            stroke: persistence ? '#9bb5d431' : theme.tokens['canvas.grid'],
+            width: 1,
           },
-          {
-            font: canvasUiFont(), labelFont: canvasUiFont('medium'),
-            label: buildPlotYLabel(spec, frame.meta?.axisMetadata),
-            stroke: theme.tokens['app.textSecondary'],
-            grid: {
-              stroke: theme.tokens['canvas.grid'],
-              width: 1,
-            },
-          },
-        ],
-        cursor: {
-          drag: {
-            x: false,
-            y: false,
-            setScale: false,
-            dist: 0,
-          },
+        },
+      ],
+      hooks: {
+        draw: [chart => {
+          if (overlayRef.current) renderTagOverlay(chart, overlayRef.current, tagMarkersRef.current, maxLabelsRef.current);
+        }],
+      },
+      cursor: {
+        drag: {
+          x: false,
+          y: false,
+          setScale: false,
+          dist: 0,
         },
       },
-      buildEmptyAlignedData(seriesOptions.length - 1),
-      host,
-    );
+    };
+    const plot = persistence ? createPhosphorPlot(host, options, {
+      palette: tuning?.colorMap === 'viridis' || tuning?.colorMap === 'grayscale' ? tuning.colorMap : 'turbo',
+      intensity: tuning?.intensity, decayMs: tuning?.decayMs,
+    }) : frame.meta?.xyRenderMode === 'scatter'
+      ? createScatterPlot(host, options, { color: resolvedPalette[0], size: frame.meta.xyPointSize, alpha: frame.meta.xyPointAlpha })
+      : createLinePlot(host, options);
+    const chart = plot.chart;
+    const legend = chart.root.querySelector<HTMLElement>('.u-legend');
+    if (legend) {
+      legend.style.height = (legendHeight - 1) + 'px';
+      legend.tabIndex = 0;
+      legend.setAttribute('aria-label', 'Trace values. Use left and right arrows to inspect samples.');
+      let cursor = 0;
+      legend.onkeydown = event => {
+        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+        const [x, y] = alignedDataRef.current;
+        if (!x.length) return;
+        event.preventDefault();
+        event.stopPropagation();
+        cursor = clamp(cursor + (event.key === 'ArrowLeft' ? -1 : 1), 0, x.length - 1);
+        chart.setCursor({ left: chart.valToPos(x[cursor], 'x'), top: chart.valToPos(y[cursor] ?? 0, 'y') });
+      };
+    }
     const selectionElement = createZoomSelectionElement();
     chart.over.appendChild(selectionElement);
     const renderCurrentTags = () => {
@@ -620,7 +324,10 @@ export function TimeseriesUplotAdapter({ spec, frame, width, height, axisMode = 
       }
     };
     const applyCustomView = (deriveRanges: () => ViewRanges) => {
-      const ranges = deriveRanges();
+      let ranges = deriveRanges();
+      if (equal && ranges.x && ranges.y) {
+        ranges = equalUnits(ranges.x, ranges.y, chart.bbox.width, chart.bbox.height);
+      }
       if (hasViewRanges(ranges)) {
         customViewRangesRef.current = {
           ...customViewRangesRef.current,
@@ -781,15 +488,14 @@ export function TimeseriesUplotAdapter({ spec, frame, width, height, axisMode = 
 
     chart.root.addEventListener('dblclick', () => {
       customViewRangesRef.current = {};
-      chart.setData(alignedDataRef.current, true);
-      applyDataUpdateScales(chart, alignedDataRef.current, { xRange: spec.xRange, yRange: spec.yRange });
+      plot.setData(alignedDataRef.current, true);
+      applyDataUpdateScales(chart, alignedDataRef.current, ranges.current);
       if (overlayRef.current) {
         renderTagOverlay(chart, overlayRef.current, tagMarkersRef.current, maxLabelsRef.current);
       }
     });
-    applyExplicitScales(chart, { xRange: spec.xRange, yRange: spec.yRange });
-    chartRef.current = chart;
-    lastDataSignatureRef.current = '';
+    applyExplicitScales(chart, ranges.current);
+    plotRef.current = plot;
 
     return () => {
       chart.over.removeEventListener('wheel', handleWheel);
@@ -797,8 +503,8 @@ export function TimeseriesUplotAdapter({ spec, frame, width, height, axisMode = 
       chart.over.removeEventListener('auxclick', preventMiddleClick);
       removeDragListeners();
       selectionElement.remove();
-      chartRef.current?.destroy();
-      chartRef.current = null;
+      plotRef.current?.destroy();
+      plotRef.current = null;
       if (overlay) {
         clearOverlay(overlay);
       }
@@ -806,84 +512,80 @@ export function TimeseriesUplotAdapter({ spec, frame, width, height, axisMode = 
   }, [
     theme,
     canRender,
-    frame.meta?.axisMetadata?.axisName,
-    frame.meta?.axisMetadata?.axisUnit,
-    frame.meta?.axisMetadata?.signalName,
-    frame.meta?.axisMetadata?.signalUnit,
+    frame.meta?.xyRenderMode,
+    frame.meta?.xyPointSize,
+    frame.meta?.xyPointAlpha,
+    resolvedPalette,
+    axisName, axisUnit, signalName, signalUnit,
     minHeight,
     minWidth,
     seriesOptions,
     showLegend,
-    spec.xLabel,
-    spec.xMode,
-    spec.xRange,
-    spec.yLabel,
-    spec.yRange,
+    xLabel, xMode, yLabel,
+    rangeKey, legendHeight, persistence, equal, tuning?.colorMap, tuning?.intensity, tuning?.decayMs,
   ]);
 
   useEffect(() => {
-    if (!chartRef.current || !canRender) {
+    if (!plotRef.current || !canRender) {
       return;
     }
     const nextWidth = Math.max(minWidth, Math.floor(width));
-    const nextHeight = Math.max(minHeight, Math.floor(height));
-    chartRef.current.setSize({ width: nextWidth, height: nextHeight });
+    const nextHeight = Math.max(60, Math.floor(height) - legendHeight);
+    plotRef.current.resize(nextWidth, nextHeight);
     if (hasViewRanges(customViewRangesRef.current)) {
-      applyViewRanges(chartRef.current, customViewRangesRef.current);
+      applyViewRanges(plotRef.current.chart, customViewRangesRef.current);
     }
     if (overlayRef.current) {
-      renderTagOverlay(chartRef.current, overlayRef.current, tagMarkers, maxLabels);
+      renderTagOverlay(plotRef.current.chart, overlayRef.current, tagMarkersRef.current, maxLabelsRef.current);
     }
-  }, [canRender, height, maxLabels, minHeight, minWidth, tagMarkers, width]);
+  }, [canRender, height, minHeight, minWidth, width, legendHeight]);
 
   useEffect(() => {
-    if (!chartRef.current) {
+    if (!plotRef.current) {
       return;
     }
-    if (alignedData.length !== chartRef.current.series.length) {
+    if (alignedData.length !== plotRef.current.chart.series.length) {
       return;
     }
-    const sequence = frame.meta?.sequence ?? -1;
-    const firstPoints = alignedData[0]?.length ?? 0;
-    const signature = `${sequence}:${firstPoints}:${frame.meta?.state ?? 'na'}`;
-    if (signature === lastDataSignatureRef.current) {
-      if (hasViewRanges(customViewRangesRef.current)) {
-        applyViewRanges(chartRef.current, customViewRangesRef.current);
-      } else {
-        applyDataUpdateScales(chartRef.current, alignedData, { xRange: spec.xRange, yRange: spec.yRange });
-      }
-      if (overlayRef.current) {
-        renderTagOverlay(chartRef.current, overlayRef.current, tagMarkers, maxLabels);
-      }
-      return;
-    }
-    lastDataSignatureRef.current = signature;
     const shouldAutoscale = shouldAutoscaleOnDataUpdate(
-      { xRange: spec.xRange, yRange: spec.yRange },
+      ranges.current,
       hasViewRanges(customViewRangesRef.current),
     );
-    chartRef.current.setData(alignedData, shouldAutoscale);
+    plotRef.current.setData(alignedData, shouldAutoscale);
     if (hasViewRanges(customViewRangesRef.current)) {
-      applyViewRanges(chartRef.current, customViewRangesRef.current);
+      applyViewRanges(plotRef.current.chart, customViewRangesRef.current);
     } else if (!shouldAutoscale) {
-      applyDataUpdateScales(chartRef.current, alignedData, { xRange: spec.xRange, yRange: spec.yRange });
+      applyDataUpdateScales(plotRef.current.chart, alignedData, ranges.current);
     }
     if (overlayRef.current) {
-      renderTagOverlay(chartRef.current, overlayRef.current, tagMarkers, maxLabels);
+      renderTagOverlay(plotRef.current.chart, overlayRef.current, tagMarkers, maxLabels);
     }
-  }, [alignedData, frame.meta?.sequence, frame.meta?.state, maxLabels, spec.xRange, spec.yRange, tagMarkers]);
+  }, [alignedData, maxLabels, rangeKey, tagMarkers, persistence, tuning?.colorMap, tuning?.intensity, tuning?.decayMs,
+    theme, seriesOptions, canRender, showLegend, xLabel, yLabel, xMode, axisName, axisUnit, signalName, signalUnit]);
 
   useEffect(() => {
-    if (!chartRef.current) {
+    if (!plotRef.current) {
       return;
     }
     customViewRangesRef.current = {};
-    chartRef.current.setData(alignedDataRef.current, true);
-    applyDataUpdateScales(chartRef.current, alignedDataRef.current, { xRange: spec.xRange, yRange: spec.yRange });
+    plotRef.current.setData(alignedDataRef.current, true);
+    applyDataUpdateScales(plotRef.current.chart, alignedDataRef.current, ranges.current);
     if (overlayRef.current) {
-      renderTagOverlay(chartRef.current, overlayRef.current, tagMarkersRef.current, maxLabelsRef.current);
+      renderTagOverlay(plotRef.current.chart, overlayRef.current, tagMarkersRef.current, maxLabelsRef.current);
     }
-  }, [spec.xRange, spec.yRange, viewResetKey]);
+  }, [rangeKey, viewResetKey]);
+
+  useEffect(() => {
+    const chart = plotRef.current?.chart;
+    if (!equal || !chart) return;
+    queueMicrotask(() => {
+      if (plotRef.current?.chart !== chart) return;
+      const { x, y } = chart.scales;
+      if (x.min == null || x.max == null || y.min == null || y.max == null) return;
+      applyViewRanges(chart, equalUnits({ min: x.min, max: x.max }, { min: y.min, max: y.max },
+        chart.bbox.width, chart.bbox.height));
+    });
+  }, [alignedData, equal, width, height, rangeKey, viewResetKey]);
 
   return (
     <div className="relative h-full min-h-0 w-full overflow-hidden rounded border border-slate-800 bg-slate-950">

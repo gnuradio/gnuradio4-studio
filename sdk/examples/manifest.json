@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 2,
+  "id": "org.gnuradio.waterfall-example",
+  "version": "1.0.0",
+  "studioApi": { "major": 1, "minMinor": 1 },
+  "visualizations": [
+    { "id": "viridis", "title": "Viridis waterfall", "entry": "waterfall.mjs", "configVersion": 1 }
+  ],
+  "bindings": [
+    {
+      "id": "waterfall",
+      "blockType": "gr::studio::StudioWaterfallSink<complex<float32>>",
+      "visualization": "viridis",
+      "contracts": [
+        { "transport": "http_poll", "wire": "json", "payloadFormat": "waterfall-spectrum-json-v1" },
+        { "transport": "websocket", "wire": "json", "payloadFormat": "waterfall-spectrum-json-v1" }
+      ]
+    }
+  ]
+}

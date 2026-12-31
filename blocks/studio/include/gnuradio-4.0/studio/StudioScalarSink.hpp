@@ -115,7 +115,7 @@ public:
         for (std::size_t frame = 0UZ; frame < frames; ++frame) {
             for (std::size_t channel = 0UZ; channel < _channels; ++channel) {
                 const std::size_t srcIndex = frame * _channels + channel;
-                _values[channel] = sanitize(_pending[srcIndex]);
+                _values[channel] = _pending[srcIndex];
             }
             ++_sequence;
             _hasValue = true;
@@ -154,6 +154,13 @@ public:
         writeJsonEscapedString(os, presentation);
         os << ",\"channels\":" << channels << ",";
         os << "\"sequence\":" << sequence << ",";
+        // Preserve v1's numeric array even on invalid input. Older readers
+        // already gate the entire interleaved measurement on has_value.
+        const auto invalid = std::ranges::find_if(values, [](float v) { return !std::isfinite(v); });
+        if (invalid != values.end()) {
+            hasValue = false;
+            os << "\"error\":\"Non-finite scalar input on channel " << (invalid - values.begin() + 1) << "\",";
+        }
         os << "\"has_value\":" << (hasValue ? "true" : "false") << ",";
         os << "\"labels\":[";
         for (std::size_t index = 0UZ; index < channels; ++index) {
@@ -175,7 +182,7 @@ public:
             if (index > 0UZ) {
                 os << ',';
             }
-            os << (index < values.size() ? values[index] : 0.0F);
+            os << (std::isfinite(values[index]) ? values[index] : 0.0F);
         }
         os << "]}";
         return os.str();
@@ -190,10 +197,6 @@ private:
     std::vector<float>       _pending;
     std::uint64_t            _sequence = 0ULL;
     bool                     _hasValue = false;
-
-    static float sanitize(float value) {
-        return std::isfinite(value) ? value : 0.0F;
-    }
 };
 
 enum class ScalarStatusTransport {

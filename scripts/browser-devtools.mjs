@@ -17,6 +17,10 @@ export async function connectBrowser(browser, profile, getChromeLog, onEvent) {
   }
   assert.ok(port, `Chrome did not start (exit ${browser.exitCode}, signal ${browser.signalCode}): ${getChromeLog()}`);
   const target = await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' }).then((r) => r.json());
+  return connectTarget(target, onEvent);
+}
+
+export async function connectTarget(target, onEvent) {
   const socket = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => {
     socket.onopen = resolve;

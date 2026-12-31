@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 2,
+  "id": "org.gnuradio.iq-example",
+  "version": "1.0.0",
+  "studioApi": {
+    "major": 1,
+    "minMinor": 1
+  },
+  "visualizations": [
+    {
+      "id": "iq",
+      "title": "IQ samples",
+      "entry": "widget.mjs",
+      "configVersion": 1
+    }
+  ],
+  "bindings": [
+    {
+      "id": "iq",
+      "blockType": "gr::studio::Studio2DSeriesSink<complex<float32>>",
+      "visualization": "iq",
+      "contracts": [
+        {
+          "transport": "websocket",
+          "wire": "json",
+          "payloadFormat": "series2d-xy-json-v1"
+        }
+      ]
+    }
+  ]
+}
