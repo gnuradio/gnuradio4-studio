@@ -1,103 +1,18 @@
-import { createContext } from 'react';
-import { editorNodeIdentity } from '../../graph-editor/model/types';
-import { useEditorStore } from '../../graph-editor/store/editorStore';
-import { executionKey } from '../../runtime-session/model/stream-identity';
-import { useContext, useLayoutEffect, useMemo, useRef } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { BlockParameterMeta } from '../../../lib/api/block-details';
-import { getSession } from '../../../lib/api/sessionsApi';
+import { useMemo } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { publishDisplaySettingsAccepted } from '../../application/runtime/display-application-launch';
 import { DisplaySession } from '../../control-panels/display-session';
-import { settingsExecutionId, useRuntimeSessionStore } from '../../runtime-session/store/runtimeSessionStore';
 import { writeManualSettings } from '../../runtime-session/model/propagate-runtime-settings';
-import { runtimeWriteRestriction } from '../runtime-settings-model';
-import {
-  getBlockSettings,
-  setBlockSettings,
-  type RuntimeSettingsMode,
-  type RuntimeSettingsObject,
-} from '../../../lib/api/block-settings';
-
-function editorExecutionId(state: ReturnType<typeof useRuntimeSessionStore.getState>, sessionId?: string) {
-  const tabId = sessionId && state.findTabIdBySessionId(sessionId);
-  return tabId ? settingsExecutionId(state.contextsByTabId[tabId]) : undefined;
-}
-
-async function verifyEditorExecution(sessionId: string, executionId: string) {
-  const session = await getSession(sessionId);
-  return session.id === sessionId && session.state === 'running' && session.executionId === executionId;
-}
-
-export function useRuntimeBlockSettings(
-  sessionId: string | undefined,
-  uniqueName: string | undefined,
-  enabled: boolean,
-  parameterFor: (name: string) => BlockParameterMeta | undefined,
-  bindingName?: string,
-) {
-  const display = useContext(DisplaySession);
-  const editorId = useRuntimeSessionStore(state => editorExecutionId(state, display ? undefined : sessionId));
-  const executionId = display ? (display.runningId === sessionId ? display.executionId : undefined) : editorId;
-  const queryClient = useQueryClient();
-  const queryKey = ['runtime-block-settings', sessionId, uniqueName, executionId] as const;
-  const query = useQuery({
-    queryKey,
-    queryFn: () => getBlockSettings(sessionId as string, uniqueName as string),
-    enabled: enabled && Boolean(sessionId && uniqueName && executionId),
-    staleTime: 0,
-  });
-
-  // Capture this object in the mutation variables at enqueue time. React Query
-  // can replace a mutation's callback while the previous write is in flight.
-  const writable = enabled && query.isSuccess &&
-    (bindingName === undefined || !runtimeWriteRestriction(parameterFor(bindingName)));
-  const target = useMemo(() => writable && sessionId && executionId && uniqueName
-    ? { sessionId, executionId, uniqueName, bindingName } : undefined,
-  [writable, sessionId, executionId, uniqueName, bindingName]);
-  const current = useRef({ target, parameterFor });
-  useLayoutEffect(() => {
-    current.current = { target, parameterFor };
-    return () => { current.current.target = undefined; };
-  }, [target, parameterFor]);
-
-  const refresh = () => queryClient.invalidateQueries({ queryKey });
-  const mutation = useMutation({
-    mutationFn: async ({ target: intended, patch, mode = 'staged' }: {
-      target: typeof target; patch: RuntimeSettingsObject; mode?: RuntimeSettingsMode;
-    }) => {
-      if (!intended || current.current.target !== intended) throw new Error('No active runtime target.');
-      const { sessionId, executionId, uniqueName } = intended;
-      const store = useRuntimeSessionStore.getState();
-      const tabId = !display && store.findTabIdBySessionId(sessionId);
-      const submission = tabId ? store.contextsByTabId[tabId].submittedNodeIdentities : null;
-      await writeManualSettings(store.expressionHistory, submission, intended, Object.keys(patch), async () => {
-        const verify = display?.verify ?? verifyEditorExecution;
-        const verified = await verify(sessionId, executionId);
-        // Check the store synchronously too. A restart can begin during the GET,
-        // before React commits the disabled controls.
-        if (!verified || current.current.target !== intended ||
-            (!display && editorExecutionId(useRuntimeSessionStore.getState(), sessionId) !== executionId)) {
-          throw new Error('The runtime target changed before the settings could be sent.');
-        }
-        for (const name of Object.keys(patch)) {
-          const restriction = runtimeWriteRestriction(current.current.parameterFor(name));
-          if (restriction) throw new Error(restriction);
-        }
-        const response = await setBlockSettings(sessionId, uniqueName, patch, mode);
-        if (!response.accepted) throw new Error('The runtime refused the settings change.');
-        if (display) {
-          publishDisplaySettingsAccepted({
-            sourceTabId: display.sourceTabId, sessionId, executionId, uniqueName, names: Object.keys(patch),
-          });
-        }
-      });
-    },
-    // Acceptance can precede application. Only a GET can supply the current value.
-    onSuccess: refresh,
-  });
-
-  return { query, mutation, refresh, target, executionId };
-}
+import { createContext, useContext, useLayoutEffect, useReducer, useRef } from 'react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import type { RuntimeSettingsObject } from '../../../lib/api/block-settings';
+import type { BlockParameterMeta } from '../../../lib/api/block-details';
+import { editorNodeIdentity } from '../../graph-editor/model/types';
+import { useEditorStore } from '../../graph-editor/store/editorStore';
+import { useRuntimeSessionStore } from '../../runtime-session/store/runtimeSessionStore';
+import { executionKey } from '../../runtime-session/model/stream-identity';
+import { blockChannel } from '../../runtime-session/model/control-service';
+import { scopedSettings } from '../../runtime-session/model/scoped-settings';
 
 export const DetachedSettings = createContext<{
   execution?: string;
@@ -109,8 +24,96 @@ export function editorExecution(sessionId?: string, nodeId?: string, typeId?: st
   const store = useRuntimeSessionStore.getState();
   const ctx = store.contextsByTabId[store.activeTabId ?? ''];
   const node = useEditorStore.getState().nodes.find(candidate => candidate.instanceId === nodeId);
-  if (ctx?.session?.state !== 'running' || ctx.busy || ctx.session.id !== sessionId ||
+  if (ctx?.session?.state !== 'running' || !ctx.session.executionId || ctx.disconnected || ctx.busy || ctx.session.id !== sessionId ||
       node?.blockTypeId !== typeId || !node[editorNodeIdentity] ||
       ctx.submittedNodeIdentities?.get(nodeId) !== node[editorNodeIdentity]) return;
   return executionKey(ctx.session);
+}
+
+export function useRuntimeBlockSettings(
+  sessionId: string | undefined, nodeId: string | undefined, enabled: boolean,
+  typeId?: string, parameters: readonly BlockParameterMeta[] = [],
+) {
+  const display = useContext(DisplaySession);
+  const queryClient = useQueryClient();
+  const detached = useContext(DetachedSettings);
+  const execution = !enabled ? undefined : detached
+    ? nodeId && typeId && detached.submitted[nodeId] === typeId ? detached.execution : undefined
+    : editorExecution(sessionId, nodeId, typeId);
+  const lifetime = useRef<AbortController | null>(null);
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    lifetime.current = controller;
+    return () => controller.abort();
+  }, [execution, nodeId, typeId]);
+
+  function access(signal?: AbortSignal) {
+    const controller = lifetime.current;
+    if (!execution || !sessionId || !nodeId || !controller) throw new Error('No verified running block.');
+    return scopedSettings({
+      execution, sessionId, nodeId, parameters,
+      signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
+      current: () => detached ? detached.execution === execution : editorExecution(sessionId, nodeId, typeId) === execution,
+    });
+  }
+
+  const [, redraw] = useReducer((version: number) => version + 1, 0);
+  const query = useQuery({
+    queryKey: ['runtime-block-settings', execution, nodeId, typeId],
+    queryFn: ({ signal }) => access(signal).read(),
+    enabled: Boolean(execution), refetchInterval: 1000, retry: false, staleTime: 0, gcTime: 0,
+  });
+  // A staged patch can take several scheduler cycles to become visible.
+  // Detached windows share readback through the server, each with its own queue.
+  useLayoutEffect(() => {
+    if (!execution || !nodeId) return;
+    const channel = blockChannel(execution, nodeId);
+    let revision = channel.revision;
+    return channel.observe(() => {
+      redraw();
+      if (channel.revision === revision) return;
+      revision = channel.revision;
+      if (revision) void query.refetch({ cancelRefetch: false });
+    });
+  }, [execution, nodeId]);
+  const executionId = execution && (display ? display.executionId : useRuntimeSessionStore.getState()
+    .contextsByTabId[useRuntimeSessionStore.getState().activeTabId ?? '']?.session?.executionId);
+  const target = useMemo(() => executionId && sessionId && nodeId && query.isSuccess
+    ? { sessionId, executionId, uniqueName: nodeId, execution } : undefined,
+    [sessionId, nodeId, execution, executionId, query.isSuccess]);
+  const refresh = () => query.refetch({ cancelRefetch: false });
+  const mutation = useMutation({
+    networkMode: 'always', retry: false,
+    mutationFn: async ({ target: intended, patch }: {
+      target: typeof target; patch: RuntimeSettingsObject; mode?: 'staged';
+    }) => {
+      if (!intended || intended !== target) throw new Error('No verified running block.');
+      const bound = access();
+      const store = useRuntimeSessionStore.getState();
+      const submission = !display ? store.contextsByTabId[store.activeTabId ?? '']?.submittedNodeIdentities : null;
+      const names = Object.keys(patch);
+      await writeManualSettings(store.expressionHistory, submission, intended, names, async () => {
+        await bound.stage(patch);
+        if (display) publishDisplaySettingsAccepted({
+          sourceTabId: display.sourceTabId, sessionId: intended.sessionId, executionId: intended.executionId,
+          uniqueName: intended.uniqueName, names,
+        });
+      });
+      await refresh();
+      if (!bound.current()) throw new DOMException('Settings binding changed.', 'AbortError');
+      await queryClient.invalidateQueries({
+        queryKey: ['runtime-block-settings', intended.sessionId, nodeId, executionId, 'plot'],
+      });
+    },
+  });
+  function fieldStatus(name: string) {
+    if (!execution || !nodeId) return;
+    const state = blockChannel(execution, nodeId).snapshot(name);
+    if (state.saturated) return 'Block busy · settings queue full';
+    if (state.error) return state.error;
+    if (state.pending) return 'Pending · ' + String(state.requested);
+    if (state.stale) return 'Stale';
+    if (state.unconfirmed) return 'Awaiting readback · ' + String(state.accepted);
+  }
+  return { query, mutation, fieldStatus, target, executionId, refresh };
 }

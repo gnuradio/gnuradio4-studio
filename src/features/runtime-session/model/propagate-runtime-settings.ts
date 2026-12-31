@@ -1,4 +1,6 @@
 import type { BlockDetails } from '../../../lib/api/block-details';
+import { blockChannel } from './control-service';
+import { validatePatch } from './scoped-settings';
 import { setBlockSettings } from '../../../lib/api/block-settings';
 import { editorNodeIdentity, type EditorGraphNode } from '../../graph-editor/model/types';
 import { prepareRuntimeSetting, runtimeWriteRestriction } from '../../inspector/runtime-settings-model';
@@ -80,6 +82,7 @@ type Change = { name: string; intent: Intent; value: JsonPrimitive; setting: Set
 
 export async function propagateRuntimeSettings({
   history,
+  channelKey,
   target,
   sessionId,
   executionId,
@@ -94,6 +97,7 @@ export async function propagateRuntimeSettings({
   onAccepted,
 }: {
   history: History;
+  channelKey: string;
   target: symbol;
   sessionId: string;
   executionId: string;
@@ -193,9 +197,18 @@ export async function propagateRuntimeSettings({
         const ready = eligible();
         if (!ready.length) return;
         const patch = Object.fromEntries(ready.map(({ name, value }) => [name, value]));
-        for (const { setting } of ready) delete setting.unsent;
-        const response = await setBlockSettings(sessionId, node.instanceId, patch, 'staged');
-        if (!response.accepted) throw new Error(`Settings refused for ${node.instanceId}.`);
+        validatePatch(blockDetails?.parameters ?? [], patch);
+        await blockChannel(channelKey, node.instanceId).write(patch, async () => {
+          if (eligible().length !== ready.length) throw new DOMException('Obsolete expression.', 'AbortError');
+          for (const { setting } of ready) delete setting.unsent;
+          const response = await setBlockSettings(sessionId, node.instanceId, patch, 'staged', undefined, executionId);
+          if (!response.accepted || response.sessionId !== sessionId || response.block !== node.instanceId ||
+              response.appliedVia !== 'staged_settings' ||
+              (response.executionId === undefined ? !await verifyExecution() : response.executionId !== executionId)) {
+            throw new Error(`Settings refused for ${node.instanceId}.`);
+          }
+          return response;
+        });
         accepted = true;
       };
       const done = Promise.resolve().then(send);

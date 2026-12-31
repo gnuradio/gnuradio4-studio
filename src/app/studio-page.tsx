@@ -757,10 +757,11 @@ export function StudioPage() {
 
   useLayoutEffect(() => {
     const target = expressionTarget.current;
-    if (!activeTabId || !executionId || !runtimeSessionId || !submittedNodeIdentities || !target) return;
+    if (!activeExecution || !activeTabId || !executionId || !runtimeSessionId || !submittedNodeIdentities || !target) return;
 
     let active = true;
     void propagateRuntimeSettings({
+      channelKey: activeExecution,
       history: expressionHistory,
       target,
       edit,
@@ -771,7 +772,7 @@ export function StudioPage() {
       },
       verifyExecution: async () => {
         const session = await getSession(runtimeSessionId);
-        return session.id === runtimeSessionId && session.executionId === executionId && session.state === 'running';
+        return executionKey(session) === activeExecution && session.executionId === executionId && session.state === 'running';
       },
       sessionId: runtimeSessionId,
       executionId,
@@ -791,6 +792,7 @@ export function StudioPage() {
     return () => { active = false; };
   }, [
     queryClient,
+    activeExecution,
     activeTabId,
     edit,
     variableTargetsKnown,

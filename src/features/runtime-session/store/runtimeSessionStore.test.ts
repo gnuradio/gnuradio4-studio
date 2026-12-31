@@ -70,7 +70,7 @@ function setupDefaultMocks() {
   vi.mocked(getSession).mockResolvedValue({
     id: 'session-1',
     name: 'demo',
-    state: 'running',
+    state: 'running', executionId: 'test-run',
     createdAt: '2026-03-20T00:00:00.000Z',
     updatedAt: '2026-03-20T00:00:00.000Z',
     lastError: null,
@@ -970,7 +970,7 @@ describe('runtimeSessionStore (sessions-only model)', () => {
       const { parametersByNodeId } = resolveGraphVariables(graphDocumentFromEditor(snapshot));
       expect(context.session?.state).toBe('running');
       await propagateRuntimeSettings({
-        history, target, executionId: 'run', submittedParametersByNodeId: {},
+        history, target, channelKey: 'test', executionId: 'test-run', submittedParametersByNodeId: {},
         isCurrent: () => true, verifyExecution: async () => true,
         sessionId: context.sessionId!,
         submittedNodeIdentities: context.submittedNodeIdentities!,
@@ -983,7 +983,7 @@ describe('runtimeSessionStore (sessions-only model)', () => {
       return requests;
     };
     const post = (id: string, gain: number, sessionId = session.id) =>
-      ['POST', `/api/sessions/${sessionId}/blocks/${id}/settings`, JSON.stringify({ gain })];
+      ['POST', `/api/sessions/${sessionId}/blocks/${id}/settings?mode=conditional&execution_id=test-run`, JSON.stringify({ gain })];
 
     expect(await submit()).toMatchObject({ ok: true });
     expect(await propagate()).toEqual([post('gain_a', 2), post('gain_b', 17), post('gain_c', 5)]);

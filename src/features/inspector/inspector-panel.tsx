@@ -90,8 +90,8 @@ function RuntimeSettingsSection({
     [blockDetails],
   );
 
-  const { query, mutation, refresh, target, executionId } = useRuntimeBlockSettings(
-    sessionId, uniqueName, availability.state === 'ready', (name) => parameterMetaByName.get(name),
+  const { query, mutation, refresh, target, executionId, fieldStatus } = useRuntimeBlockSettings(
+    sessionId, uniqueName, availability.state === 'ready', selectedBlock?.blockTypeId, blockDetails?.parameters,
   );
   const [draftValues, setDraftValues] = useState<Record<string, string | boolean>>({});
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -114,7 +114,15 @@ function RuntimeSettingsSection({
         nextDraft[key] = String(value);
       }
     }
-    setDraftValues(nextDraft);
+    setDraftValues(previous => {
+      const focused = document.activeElement;
+      // Readback for a different field must not discard an in-progress edit.
+      if (focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement) {
+        const field = focused.dataset.liveField;
+        if (field && previous[field] !== undefined) nextDraft[field] = previous[field];
+      }
+      return nextDraft;
+    });
     setSaveError(null);
     setApplyMessage(null);
   }, [query.data, query.dataUpdatedAt, uniqueName]);
@@ -208,9 +216,9 @@ function RuntimeSettingsSection({
   const renderRuntimeValue = (name: string, value: RuntimeSettingsValue) => {
     const parameterMeta = parameterMetaByName.get(name);
     const restriction = runtimeWriteRestriction(parameterMeta);
-    const editable = !restriction;
+    const editable = !restriction && Boolean(target);
     const enumChoices = studioPropertyChoices(selectedBlock?.blockTypeId ?? '', name, parameterMeta);
-    const typeLabel = [parameterMeta?.declaredType ?? parameterMeta?.valueType ?? typeof value, restriction,
+    const typeLabel = [parameterMeta?.declaredType ?? parameterMeta?.valueType ?? typeof value, restriction, fieldStatus(name),
       parameterMeta && parameterHint(parameterMeta, enumChoices)].filter(Boolean).join(' · ');
 
     if (Array.isArray(value)) {
@@ -231,7 +239,7 @@ function RuntimeSettingsSection({
         <label key={name} className="block space-y-1">
           <p className="text-sm text-slate-300">{name}</p>
           <p className="text-xs text-slate-400 [overflow-wrap:anywhere]">{typeLabel} · JSON list</p>
-          <input
+          <input data-live-field={name}
             type="text"
             value={text}
             disabled={!editable || mutation.isPending}
@@ -251,14 +259,14 @@ function RuntimeSettingsSection({
     }
 
     if (typeof value === 'boolean' && !enumChoices) {
-      const checked = Boolean(draftValues[name]);
+      const checked = Boolean(draftValues[name] ?? value);
       return (
         <label key={name} className="flex items-center justify-between gap-3">
           <div>
             <p className="text-sm text-slate-300">{getAuthoringParameterLabel(selectedBlock?.blockTypeId ?? '', name, name)}</p>
             <p className="text-xs text-slate-400 [overflow-wrap:anywhere]">{typeLabel}</p>
           </div>
-          <input
+          <input data-live-field={name}
             type="checkbox"
             checked={checked}
             disabled={!editable || mutation.isPending}
@@ -326,7 +334,7 @@ function RuntimeSettingsSection({
         <label key={name} className="block space-y-1">
           <p className="text-sm text-slate-300">{getAuthoringParameterLabel(selectedBlock?.blockTypeId ?? '', name, name)}</p>
           <p className="text-xs text-slate-400 [overflow-wrap:anywhere]">{typeLabel}</p>
-          <input
+          <input data-live-field={name}
             type={typeof value === 'number' && !isWideInteger(parameterMeta) ? 'number' : 'text'}
             step="any"
             value={inputValue}

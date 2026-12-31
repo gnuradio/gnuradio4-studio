@@ -149,13 +149,12 @@ function ControlWidgetField({
   const display = useContext(DisplaySession);
   const canRead = widget.state === 'ready' || widget.state === 'restricted';
   const restriction = parameter ? runtimeWriteRestriction(widget.parameterMeta) : undefined;
-  const { query, mutation, target, executionId } = useRuntimeBlockSettings(
+  const { query, mutation, target, executionId, fieldStatus } = useRuntimeBlockSettings(
     sessionId, parameter?.nodeId, canRead,
-    (name) => widget.state === 'ready' && name === parameter?.parameterName ? widget.parameterMeta : undefined,
-    parameter?.parameterName,
+    widget.nodeBlockTypeId, widget.parameterMeta ? [widget.parameterMeta] : [],
   );
   const verified = parameter ? Boolean(executionId) : !display || Boolean(display.runningId && display.executionId);
-  const canWrite = verified && widget.state === 'ready' && (!parameter || Boolean(target));
+  const canWrite = verified && !restriction && widget.state === 'ready' && (!parameter || Boolean(target));
   const runtimeValue =
     widget.binding.kind === 'parameter' ? query.data?.[widget.binding.parameterName] : undefined;
   const committedValue = runtimeValue !== undefined ? runtimeValue : widget.currentValue;
@@ -169,7 +168,7 @@ function ControlWidgetField({
   const [destinationPanelId, setDestinationPanelId] = useState('');
   const [menuStyle, setMenuStyle] = useState<CSSProperties>({});
   // A previous target can still be flushing when the new target accepts edits.
-  const queue = useMemo(() => target ? createControlWriteQueue() : undefined, [target]);
+  const queue = useMemo(() => target && canWrite ? createControlWriteQueue() : undefined, [target, canWrite]);
   useLayoutEffect(() => () => queue?.clear(), [queue]);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -298,6 +297,7 @@ function ControlWidgetField({
     }
   };
 
+  const status = parameter && fieldStatus(parameter.parameterName);
   const currentMutation = target && mutation.variables?.target === target ? mutation : undefined;
   const isPending = currentMutation?.isPending;
   const errorMessage = validationError ??
@@ -307,7 +307,7 @@ function ControlWidgetField({
     ? restriction ?? widget.reason ?? stateLabel(widget.state)
     : 'Waiting for a verified running session.';
   const rowTooltip =
-    errorMessage ??
+    errorMessage ?? status ??
     (isPending
       ? 'Saving live setting...'
       : isDisabled
@@ -344,6 +344,7 @@ function ControlWidgetField({
       <span className="truncate" title={widget.parameterMeta && parameterHint(widget.parameterMeta, widget.enumOptions)}>
         {labelText}{widget.parameterMeta?.unit && ` (${widget.parameterMeta.unit})`}
       </span>
+      {status && <small role="status" className="truncate text-xs text-amber-300">{status}</small>}
     </span>
   );
   const inputKindOptions = widget.parameterMeta

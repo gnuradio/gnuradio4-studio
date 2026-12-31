@@ -49,7 +49,7 @@ const heap = async () => {
 
 try {
   client = await connectBrowser(browser, profile, () => log, ({ method, params }) => {
-    if (method === 'Network.requestWillBeSent' && params.request.method === 'POST' && params.request.url.endsWith('/settings')) writes++;
+    if (method === 'Network.requestWillBeSent' && params.request.method === 'POST' && new URL(params.request.url).pathname.endsWith('/settings')) writes++;
   });
   const { call, evaluate, waitFor } = client;
   await call('Page.enable');
