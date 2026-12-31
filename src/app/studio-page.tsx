@@ -262,6 +262,7 @@ export function StudioPage() {
   const schedulerId = useEditorStore((state) => state.schedulerId);
   const studioPanels = useEditorStore((state) => state.studioPanels);
   const studioVariables = useEditorStore((state) => state.studioVariables);
+  const workspaces = useEditorStore(state => state.workspaces);
   const studioLayout = useEditorStore((state) => state.studioLayout);
   const studioPlotPalettes = useEditorStore((state) => state.studioPlotPalettes);
   const application = useEditorStore((state) => state.application);
@@ -338,13 +339,14 @@ export function StudioPage() {
         studioPanels,
         studioVariables,
         studioLayout,
+        workspaces,
         studioPlotPalettes,
         application,
       },
       nodes,
       edges,
     }),
-    [application, documentDescription, documentName, edges, nodes, schedulerId, studioLayout, studioPanels, studioPlotPalettes, studioVariables],
+    [application, documentDescription, documentName, edges, nodes, schedulerId, studioLayout, workspaces, studioPanels, studioPlotPalettes, studioVariables],
   );
   const serializedSnapshot = useMemo(() => serializeEditorSnapshot(currentSnapshot), [currentSnapshot]);
   const activeTabSerializedSnapshot = useMemo(

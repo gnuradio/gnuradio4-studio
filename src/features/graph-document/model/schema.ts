@@ -1,3 +1,4 @@
+import { hasOverlap } from './studio-workspace';
 import { z } from 'zod';
 import {
   GRAPH_DOCUMENT_FORMAT,
@@ -147,7 +148,26 @@ const studioPanelSpecSchema = z.discriminatedUnion('kind', [
   return style.success ? { ...fields, plotStyle: style.data } : { ...fields, invalidPlotStyle: plotStyle };
 });
 
+const coordinate = z.number().int().min(0).max(32768);
+const workspaces = z.object({
+  active: z.string().min(1).optional(),
+  boards: z.array(z.object({
+    id: z.string().min(1),
+    name: z.string().trim().min(1).max(80),
+    snap: z.boolean(),
+    overlap: z.boolean(),
+    placements: z.array(z.object({
+      panelId: z.string().min(1),
+      x: coordinate, y: coordinate,
+      width: z.number().int().min(240).max(8192),
+      height: z.number().int().min(160).max(8192),
+      hidden: z.boolean(),
+    }).strict()),
+  }).strict()),
+}).strict();
+
 const studioWorkspaceMetadataSchema = z.object({
+  workspaces: workspaces.optional(),
   panels: z.array(studioPanelSpecSchema),
   variables: z.array(
     z.object({
@@ -229,6 +249,21 @@ const graphDocumentSchema = z.object({
   const ids = new Set(studio.panels.map(panel => panel.id));
   if (ids.size !== studio.panels.length || ids.has(EMPTY_LAYOUT_PANEL_ID)) {
     ctx.addIssue({ code: 'custom', path: [...path, 'panels'], message: 'Panels must have unique, non-reserved IDs.' });
+  }
+  if (studio.workspaces) {
+    const { boards, active } = studio.workspaces;
+    const keys = new Set(boards.map(row => row.id));
+    if (keys.size !== boards.length || (active !== undefined && !keys.has(active))) {
+      ctx.addIssue({ code: 'custom', path: [...path, 'workspaces'], message: 'Invalid workspace identity.' });
+    }
+    boards.forEach(({ placements, overlap }, i) => {
+      if (!overlap && hasOverlap(placements)) {
+        ctx.addIssue({ code: 'custom', path: [...path, 'workspaces', 'boards', i], message: 'Placements must not overlap.' });
+      }
+      if (new Set(placements.map(p => p.panelId)).size !== placements.length || placements.some(p => !ids.has(p.panelId))) {
+        ctx.addIssue({ code: 'custom', path: [...path, 'workspaces', 'boards', i], message: 'Use distinct saved instruments.' });
+      }
+    });
   }
   if (studio.layout) validateLayout(studio.layout, ids, ctx, [...path, 'layout']);
   if (new Set(studio.variables.map(variable => variable.id)).size !== studio.variables.length) {

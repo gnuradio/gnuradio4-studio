@@ -43,6 +43,7 @@ export function graphDocumentFromEditor(snapshot: EditorSnapshot): GraphDocument
       application: snapshot.metadata.application,
       studio: {
         panels: studioPanels,
+        workspaces: snapshot.metadata.workspaces,
         variables: studioVariables,
         layout: studioLayout,
         plotPalettes: studioPlotPalettes,

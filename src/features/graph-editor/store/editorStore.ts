@@ -79,7 +79,14 @@ function updatePanelLayout(state: EditorState, studioPanels: StudioPanelSpec[]) 
   const studioLayout = state.studioLayout && studioPanels.length !== state.studioPanels.length
     ? normalizeStudioLayoutSpec(state.studioLayout, studioPanels.map(panel => panel.id))
     : state.studioLayout;
-  return { studioPanels, studioLayout };
+  const ids = new Set(studioPanels.map(panel => panel.id));
+  const workspaces = state.workspaces && {
+    ...state.workspaces,
+    boards: state.workspaces.boards.map(board => ({
+      ...board, placements: board.placements.filter(p => ids.has(p.panelId)),
+    })),
+  };
+  return { studioPanels, studioLayout, workspaces };
 }
 
 type EditorState = {
@@ -90,6 +97,7 @@ type EditorState = {
   schedulerId?: string;
   studioPanels: StudioPanelSpec[];
   studioVariables: StudioVariable[];
+  workspaces?: import('../../graph-document/model/studio-workspace').InstrumentWorkspaces;
   studioLayout?: StudioLayoutSpec;
   studioPlotPalettes?: StudioPlotPaletteSpec[];
   application?: ApplicationSpec;
@@ -161,6 +169,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         schedulerId: state.schedulerId,
         studioPanels: state.studioPanels,
         studioVariables: state.studioVariables,
+        workspaces: state.workspaces,
         studioLayout: state.studioLayout,
         studioPlotPalettes: state.studioPlotPalettes,
         application: state.application,
@@ -168,9 +177,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     };
   },
   setStudioPanels: (panels) => {
-    set({
-      studioPanels: panels,
-    });
+    set(state => updatePanelLayout(state, panels));
   },
   setDocumentSchedulerId: (schedulerId) => {
     set({
@@ -204,6 +211,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       edges: [],
       studioPanels: [],
       studioVariables: [],
+      workspaces: undefined,
       studioLayout: undefined,
       studioPlotPalettes: undefined,
       application: undefined,
@@ -226,6 +234,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       schedulerId: metadata.schedulerId,
       studioPanels: metadata.studioPanels,
       studioVariables: metadata.studioVariables,
+      workspaces: metadata.workspaces,
       studioLayout: metadata.studioLayout,
       studioPlotPalettes: metadata.studioPlotPalettes,
       application: metadata.application,

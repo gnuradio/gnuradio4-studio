@@ -10,6 +10,7 @@ export function editorGraphFromDocument(document: GraphDocument): EditorSnapshot
       schedulerId: document.metadata.schedulerId,
       studioPanels: document.metadata.studio?.panels ?? [],
       studioVariables: document.metadata.studio?.variables ?? [],
+      workspaces: document.metadata.studio?.workspaces,
       studioLayout: document.metadata.studio?.layout,
       studioPlotPalettes: document.metadata.studio?.plotPalettes,
       application: document.metadata.application,

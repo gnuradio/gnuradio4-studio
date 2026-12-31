@@ -12,6 +12,7 @@ export type EditorSnapshot = {
     schedulerId?: string;
     studioPanels: StudioPanelSpec[];
     studioVariables: StudioVariable[];
+    workspaces?: import('../../graph-document/model/studio-workspace').InstrumentWorkspaces;
     studioLayout?: StudioLayoutSpec;
     studioPlotPalettes?: StudioPlotPaletteSpec[];
     application?: ApplicationSpec;

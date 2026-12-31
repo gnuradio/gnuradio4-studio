@@ -124,7 +124,44 @@ export type StudioLayoutSpec = {
   activePanelId?: string;
 };
 
+// Back to front. A missing placement is distinct from a hidden instrument.
+export type Placement = {
+  panelId: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  hidden: boolean;
+};
+export function intersects(a: Placement, b: Placement) {
+  return a.panelId !== b.panelId && a.x < b.x + b.width && b.x < a.x + a.width &&
+    a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+export function hasOverlap(placements: readonly Placement[]) {
+  const ordered = [...placements].sort((a, b) => a.y - b.y);
+  return ordered.some((a, i) => {
+    for (let j = i + 1; j < ordered.length && ordered[j].y < a.y + a.height; j++) {
+      if (intersects(a, ordered[j])) return true;
+    }
+    return false;
+  });
+}
+
+export type InstrumentWorkspace = {
+  id: string;
+  name: string;
+  snap: boolean;
+  overlap: boolean;
+  placements: Placement[];
+};
+export type InstrumentWorkspaces = {
+  active?: string; // undefined selects the original docked layout
+  boards: InstrumentWorkspace[];
+};
+
 export type StudioWorkspaceMetadata = {
+  workspaces?: InstrumentWorkspaces;
   panels: StudioPanelSpec[];
   variables?: StudioVariable[];
   layout?: StudioLayoutSpec;

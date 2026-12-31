@@ -283,3 +283,26 @@ describe('workspace recovery', () => {
     expect(useGraphTabsStore.getState().tabs).toHaveLength(2);
   });
 });
+
+it('checkpoints workspace-only edits with one unavailable instrument across two boards', async () => {
+  const { recovery, storage } = setup();
+  await recovery.restore();
+  const tabs = useGraphTabsStore.getState();
+  const original = snapshot('Untitled.gr4s');
+  original.metadata.studioPanels = [{ id: 'p', nodeId: 'note', kind: 'visualization',
+    visualizationId: 'missing/view', previewOnCanvas: false, visible: false, config: { color: 'amber' }, bindings: {} }];
+  const tab = tabs.createTab({ snapshot: original });
+  const edited = structuredClone(original);
+  edited.metadata.workspaces = { active: 'a', boards: ['a', 'b', 'c'].map((id, i) => ({
+    id, name: id, overlap: false, snap: true,
+    placements: i === 2 ? [] : [{ panelId: 'p', x: i, y: 0, width: 320, height: 240, hidden: i === 1 }],
+  })) };
+  expect(serializeEditorSnapshot(edited).contentHash).not.toBe(serializeEditorSnapshot(original).contentHash);
+  tabs.updateTabSnapshot(tab.id, edited, { dirty: true });
+  tabs.createTab();
+  recovery.flush(useGraphTabsStore.getState());
+  const restored = await createWorkspaceRecovery(win, storage, vi.fn()).restore();
+  expect(restored?.tabs[0].snapshot.metadata).toMatchObject(edited.metadata);
+  expect(restored?.tabs[0].document.isDirty).toBe(true);
+  expect(restored?.tabs[1].snapshot.metadata.workspaces).toBeUndefined();
+});
