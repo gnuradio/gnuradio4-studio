@@ -182,6 +182,7 @@ export function assertImageShape(image: NonNullable<PlotDataFrame['image']>, con
   if (!Number.isFinite(image.width) || !Number.isFinite(image.height)) {
     throw new Error(`Image shape mismatch at ${context.stage}: image dimensions are not finite.`);
   }
+  if (image.history) return; // Checked at ingress before consumer coalescing.
   const values = image.values;
   if (values.length !== image.width * image.height) {
     throw new Error(
@@ -383,7 +384,10 @@ export function useTimeseriesLiveFrame({ spec, binding, executionState, isPaused
         let timestamp = receivedAt;
         let statusMessage = transport === 'websocket' ? 'WebSocket connected · plot frame' : undefined;
         let sequence: number | undefined;
-        if (decoderId === 'waterfall-spectrum-binary-v1') {
+        if (decoderId === 'waterfall-rows-binary-v1') {
+          if (!incoming.waterfall) throw Error('Missing waterfall history.');
+          parsed = { kind: 'image', image: incoming.waterfall };
+        } else if (decoderId === 'waterfall-spectrum-binary-v1') {
           if (typeof incoming.data === 'string') throw Error('Expected binary waterfall data.');
           parsed = { kind: 'image', image: decodeWaterfall(incoming.data) };
         } else if (decoderId === 'spectrum-binary-v1') {

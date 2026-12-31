@@ -62,6 +62,10 @@ export const binaryWaterfall: StreamContract = {
   transport: 'websocket', payloadFormat: 'waterfall-spectrum-binary-v1', wire: 'binary',
 };
 
+export const rowWaterfall: StreamContract = {
+  transport: 'websocket', payloadFormat: 'waterfall-rows-binary-v1', wire: 'binary',
+};
+
 // Only registered waterfall IDs participate in the native size calculation.
 export function waterfallColumns(blockTypeId: string, fftSize: number) {
   if (blockTypeId === 'gr::studio::StudioWaterfallSink<float32>') return Math.max(1, Math.floor(fftSize / 2));
@@ -72,7 +76,7 @@ export function waterfallColumns(blockTypeId: string, fftSize: number) {
 // Alternatives are capabilities. A saved node chooses just one tuple per transport.
 export function supportedContracts(kind: ProducerKind) {
   const defaults = producers[kind].contracts;
-  return kind === 'waterfall' ? [...defaults, binaryWaterfall] : defaults;
+  return kind === 'waterfall' ? [...defaults, binaryWaterfall, rowWaterfall] : defaults;
 }
 
 export type ProducerKind = keyof typeof producers;
@@ -93,7 +97,7 @@ export function defaultStream(blockTypeId: string): ProducerStream | undefined {
 export function hidesProducerParameter(blockTypeId: string, name: string) {
   const kind = producerKind(blockTypeId);
   if (!kind) return false;
-  if (kind === 'waterfall' && name === 'binary_snapshot') return true;
+  if (kind === 'waterfall' && ['binary_snapshot', 'incremental_rows'].includes(name)) return true;
   if (kind === 'spectrum' && ['persistence', 'phosphor_intensity', 'phosphor_decay_ms'].includes(name)) return true;
   if (name === 'topic') return true;
   if (kind === 'waterfall' && ['x_min', 'x_max', 'y_min', 'y_max', 'x_label', 'y_label', 'series_labels'].includes(name)) return true;

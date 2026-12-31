@@ -198,6 +198,47 @@ void testBinarySnapshot() {
     assert(window.serialize(frame, true) == expected);
 }
 
+template<typename T>
+void testWaterfallRows() {
+    using Window = gr::studio::detail::WaterfallWindow<T>;
+    using gr::studio::detail::appendLittleEndian;
+    Window w;
+    typename Window::Cursor fast, slow;
+    w.configure(4, 2, 1, 8, gr::algorithm::window::Type::rectangular, true, 2800000001.0);
+    w.configureColorScale(true, 0, 1);
+    std::string batch;
+    w.readRows(fast, batch);
+    assert(batch.empty());
+    for (int i = 1; i <= 9; ++i) {
+        w.processFrame(std::array<T, 4>{static_cast<T>(static_cast<float>(i)), T{}, T{}, T{}});
+        w.readRows(fast, batch);
+        const auto full = w.serialize(w.capture(), true);
+        const auto rowSize = (full.size() - 48) / 2;
+        assert(batch.starts_with("GFW5"));
+        assert(batch.size() == 80 + rowSize && batch.ends_with(full.substr(full.size() - rowSize)));
+        assert(batch.substr(20, 28) == full.substr(20, 28)); // axis, sample rate and autoscale
+        assert(fast.end == static_cast<std::uint64_t>(i) && bool(batch[6] & 4) == (i == 1));
+        if (i == 1) {
+            std::string initial;
+            w.readRows(slow, initial);
+            assert(initial == batch);
+        }
+        w.readRows(fast, batch);
+        assert(batch.empty());
+    }
+    w.readRows(slow, batch);
+    assert((batch[6] & 4) && batch.substr(80) == w.serialize(w.capture(), true).substr(48));
+    std::string gap;
+    appendLittleEndian(gap, std::uint64_t{6});
+    assert(batch.substr(64, 8) == gap);
+    w.configure(4, 1, 2, 8, gr::algorithm::window::Type::rectangular, false, 0.);
+    w.processFrame(std::array<T, 4>{});
+    w.readRows(fast, batch);
+    assert((batch[6] & 4) && fast.epoch != slow.epoch && fast.end == 1 && batch[64] == 0);
+    assert(!Window::fitsRows(4, 1.F, 1.e7F));
+    assert(!Window::fitsRows(1024, 64.F, 1.e7F));
+}
+
 void testBinarySnapshotBudget() {
     using ComplexWindow = gr::studio::detail::WaterfallWindow<std::complex<float>>;
     ComplexWindow window;
@@ -274,6 +315,8 @@ int main() {
     testCenterFrequency();
     testBinarySnapshot();
     testBinarySnapshotBudget();
+    testWaterfallRows<float>();
+    testWaterfallRows<std::complex<float>>();
     testFloatWaterfall();
     testManualColorScaleWaterfall();
     testEmptyAndClampedWaterfall();

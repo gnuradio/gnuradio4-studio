@@ -24,13 +24,12 @@ DCO signoff.
 
 ## Upgrading existing graphs
 
-Build native and WebAssembly SDKs from the same [Core #291](https://github.com/gnuradio/gnuradio4-core/pull/291)
-and [Blocks #255](https://github.com/gnuradio/gnuradio4-blocks/pull/255) revisions. Use the algorithm headers shipped in Blocks. The archived
-standalone Library can leave incompatible headers in the prefix.
-Rebuild the host, plugins, Studio sinks and [Control Plane #68](https://github.com/gnuradio/gnuradio4-control-plane/pull/68)
-with ABI 20. ABI 19 lacks declaration lookup. Older sinks use `gr::Visible`,
-which Core removes. Use a clean plugin directory and verify that the catalog
-lists `StudioSeriesSink` before switching SDKs.
+Build Core, Blocks, Control Plane, Studio sinks and native extensions together
+in a clean prefix. The reviewed stack uses plugin ABI 21. Rebuild consumers
+of the inline headers even when the ABI number matches. The waterfall sink
+layout changed with optional incremental delivery, which defaults to off.
+Use the algorithm headers shipped in Blocks and check that the catalog lists
+`StudioSeriesSink` before switching SDKs.
 
 Studio saves node positions and dashboard layout in the document. Offline edits
 retain settings, including `ui_constraints`. When exporting to the runtime,

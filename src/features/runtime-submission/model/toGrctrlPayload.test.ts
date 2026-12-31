@@ -3,7 +3,7 @@ import { blockDetailsDtoSchema } from '../../../lib/dto/block-details';
 import { describe, expect, it } from 'vitest';
 import { toGrctrlContentSubmission } from './toGrctrlPayload';
 import { parseGraphDocument } from '../../graph-document/model/schema';
-import { binaryWaterfall, producers } from '../../graph-editor/runtime/producer-contracts';
+import { binaryWaterfall, rowWaterfall, producers } from '../../graph-editor/runtime/producer-contracts';
 import type { GraphDocument } from '../../graph-document/model/types';
 import {
   NOTE_BLOCK_TYPE,
@@ -246,6 +246,18 @@ describe('binary waterfall submission without panels', () => {
   it.each(['complex64', 'complex<float32>', 'std::complex<float32>'])('counts the header at the 1024-point, 5 s boundary for %s', (input) => {
     expect(toGrctrlContentSubmission(waterfall(input, 838656)).content).toContain('binary_snapshot: true');
     expect(() => toGrctrlContentSubmission(waterfall(input, 838657))).toThrow(/history.*16 MiB.*4096.*1024.*4095.*time_span/);
+  });
+
+  it('selects exactly one encoding by saved contract and validates the row bound', () => {
+    const doc = waterfall('float32', 65536);
+    const n = doc.graph.nodes[0];
+    n.stream = { contracts: [rowWaterfall] };
+    n.parameters.binary_snapshot = { kind: 'literal', value: true };
+    const yaml = toGrctrlContentSubmission(doc).content;
+    expect(yaml).toContain('incremental_rows: true');
+    expect(yaml).not.toContain('binary_snapshot:');
+    n.parameters.fft_size = { kind: 'literal', value: 2 };
+    expect(() => toGrctrlContentSubmission(doc)).toThrow(/65536 rows/);
   });
 
   it('uses half the bins for real input and counts only whole frames', () => {

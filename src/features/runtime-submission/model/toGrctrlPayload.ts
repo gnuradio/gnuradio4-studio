@@ -428,7 +428,7 @@ function indent(lines: string[], spaces = 2): string[] {
   return lines.map((line) => `${prefix}${line}`);
 }
 
-function validateBinaryWaterfall(node: GraphDocumentNode, value: (name: string) => JsonPrimitive | undefined) {
+function validateBinaryWaterfall(incremental: boolean, node: GraphDocumentNode, value: (name: string) => JsonPrimitive | undefined) {
   // Defaults from StudioWaterfallSink when neither the graph nor reflection supplies a value.
   const setting = (name: string, fallback: number) => {
     const raw = value(name);
@@ -444,12 +444,16 @@ function validateBinaryWaterfall(node: GraphDocumentNode, value: (name: string) 
   const samples = Math.fround(duration * (rate > 0 ? rate : 1));
   const rows = Math.max(1, Math.ceil(samples / fftSize));
   const columns = waterfallColumns(node.blockType, fftSize);
-  const maxCells = (MAX_FRAME_BYTES - 48) / Float32Array.BYTES_PER_ELEMENT;
-  const maxRows = Math.floor(maxCells / columns);
+  if (incremental && (rate <= 0 || duration <= 0 || setting('fft_size', 1024) <= 0)) {
+    throw Error('Incremental waterfall requires positive sample_rate, time_span and fft_size.');
+  }
+  const header = incremental ? 80 : 48;
+  const maxCells = (MAX_FRAME_BYTES - header) / Float32Array.BYTES_PER_ELEMENT;
+  const maxRows = Math.min(incremental ? 65536 : Infinity, Math.floor(maxCells / columns));
   if (rows > maxRows) {
     const advice = maxRows === 0 ? 'One row is too wide. Reduce fft_size.' :
       `At most ${maxRows} rows fit. Shorten time_span or decimate the input upstream.`;
-    throw Error(`Binary waterfall ${node.id} exceeds the ${MAX_FRAME_MIB} MiB limit (${rows} rows × ${columns} bins plus a 48-byte header). ` +
+    throw Error(`Binary waterfall ${node.id} exceeds the ${MAX_FRAME_MIB} MiB limit (${rows} rows × ${columns} bins plus a ${header}-byte header). ` +
       advice);
   }
 }
@@ -538,16 +542,18 @@ function serializeGraphDocumentToInlineGrc(
           }
         }
         if (studioProducer === 'waterfall') {
+          parameterEntries.delete('binary_snapshot');
+          parameterEntries.delete('incremental_rows');
           if (selected.wire === 'binary') {
-            if (blockDetails && !blockDetails.parameters.some(p => p.name === 'binary_snapshot'))
+            const incremental = format === 'waterfall-rows-binary-v1';
+            const flag = incremental ? 'incremental_rows' : 'binary_snapshot';
+            if (blockDetails && !blockDetails.parameters.some(p => p.name === flag))
               throw Error('Binary waterfall requires updated Studio blocks. Select JSON in Layout Editor.');
-            validateBinaryWaterfall(node, (name) => {
+            validateBinaryWaterfall(incremental, node, (name) => {
               const meta = blockDetails?.parameters.find(p => p.name === name);
               return meta && (meta.readOnly || !meta.mutable) ? meta.defaultValue : parameterValue(name);
             });
-            parameterEntries.set('binary_snapshot', { kind: 'literal', value: true });
-          } else {
-            parameterEntries.delete('binary_snapshot');
+            parameterEntries.set(flag, { kind: 'literal', value: true });
           }
         }
         parameterEntries.set('payload_format', { kind: 'literal', value: format });
@@ -561,8 +567,8 @@ function serializeGraphDocumentToInlineGrc(
           }
 
           // Only the saved tuple selects the WebSocket encoding.
-          if (studioProducer === 'waterfall' && name === 'binary_snapshot') {
-            lines.push(...indent(['    binary_snapshot: true']));
+          if (studioProducer === 'waterfall' && ['binary_snapshot', 'incremental_rows'].includes(name)) {
+            lines.push(...indent([`    ${name}: true`]));
             return;
           }
           const value = parameterValue(name);

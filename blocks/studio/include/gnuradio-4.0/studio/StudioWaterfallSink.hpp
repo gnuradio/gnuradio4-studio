@@ -73,6 +73,11 @@ public:
         return fitsBinarySnapshot(historyRowsFor(fftSize, timeSpan, sampleRate), spectrumSize(fftSize));
     }
 
+    static bool fitsRows(std::size_t fft, float span, float rate) {
+        const auto rows = historyRowsFor(fft, span, rate);
+        return rows <= 65536. && rows <= (16UZ * 1024 * 1024 - rowHeader) / sizeof(float) / spectrumSize(fft);
+    }
+
     void configure(std::size_t fft_size, std::size_t num_averages, float time_span, float sample_rate, gr::algorithm::window::Type window, bool output_in_db, double center_freq = 0.0F) {
         std::lock_guard lock(_mutex);
         _fftSize = std::max<std::size_t>(1UZ, fft_size);
@@ -96,6 +101,9 @@ public:
         _averagingHistory.clear();
         _frequencies = spectrumAxis(columns, _fftSize, _sampleRate, _centerFreq, gr::meta::complex_like<T>);
         _history.clear();
+        _bounds.clear();
+        _end = 0;
+        ++_epoch;
     }
 
     void configureColorScale(bool autoscale, value_type z_min, value_type z_max) {
@@ -160,6 +168,7 @@ public:
 
         if (_history.size() == _historyRows) {
             _history.pop_front();
+            _bounds.pop_front();
         }
 
         _averagingHistory.push_back(_currentSpectrum);
@@ -173,6 +182,62 @@ public:
             _averagedSpectrum[index] = _spectrumSum[index] / denominator;
         }
         _history.push_back(_displaySpectrumLocked());
+        _bounds.push_back(std::ranges::minmax(_history.back()));
+        ++_end;
+    }
+
+    struct Cursor {
+        std::uint64_t epoch{};
+        std::uint64_t end{};
+    };
+    static constexpr std::size_t rowHeader = 80UZ;
+    // A reader always advances to the newest complete FFT. A lag beyond retention
+    // forces a complete reset and explicitly counts unrecoverable rows.
+    void readRows(Cursor& cursor, std::string& out) const {
+        std::lock_guard lock(_mutex);
+        out.clear();
+        if (_history.empty() || (cursor.epoch == _epoch && cursor.end == _end)) return;
+        const auto oldest = _end - _history.size();
+        const bool reset = cursor.epoch != _epoch || cursor.end < oldest;
+        const auto lost = reset && cursor.epoch == _epoch ? oldest - cursor.end : 0;
+        const auto count = reset ? _history.size() : static_cast<std::size_t>(_end - cursor.end);
+        const bool automatic = _autoscale || !std::isfinite(_zMin) || !std::isfinite(_zMax) || _zMax < _zMin;
+        auto lo = _zMin, hi = _zMax;
+        if (automatic) {
+            lo = _bounds.front().min;
+            hi = _bounds.front().max;
+            for (const auto& bounds : _bounds) {
+                lo = std::min(lo, bounds.min);
+                hi = std::max(hi, bounds.max);
+            }
+        }
+        const auto columns = _frequencies.size();
+        out.reserve(rowHeader + count * columns * sizeof(float));
+        appendLittleEndian(out, std::uint32_t{0x35574647});
+        appendLittleEndian(out, std::uint16_t{1});
+        appendLittleEndian(out, static_cast<std::uint16_t>((_outputInDb ? 1 : 0) | (automatic ? 2 : 0) | (reset ? 4 : 0)));
+        appendLittleEndian(out, static_cast<std::uint32_t>(_historyRows));
+        appendLittleEndian(out, static_cast<std::uint32_t>(columns));
+        appendLittleEndian(out, static_cast<std::uint32_t>(count));
+        appendLittleEndian(out, static_cast<std::uint32_t>(_fftSize));
+        appendLittleEndian(out, static_cast<double>(_sampleRate));
+        appendLittleEndian(out, _frequencies.front());
+        appendLittleEndian(out, lo);
+        appendLittleEndian(out, hi);
+        appendLittleEndian(out, _epoch);
+        appendLittleEndian(out, _end);
+        appendLittleEndian(out, lost);
+        appendLittleEndian(out, static_cast<std::uint32_t>(_numAverages));
+        appendLittleEndian(out, std::uint32_t{0});
+        for (auto i = _history.size() - count; i < _history.size(); ++i) {
+            const auto& row = _history[i];
+            if constexpr (std::endian::native == std::endian::little) {
+                out.append(reinterpret_cast<const char*>(row.data()), row.size() * sizeof(float));
+            } else {
+                for (float cell : row) appendLittleEndian(out, cell);
+            }
+        }
+        cursor = {_epoch, _end};
     }
 
     struct Snapshot {
@@ -387,6 +452,8 @@ private:
     std::vector<double> _frequencies{};
     std::deque<std::vector<value_type>> _averagingHistory{};
     std::deque<std::vector<value_type>> _history{};
+    std::deque<std::ranges::minmax_result<float>> _bounds;
+    std::uint64_t _epoch{}, _end{};
     bool _autoscale = true;
     value_type _zMin = 0.0F;
     value_type _zMax = 1.0F;
@@ -416,6 +483,9 @@ struct StudioWaterfallSink : Block<StudioWaterfallSink<T>> {
 
     struct Settings {
         Annotated<detail::WaterfallTransport, Doc<"Connection method">> transport = detail::WaterfallTransport::websocket;
+#if !defined(__EMSCRIPTEN__) && !defined(_WIN32)
+        Annotated<bool, Doc<"Publish waterfall-rows-binary-v1 over WebSocket">> incremental_rows = false;
+#endif
         Annotated<bool, Doc<"Publish complete waterfall-spectrum-binary-v1 WebSocket snapshots">> binary_snapshot = false;
         Annotated<std::string, Doc<"Transport endpoint URL/path">> endpoint = "http://127.0.0.1:18085/snapshot";
         Annotated<std::uint32_t, Doc<"Display update interval in milliseconds; independent of the input sample rate">> update_ms = 50U;
@@ -439,7 +509,11 @@ struct StudioWaterfallSink : Block<StudioWaterfallSink<T>> {
         Annotated<float, Doc<"Vertical axis maximum with automatic scaling off">> y_max = 0.0F;
         Annotated<std::string, Doc<"Reserved topic setting">> topic = "";
 
+#if !defined(__EMSCRIPTEN__) && !defined(_WIN32)
+        GR_MAKE_REFLECTABLE(Settings, transport, incremental_rows, binary_snapshot, endpoint, update_ms, fft_size, num_averages, time_span, window, sample_rate, center_freq, output_in_db, autoscale, z_min, z_max, plot_title, x_label, y_label, series_labels, x_min, x_max, y_min, y_max, topic);
+#else
         GR_MAKE_REFLECTABLE(Settings, transport, binary_snapshot, endpoint, update_ms, fft_size, num_averages, time_span, window, sample_rate, center_freq, output_in_db, autoscale, z_min, z_max, plot_title, x_label, y_label, series_labels, x_min, x_max, y_min, y_max, topic);
+#endif
     } settings;
 
     GR_MAKE_REFLECTABLE(StudioWaterfallSink, in, settings);
@@ -447,6 +521,18 @@ struct StudioWaterfallSink : Block<StudioWaterfallSink<T>> {
     using Block<StudioWaterfallSink<T>>::Block;
 
     [[nodiscard]] std::optional<gr::Refused> checkSettings(const Settings& s) const {
+#if !defined(__EMSCRIPTEN__) && !defined(_WIN32)
+        if (s.incremental_rows) {
+            using Window = detail::WaterfallWindow<T>;
+            if (s.binary_snapshot || !detail::isWebSocketTransport(s.transport.value) ||
+                !std::isfinite(s.sample_rate.value) || s.sample_rate <= 0.F || !std::isfinite(s.center_freq.value) ||
+                !std::isfinite(s.time_span.value) || s.time_span <= 0.F || !s.fft_size.value ||
+                !s.num_averages.value || s.num_averages.value > UINT32_MAX ||
+                !Window::fitsRows(s.fft_size, s.time_span, s.sample_rate)) {
+                return gr::Refused("Incremental waterfall requires WebSocket, positive rate, FFT, averages and span, finite axes and a bounded history.");
+            }
+        }
+#endif
         if (s.binary_snapshot && detail::isWebSocketTransport(s.transport.value) &&
             !detail::WaterfallWindow<T>::fitsBinarySettings(s.fft_size, s.time_span, s.sample_rate)) {
             return gr::Refused(detail::WaterfallWindow<T>::binarySizeError);
@@ -482,12 +568,19 @@ struct StudioWaterfallSink : Block<StudioWaterfallSink<T>> {
             s.fft_size = 1U;
         }
 
-        if ((s.transport.changed() || s.endpoint.changed()) && lifecycle::isActive(this->state())) {
+        bool restart = s.transport.changed() || s.endpoint.changed();
+#if !defined(__EMSCRIPTEN__) && !defined(_WIN32)
+        restart = restart || s.incremental_rows.changed();
+#endif
+        if (restart && lifecycle::isActive(this->state())) {
             try {
                 startTransport();
             } catch (...) {
                 s.transport = old.transport;
                 s.endpoint  = old.endpoint;
+#if !defined(__EMSCRIPTEN__) && !defined(_WIN32)
+                s.incremental_rows = old.incremental_rows;
+#endif
                 try {
                     startTransport();
                 } catch (...) {
@@ -579,6 +672,19 @@ private:
 
         if (detail::isWebSocketTransport(settings.transport.value)) {
             const auto parsed = detail::parseHttpEndpoint(settings.endpoint.value);
+#if !defined(__EMSCRIPTEN__) && !defined(_WIN32)
+            if (settings.incremental_rows) {
+                _readers.factory = [this] {
+                    return [this, cursor = typename detail::WaterfallWindow<T>::Cursor{}](std::string& out) mutable {
+                        _window.readRows(cursor, out);
+                    };
+                };
+                if (!_websocket.start(parsed.host, parsed.port, parsed.path, &_readers)) {
+                    throw gr::exception("Could not start incremental waterfall");
+                }
+                return;
+            }
+#endif
             if (!_websocket.start(parsed.host, parsed.port, parsed.path)) {
                 std::ostringstream message;
                 message << "StudioWaterfallSink failed to start websocket transport endpoint at ";
@@ -605,6 +711,9 @@ private:
 
     detail::WaterfallWindow<T> _window{};
     detail::SnapshotHttpService _http{};
+#if !defined(__EMSCRIPTEN__) && !defined(_WIN32)
+    websocket_transport::SnapshotWebSocketService::Readers _readers{};
+#endif
     websocket_transport::SnapshotWebSocketService _websocket{};
     std::chrono::steady_clock::time_point _lastWebSocketPublishAt{};
 
@@ -627,6 +736,12 @@ private:
         }
         _lastWebSocketPublishAt = now;
 
+#if !defined(__EMSCRIPTEN__) && !defined(_WIN32)
+        if (settings.incremental_rows) {
+            _websocket.notifyReaders(_readers);
+            return;
+        }
+#endif
         if (settings.binary_snapshot) {
             _websocket.publishBinary(_window.serialize(_window.capture(), true));
         } else {

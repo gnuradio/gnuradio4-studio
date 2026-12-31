@@ -378,3 +378,59 @@ describe('snapshot delivery', () => {
     expect(status).toHaveBeenCalledWith('retrying', expect.stringContaining(legacy ? 'legacy-direct' : 'app-api'));
   });
 });
+
+function batch(end: number, count: number, reset = false, lost = 0, epoch = 1) {
+  const data = new ArrayBuffer(80 + 8 * count);
+  const v = new DataView(data);
+  v.setUint32(0, 0x35574647, true);
+  v.setUint16(4, 1, true);
+  v.setUint16(6, reset ? 5 : 1, true);
+  [3, 2, count, 4].forEach((n, i) => v.setUint32(8 + 4 * i, n, true));
+  v.setFloat64(24, 8, true);
+  v.setFloat64(32, 2800000001, true);
+  v.setFloat32(40, -20, true);
+  [epoch, end, lost].forEach((n, i) => v.setBigUint64(48 + 8 * i, BigInt(n), true));
+  v.setUint32(72, 1, true);
+  for (let i = 0; i < count; i++) v.setFloat32(80 + 8 * i, end - count + i + .25, true);
+  return data;
+}
+
+describe('shared waterfall row history', () => {
+  const source = { ...base, format: 'waterfall-rows-binary-v1', legacy: true };
+  it('retains complete rows across replacements, lag resets, retunes and reconnects', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const frames: SnapshotFrame[] = [], late: SnapshotFrame[] = [];
+    hub.subscribe(source, { frame(f) { frames.push(f); return gate; } });
+    await drain();
+    const push = async (data: ArrayBuffer) => {
+      sockets[sockets.length - 1]!.onmessage!({ data });
+      await drain();
+    };
+    await push(batch(1, 1, true));
+    await push(batch(3, 2));
+    await push(batch(4, 1));
+    await push(batch(5, 1));
+    hub.subscribe(source, { frame(f) { late.push(f); } });
+    await drain();
+    expect(sockets).toHaveLength(1);
+    expect(late[0].waterfall?.history?.rows.map(row => row[0])).toEqual([2.25, 3.25, 4.25]);
+    expect(late[0].waterfall?.xAxis).toEqual(Float64Array.of(2800000001, 2800000003));
+    release();
+    await drain();
+    expect(frames).toHaveLength(2);
+    expect(frames[1].replacements).toBe(2);
+    expect(frames[1].waterfall).toBe(late[0].waterfall);
+    expect(frames[0].waterfall?.history?.rows[0][0]).toBe(.25);
+    await push(batch(12, 3, true, 4));
+    expect(frames[frames.length - 1]?.waterfall?.history).toMatchObject({ lost: 4, end: 12 });
+    await push(batch(1, 1, true, 0, 2));
+    expect(frames[frames.length - 1]?.waterfall).toMatchObject({ validRows: 1, history: { epoch: 2 } });
+    await push(batch(3, 1, false, 0, 2));
+    expect(sockets[0].close).toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(sockets).toHaveLength(2);
+    await push(batch(7, 3, true, 0, 2));
+    expect(frames[frames.length - 1]?.waterfall?.history).toMatchObject({ reconnects: 1, end: 7 });
+  });
+});

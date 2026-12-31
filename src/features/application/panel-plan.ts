@@ -17,7 +17,7 @@ export type PanelPlan =
 
 function plotDecoder(id?: string): id is PlotDecoder {
   return id === 'series-window-json-v1' || id === 'series2d-xy-json-v1' || id === 'dataset-xy-json-v1' ||
-    id === 'spectrum-binary-v1' || id === 'waterfall-spectrum-json-v1' || id === 'waterfall-spectrum-binary-v1';
+    id === 'spectrum-binary-v1' || id === 'waterfall-spectrum-json-v1' || id === 'waterfall-spectrum-binary-v1' || id === 'waterfall-rows-binary-v1';
 }
 
 export function planPanel(entry: WorkspacePanelViewModel, audioOwners: Set<string>): PanelPlan {
@@ -39,7 +39,28 @@ export function planPanel(entry: WorkspacePanelViewModel, audioOwners: Set<strin
       if (roles.some(role => role.issue && role.slots.includes(name))) continue;
       const target = resolveBinding(graph, field, panel.bindings[name], panel.nodeId);
       if (target) targets[name] = target;
-      else if (!field.optional) return { unavailable: 'Check the saved binding for ' + name + ' in Design.' };
+      else if (!field.optional) {
+        const saved = panel.bindings[name];
+        const hint = 'Check the saved binding for ' + name + ' in Design.';
+        if (field.kind === 'measurement' && saved?.kind === 'measurement') {
+          const source = graph.nodes.find(n => n.id === saved.nodeId);
+          if (!source) return { unavailable: hint + ' Missing source ' + saved.nodeId + '.' };
+          const candidates = field.sources?.filter(item => item.blockType === source.type);
+          if (candidates && !candidates.length) {
+            return { unavailable: hint + ' Source ' + source.type + ' requires ' + field.sources?.map(s => s.blockType).join(' or ') + '.' };
+          }
+          const mismatches = candidates?.map(candidate => Object.entries(candidate.settings ?? {})
+            .filter(([key, value]) => source.values[key] !== value)
+            .map(([key, value]) => key + ' requires ' + value + ' (current ' + (source.values[key] ?? 'unknown') + ')').join(', '));
+          if (mismatches?.length && mismatches.every(Boolean)) {
+            return { unavailable: hint + ' ' + source.id + ' · ' + mismatches.join(' or ') };
+          }
+          const actual = source.stream?.contracts.find(c => c.transport === source.values.transport);
+          return { unavailable: hint + ' Expected ' + field.format + ' · ' + source.id + ' offers ' +
+            (actual?.payloadFormat ?? 'no matching transport') + '. Check the running session.' };
+        }
+        return { unavailable: hint };
+      }
     }
     return { rendererId: 'extension', definition: view, targets };
   }
@@ -68,6 +89,9 @@ export function planPanel(entry: WorkspacePanelViewModel, audioOwners: Set<strin
     }
   }
   if (view.rendererId === 'module') {
+    if (accepted?.payloadFormat === 'waterfall-rows-binary-v1') {
+      return { unavailable: 'Incremental rows require the native waterfall. Choose complete snapshots for this module.' };
+    }
     return accepted ? { rendererId: 'module', external: view, wire: accepted.wire } : { unavailable: 'No module contract.' };
   }
   if (view.rendererId !== 'plot') return { rendererId: view.rendererId as Exclude<RendererId, 'plot'> };

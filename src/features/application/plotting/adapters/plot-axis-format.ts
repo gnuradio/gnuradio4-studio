@@ -17,10 +17,14 @@ export function formatFrequencyTicks(splits: readonly number[], scale: number): 
   }
   // One extra digit retains fractional increments such as 2.5; trim redundant zeros.
   const decimals = Number.isFinite(step) ? Math.min(12, Math.max(0, 1 - Math.floor(Math.log10(step)))) : 6;
-  return splits.map((value) => {
+  const labels = splits.map((value) => {
     const text = (value / scale).toFixed(decimals).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
     return text === '-0' ? '0' : text;
   });
+  if (new Set(labels).size < new Set(splits).size) {
+    return splits.map(value => String(value / scale));
+  }
+  return labels;
 }
 
 function axisName(name: string | undefined, fallback: string): string {

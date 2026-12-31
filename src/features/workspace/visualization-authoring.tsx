@@ -61,10 +61,12 @@ export function VisualizationAuthoring({ producers, details, transportFor, onAdd
           {!view && transport === 'websocket' && producerKind(node.blockTypeId) === 'waterfall' && node.stream &&
             details.get(node.blockTypeId)?.parameters.some(p => p.name === 'binary_snapshot') &&
             <label>Waterfall snapshots <select className={inputClass}
-              value={node.stream.contracts.find(c => c.transport === transport)?.wire}
+              value={node.stream.contracts.find(c => c.transport === transport)?.payloadFormat}
               onChange={event => onAddContract(node, supportedContracts('waterfall').find(c =>
-                c.transport === transport && c.wire === event.target.value)!)}>
-              <option value="json">JSON</option><option value="binary">Binary v1</option>
+                c.transport === transport && c.payloadFormat === event.target.value)!)}>
+              <option value="waterfall-spectrum-json-v1">JSON</option><option value="waterfall-spectrum-binary-v1">Binary v1</option>
+              {details.get(node.blockTypeId)?.parameters.some(p => p.name === 'incremental_rows') &&
+                <option value="waterfall-rows-binary-v1">Incremental rows v1</option>}
             </select></label>}
           {(!node.stream || !view) && transports.length > 0 && (
             <label className="flex flex-wrap items-center gap-2 text-slate-300">

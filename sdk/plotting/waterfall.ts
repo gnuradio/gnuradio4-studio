@@ -37,9 +37,15 @@ export function createWaterfall(root: HTMLElement, options: WaterfallOptions = {
       range = [bounds[0], bounds[1]];
       paint(matrix, matrix.rows);
     },
-    appendRows(values: Float32Array) {
+    appendRows(values: Float32Array, bounds?: Range) {
       if (!matrix) throw Error('Set a waterfall frame before appending rows');
-      if (values.length) paint(matrix, matrix.append(values));
+      if (!values.length) return;
+      if (bounds) validateRange(bounds);
+      const changed = matrix.append(values);
+      const recolor = bounds && (range[0] !== bounds[0] || range[1] !== bounds[1]);
+      if (bounds) range = [bounds[0], bounds[1]];
+      // Canvas caches colorized pixels. GPU textures contain raw float cells.
+      paint(matrix, recolor && surface.renderer === 'canvas' ? matrix.rows : changed);
     },
     sample(column: number, row: number) {
       return matrix?.sample(column, row);

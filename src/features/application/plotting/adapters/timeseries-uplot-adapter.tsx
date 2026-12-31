@@ -6,7 +6,7 @@ import type uPlot from 'uplot';
 import { createLinePlot, createScatterPlot, createPhosphorPlot, type UPlotSeriesPlot } from '../../../../../sdk/plotting';
 import 'uplot/dist/uPlot.min.css';
 import type { PlotAdapterProps, PlotAxisMode, PlotTagAnnotation } from '../model/types';
-import { buildPlotXAxis, buildPlotYLabel } from './plot-axis-format';
+import { buildPlotXAxis, buildPlotYLabel, formatFrequencyTicks } from './plot-axis-format';
 import { paperTrace, STUDIO_BUILTIN_PLOT_PALETTES } from '../model/plot-style';
 import { buildPlotTagMarkers, type PlotTagMarker } from './timeseries-tag-markers';
 
@@ -272,6 +272,7 @@ export function TimeseriesUplotAdapter({ spec, frame, width, height, axisMode = 
           font: canvasUiFont(), labelFont: canvasUiFont('medium'),
           labelSize: 16, size: 44, gap: 3,
           label: buildPlotYLabel(axes, metadata),
+          values: (_chart, splits) => formatFrequencyTicks(splits, 1),
           stroke: theme.tokens['app.textSecondary'],
           grid: {
             stroke: persistence ? '#9bb5d431' : theme.tokens['canvas.grid'],

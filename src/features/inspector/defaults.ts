@@ -25,7 +25,7 @@ export function differences(node: EditorGraphNode, fields: readonly BlockParamet
     // from measurements, transport settings or runtime-only keys.
     if (!before || !Object.prototype.hasOwnProperty.call(node.parameters, name) || runtimeWriteRestriction(field) ||
         isAdvancedParameter(field) || isDescriptorBindingHiddenParameter(node.blockTypeId, name) ||
-        ['alias', 'transport', 'endpoint', 'stream_id', 'payload_format', 'binary_snapshot', 'ui_constraints'].includes(name)) continue;
+        ['alias', 'transport', 'endpoint', 'stream_id', 'payload_format', 'binary_snapshot', 'incremental_rows', 'ui_constraints'].includes(name)) continue;
     const row = { node, field, before };
     if (before.bindingKind !== 'literal') {
       rows.push({ ...row, reason: 'Expression preserved' });

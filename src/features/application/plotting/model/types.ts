@@ -54,6 +54,17 @@ export type PlotTagAnnotation = {
 };
 
 export type PlotImageFrame = {
+  /** In row mode values holds only the latest batch. History retains immutable row views. */
+  history?: {
+    rows: readonly Float32Array[];
+    generation: object;
+    end: number;
+    epoch: number;
+    fft: number;
+    averages: number;
+    lost: number;
+    reconnects: number;
+  };
   width: number;
   height: number;
   values: number[] | Float32Array | Uint8Array;
@@ -115,7 +126,7 @@ export type PlotPanelSpec = {
 };
 
 export type JsonDecoder = 'series-window-json-v1' | 'series2d-xy-json-v1' | 'dataset-xy-json-v1' | 'waterfall-spectrum-json-v1';
-export type PlotDecoder = JsonDecoder | 'spectrum-binary-v1' | 'waterfall-spectrum-binary-v1';
+export type PlotDecoder = JsonDecoder | 'spectrum-binary-v1' | 'waterfall-spectrum-binary-v1' | 'waterfall-rows-binary-v1';
 
 export type PlotRuntimeBinding = {
   source?: import('../../../runtime-session/model/stream-identity').StreamSource;

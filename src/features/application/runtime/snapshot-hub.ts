@@ -1,3 +1,5 @@
+import { reduceRows } from '../plotting/runtime/waterfall-rows';
+import type { PlotImageFrame } from '../plotting/model/types';
 import { resolveRuntimeHttpFetchUrl } from '../../../lib/api/runtime-http-fetch';
 import { describeWebSocketTransport, resolveWebSocketUrl } from '../../../lib/api/websocket-url';
 import { getSession } from '../../../lib/api/sessionsApi';
@@ -16,6 +18,7 @@ export function normalizeSeriesPollMs(value?: number): number {
 
 type Data = ArrayBuffer | string;
 export type SnapshotFrame = {
+  waterfall?: PlotImageFrame;
   execution: string;
   received: number;
   replacements: number;
@@ -26,7 +29,7 @@ export type SnapshotFrame = {
   json(): unknown;
   reportSequence(sequence: number): void;
 };
-type Packet = Pick<SnapshotFrame, 'receivedAt' | 'data' | 'json'>;
+type Packet = Pick<SnapshotFrame, 'receivedAt' | 'data' | 'json' | 'waterfall'>;
 type State = 'connecting' | 'open' | 'retrying' | 'error';
 type Listener = {
   frame: (frame: SnapshotFrame) => void | Promise<void>;
@@ -134,6 +137,7 @@ class Upstream {
   private state: State = 'connecting';
   private message?: string;
   private once?: Packet;
+  private reconnects = 0;
   private received = 0;
 
   constructor(private source: StreamSource) {}
@@ -186,8 +190,8 @@ class Upstream {
     if (c.busy) return;
     c.busy = true;
     // No listener runs inline with transport ingress. One pending slot per consumer.
+    const { signal } = c.controller;
     queueMicrotask(async () => {
-      const { signal } = c.controller;
       while (c.pending && !signal.aborted) {
         const current = c.pending;
         c.pending = undefined;
@@ -198,7 +202,7 @@ class Upstream {
           c.lastDeliveredDrops = c.dropped;
           await c.listener.frame({
             ...current, dropped, received: this.received, replacements: c.dropped, execution: this.source.execution, signal,
-            data: typeof data === 'string' ? data : data.slice(0),
+            data: typeof data === 'string' || current.waterfall ? data : data.slice(0),
             reportSequence(sequence) {
               if (!Number.isSafeInteger(sequence) || signal.aborted) return;
               if (c.lastSequence !== undefined) c.gaps += Math.max(0, sequence - c.lastSequence - 1);
@@ -207,12 +211,17 @@ class Upstream {
           });
         } catch (error) { failed(c, error); }
       }
-      c.busy = false;
+      if (!signal.aborted) c.busy = false;
     });
   }
 
   private publish(data: Data) {
     const next = packet(data);
+    if (this.source.format === 'waterfall-rows-binary-v1') {
+      if (typeof data === 'string') throw Error('Expected binary waterfall rows.');
+      next.waterfall = reduceRows(this.once?.waterfall, data, this.reconnects);
+      this.once = next;
+    }
     this.retry = 0;
     this.status('open');
     this.received++;
@@ -230,6 +239,15 @@ class Upstream {
   }
 
   private reconnect(reason: string) {
+    if (this.once?.waterfall) {
+      this.once = undefined;
+      this.reconnects++;
+      for (const c of this.consumers) {
+        cancelFrames(c);
+        c.controller = new AbortController();
+        c.busy = false;
+      }
+    }
     if (!this.consumers.size) return;
     if (++this.retry > 8) {
       this.status('error', reason);
@@ -310,6 +328,7 @@ class Upstream {
         } catch (error) {
           this.closeSocket();
           if (error instanceof SnapshotSizeError) this.rejectOversizedFrame(error);
+          else if (this.source.format === 'waterfall-rows-binary-v1') this.reconnect(String(error));
           else this.status('error', String(error));
         }
       };

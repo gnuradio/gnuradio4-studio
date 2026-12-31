@@ -33,7 +33,7 @@ export type BindingGraph = {
 
 const reserved = new Set([
   'name', 'unique_name', 'alias', 'transport', 'endpoint', 'stream', 'stream_id', 'payload_format', 'topic', 'compute_domain',
-  'binary_snapshot', 'input_chunk_size', 'output_chunk_size', 'stride', 'disconnect_on_done', 'ui_constraints',
+  'binary_snapshot', 'incremental_rows', 'input_chunk_size', 'output_chunk_size', 'stride', 'disconnect_on_done', 'ui_constraints',
   '__proto__', 'constructor', 'prototype',
 ]);
 
@@ -73,7 +73,7 @@ export function resolveBinding(graph: BindingGraph, spec: BindingDeclaration, sa
           node.parameters.some(field => field.name === key) && node.values[key] === value))) return;
     const contract = node.stream?.contracts.find(row =>
       row.payloadFormat === spec.format && row.transport === node.values.transport);
-    if (!contract || spec.format.startsWith('audio-')) return;
+    if (!contract || spec.format === 'waterfall-rows-binary-v1' || spec.format.startsWith('audio-')) return;
     const view = resolveCurrentSessionStudioBindingView({
       blockTypeId: node.type, nodeInstanceId: node.id, parameterValues: node.values, stream: node.stream, session: graph.session,
     });

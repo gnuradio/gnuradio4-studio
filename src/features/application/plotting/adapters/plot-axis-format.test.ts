@@ -48,3 +48,7 @@ describe('DataSet frequency axes', () => {
     expect(controller.getFrame().series?.[0].x).toEqual(Float64Array.of(2.76e9, 3.01e9));
   });
 });
+
+it('keeps small adjacent numeric values distinct below the fixed decimal cutoff', () => {
+  expect(formatFrequencyTicks([0, 1e-15, 2e-15], 1)).toEqual(['0', '1e-15', '2e-15']);
+});

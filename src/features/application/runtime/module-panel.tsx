@@ -21,7 +21,7 @@ import { loadVerifiedModule } from './verified-module';
 
 const protectedFields = new Set([
   'name', 'unique_name', 'alias', 'transport', 'endpoint', 'stream', 'stream_id', 'payload_format', 'topic', 'compute_domain',
-  'binary_snapshot', 'input_chunk_size', 'output_chunk_size', 'stride', 'disconnect_on_done', 'ui_constraints',
+  'binary_snapshot', 'incremental_rows', 'input_chunk_size', 'output_chunk_size', 'stride', 'disconnect_on_done', 'ui_constraints',
   '__proto__', 'constructor', 'prototype',
 ]);
 
