@@ -1,3 +1,4 @@
+import { useInstrumentSurfaces } from '../workspace/instrument-surfaces';
 import { dockMetrics } from '../workspace/model/instrument-sizing';
 import type { Values } from '../../../sdk/index';
 import { LayoutSplitGroup } from '../workspace/layout-split-group';
@@ -21,15 +22,16 @@ export type ApplicationViewProps = {
   onUpdateVariableValue?: (variableName: string, binding: ExpressionBinding) => void;
 };
 
-export function ApplicationView({ board, panelEntries, layout: originalLayout, move, ...runtime }: ApplicationViewProps & {
+export function ApplicationView({ board, panelEntries, layout: originalLayout, move, fit, ...runtime }: ApplicationViewProps & {
+  fit?: boolean;
   move?: import('react').ComponentProps<typeof Freeform>['move'];
 }) {
   const placed = new Set(board?.placements.filter(p => !p.hidden).map(p => p.panelId));
   const visibleEntries = panelEntries.filter(({ panel }) => board ? placed.has(panel.id) : panel.visible);
-  const instruments = planInstruments(visibleEntries, runtime);
+  const { slots: instruments, views } = useInstrumentSurfaces(planInstruments(visibleEntries, runtime), () => {});
   const layout = board?.mode === 'docked' ? workspaceDockedLayout(board, originalLayout) : originalLayout;
-  if (board && board.mode !== 'docked') return <Freeform key={board.id} board={board} move={move} design={false} instruments={instruments}
-    select={() => {}} />;
+  if (board && board.mode !== 'docked') return <>{views}<Freeform fit={fit} key={board.id} board={board} move={move} design={false} instruments={instruments}
+    select={() => {}} /></>;
   const visibleEntryByPanelId = new Map(visibleEntries.map((entry) => [entry.panel.id, entry]));
   const renderedPanelIds = new Set<string>();
 
@@ -120,10 +122,10 @@ export function ApplicationView({ board, panelEntries, layout: originalLayout, m
   }
 
   return (
-    <div className="h-full w-full p-1 overflow-auto">
+    <>{views}<div className="h-full w-full p-1 overflow-auto">
       <div className="min-h-full" style={{ height: metrics.minimum, minWidth: metrics.minWidth }}>
         {renderedLayout}
       </div>
-    </div>
+    </div></>
   );
 }

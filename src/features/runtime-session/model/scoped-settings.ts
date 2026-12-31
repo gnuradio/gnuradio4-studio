@@ -119,6 +119,7 @@ export function scopedSettings(binding: SettingsBinding) {
   const channel = () => blockChannel(execution, nodeId);
   return {
     busy: () => channel().busy,
+    revision: () => channel().revision,
     snapshot: (name: string) => channel().snapshot(name),
     observe: (listener: () => void) => channel().observe(listener),
     execution, nodeId, writable, current,

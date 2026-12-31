@@ -1,3 +1,4 @@
+import { Fullscreen } from '../features/application/fullscreen';
 import { ReviewDefaults } from '../features/inspector/review-defaults';
 import { OpenDefaults } from '../features/inspector/defaults-context';
 import { editDefaults, type Difference } from '../features/inspector/defaults';
@@ -600,6 +601,9 @@ export function StudioPage() {
   const applicationTitle = application?.title?.trim() || activeTab?.document.displayName || documentName || 'Application';
   const activeCenterView: CenterViewMode = activeTabId ? centerViewByTabId[activeTabId] ?? 'graph' : 'graph';
   const workspaceNav = useRevealCurrent<HTMLButtonElement>(activeCenterView);
+  const [presenting, setPresenting] = useState(false);
+  const presentation = presenting && activeCenterView === 'application';
+  useEffect(() => { if (activeCenterView !== 'application') setPresenting(false); }, [activeCenterView]);
   const compactDisplay = compact && activeCenterView === 'application';
   const instrumentsOpen = activeCenterView === 'workspace' || activeCenterView === 'application';
   const isLeftPanelCollapsed = compactDisplay ? compactLeft : leftCollapsed;
@@ -1611,7 +1615,7 @@ export function StudioPage() {
   const runtimeAvailable = commandsAvailable && Boolean(activeTabId) && !activeRuntimeContext?.busy;
   const verifying = Boolean(activeRuntimeContext?.sessionId && !activeRuntimeContext.session);
   const canRun = runtimeAvailable && !verifying && !activeRuntimeContext?.busy && Boolean(runtimeView) && runtimeView?.executionState !== 'running';
-  const canStop = runtimeAvailable && Boolean(activeRuntimeContext?.sessionId) && runtimeView?.executionState === 'running';
+  const canStop = runtimeAvailable && !activeRuntimeContext?.busy && Boolean(activeRuntimeContext?.sessionId) && runtimeView?.executionState === 'running';
   const canOpenDisplay = runtimeAvailable && Boolean(activeRuntimeContext?.session) && runtimeView?.executionState === 'running' && applicationMode !== 'in_app';
   const canDeleteSession = runtimeAvailable && !verifying && !activeRuntimeContext?.busy && Boolean(activeRuntimeContext?.sessionId);
   useStudioCommands({
@@ -1652,7 +1656,7 @@ export function StudioPage() {
     <div className="h-screen overflow-hidden bg-slate-900 text-slate-100 flex flex-col">
       {isRecentDocumentsOpen && <RecentDocumentsDialog history={recentDocuments} error={documentError}
         onOpen={handleOpenCommand} onClose={() => setIsRecentDocumentsOpen(false)} />}
-      {!desktopMenus && <header
+      {!desktopMenus && !presentation && <header
         className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-2 border-b border-border/60 bg-panel px-3"
         onKeyDown={handleNavigationKey}
       >
@@ -1763,7 +1767,7 @@ export function StudioPage() {
         </div>
       </header>}
 
-      <GraphTabsBar
+      {!presentation && <GraphTabsBar
         tabs={tabs}
         activeTabId={activeTabId}
         sessionByTabId={sessionByTabId}
@@ -1772,11 +1776,19 @@ export function StudioPage() {
         onCloseTab={handleCloseTab}
         onOpenSessions={desktopMenus ? undefined : () => executeStudioCommand('sessions')}
         canCreate={commandsAvailable}
-      />
+      />}
 
       <div className="flex min-h-9 shrink-0 flex-wrap items-center gap-x-2 border-b border-border bg-panel pl-1 pr-2"
         onKeyDown={handleNavigationKey}>
-        <div ref={workspaceNav.viewport} className="navigation-scroll max-w-full" onWheel={scrollHorizontally}>
+        {presentation && <>
+          <button className="inspector-button shrink-0" onClick={() => {
+            if (document.fullscreenElement) void document.exitFullscreen();
+            setPresenting(false);
+            setActiveCenterView('workspace');
+          }}>Back to Design</button>
+          <span className="truncate text-sm font-medium">{applicationTitle}</span>
+        </>}
+        {!presentation && <div ref={workspaceNav.viewport} className="navigation-scroll max-w-full" onWheel={scrollHorizontally}>
           <nav aria-label="Workspace views" className="view-navigation">
             {studioViews.map(({ command, label, title }) => {
               if (command === 'application' && applicationMode !== 'in_app') return null;
@@ -1795,7 +1807,11 @@ export function StudioPage() {
               );
             })}
           </nav>
-        </div>
+        </div>}
+        {activeCenterView === 'application' && <>
+          {!presentation && <button className="inspector-button" onClick={() => setPresenting(true)}>Present</button>}
+          <Fullscreen />
+        </>}
         {activeCenterView === 'graph' && selectedNodeId && commandsAvailable && (
           <div className="flex min-h-8 min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:thin] [&>div]:shrink-0">
             {authoring}
@@ -1833,14 +1849,16 @@ export function StudioPage() {
                 onClick={() => executeStudioCommand('run')}
                 disabled={!canRun}
                 data-resolved-block-details={blockDetailsByType.size}
-                aria-label="Run"
+                aria-label={presentation ? "Start" : "Run"}
                 title={runButtonTitle(runtimeView.runIntent)}
-                className="toolbar-button toolbar-icon text-emerald-200"
+                className={presentation ? "toolbar-button text-emerald-200" : "toolbar-button toolbar-icon text-emerald-200"}
               >
                 <svg viewBox="0 0 16 16" className="mx-auto h-3.5 w-3.5 fill-current" aria-hidden="true">
                   <path d="M4 2.5v11l8-5.5z" />
                 </svg>
+                {presentation && <span className="pr-2 text-xs">Start</span>}
               </button>
+
               {applicationMode !== 'in_app' && (
                 <button
                   type="button"
@@ -1859,13 +1877,15 @@ export function StudioPage() {
                 onClick={() => executeStudioCommand('stop')}
                 disabled={!canStop}
                 aria-label="Stop" title="Stop"
-                className="toolbar-button toolbar-icon text-amber-200"
+                className={presentation ? "toolbar-button text-amber-200" : "toolbar-button toolbar-icon text-amber-200"}
               >
                 <svg viewBox="0 0 16 16" className="mx-auto h-3.5 w-3.5 fill-current" aria-hidden="true">
                   <rect x="3.5" y="3.5" width="9" height="9" rx="1" />
                 </svg>
+                {presentation && <span className="pr-2 text-xs">Stop</span>}
               </button>
-              <button
+
+              {!presentation && <button
                 type="button"
                 onClick={() => executeStudioCommand('deleteSession')}
                 disabled={!canDeleteSession}
@@ -1876,7 +1896,7 @@ export function StudioPage() {
                 <svg viewBox="0 0 16 16" className="mx-auto h-3.5 w-3.5 fill-current" aria-hidden="true">
                   <path d="M6 2.5h4l.6 1.5H13v1H3v-1h2.4zM4.5 6h7l-.6 7.3a1 1 0 0 1-1 .9H6.1a1 1 0 0 1-1-.9z" />
                 </svg>
-              </button>
+              </button>}
             </div>
           )}
         </div>
@@ -1984,13 +2004,14 @@ export function StudioPage() {
                     activeExecution && !submittedNodeIdentities ? 'Monitoring only' : undefined}
                   layout={workspaceLayout}
                   executionState={runtimeView?.executionState}
-                  onSaveConfig={(id, configVersion, config) => {
+                  onSaveConfig={presentation ? undefined : (id, configVersion, config) => {
                     useEditorStore.setState(state => ({
                       studioPanels: state.studioPanels.map(panel =>
                         panel.kind !== 'control' && panel.id === id ? { ...panel, configVersion, config } : panel),
                     }));
                   }}
                   onUpdateVariableValue={updateVariableValueByName}
+                  presentation={presentation}
                   design={activeCenterView === 'workspace'}
                   editPlot={setPlotStyleEditorPanelId}
                   library={activeCenterView === 'workspace' && commandsAvailable ? {
@@ -2065,9 +2086,9 @@ export function StudioPage() {
         </aside>
       </main>
 
-      <BackendConsoleDrawer statusContent={desktopMenus ? (
+      {!presentation && <BackendConsoleDrawer statusContent={desktopMenus ? (
         <DesktopStatusBarContent message={fileStatus} backendMode={config.backendMode} controlPlaneBaseUrl={config.controlPlaneBaseUrl} connectionStatus={connectionStatus} />
-      ) : undefined} />
+      ) : undefined} />}
       {review && review.tabId === activeTabId && review.execution === activeExecution && runtimeSessionId && (
         <ReviewDefaults execution={activeExecution} sessionId={runtimeSessionId} catalog={blockDetailsByType}
           block={review.block} close={closeReview} applied={applied} />

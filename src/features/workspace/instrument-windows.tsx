@@ -49,9 +49,22 @@ export function useInstrumentWindows<T>(valid: (target: T) => boolean) {
     }
     if (existing) close(id);
     const name = 'studio-instrument-' + Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
+    // This key selects geometry only. The popup name remains unpredictable.
+    const key = Array.from(document.title.replace(/^• /, '') + '/' + id)
+      .reduce((sum, char) => (Math.imul(sum, 31) + char.charCodeAt(0)) >>> 0, 0);
+    const browser = !window.gr4StudioShell?.presentation;
+    const storageKey = 'gr4-studio:surface:' + key;
+    if (browser) {
+      try {
+        const saved = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
+        if (Number.isSafeInteger(saved?.width) && Number.isSafeInteger(saved?.height)) size = saved;
+      } catch { /* optional preference */ }
+    }
+    const width = Math.min(screen.availWidth, Math.max(320, size.width));
+    const height = Math.min(screen.availHeight, Math.max(240, size.height));
     let child: Window | null;
     try {
-      child = window.open('about:blank', name, `popup,width=${Math.max(320, size.width)},height=${Math.max(240, size.height)},resizable=yes`);
+      child = window.open('about:blank', name, `popup,width=${width},height=${height},resizable=yes,studio-key=${key}`);
       if (child?.closed) child = null;
     } catch {
       child = null;
@@ -81,8 +94,16 @@ export function useInstrumentWindows<T>(valid: (target: T) => boolean) {
     const closed = () => {
       if (owned.current.get(id)?.child === child) close(id);
     };
+    function remember() {
+      if (!child || child.closed || !browser || !child.innerWidth || !child.innerHeight) return;
+      try { localStorage.setItem(storageKey, JSON.stringify({ width: child.innerWidth, height: child.innerHeight })); }
+      catch { /* storage disabled */ }
+    }
+    child.addEventListener('resize', remember);
     child.addEventListener('pagehide', closed, { once: true });
     owned.current.set(id, { id, child, root, target, dispose() {
+      remember();
+      child.removeEventListener('resize', remember);
       observer.disconnect();
       child.removeEventListener('pagehide', closed);
       if (!child.closed) child.close();

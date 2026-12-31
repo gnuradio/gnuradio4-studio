@@ -303,3 +303,17 @@
   .control-editable > span:first-child span { white-space: normal; overflow-wrap: anywhere; line-height: 1.15; }
   .control-editable > span[style*="visibility: hidden"] { width: 0; }
 }
+
+.instrument-menu > div { max-width: 94vw; max-height: 62vh; overflow: auto; }
+.binding-dialog dl div { padding-block: 5px; border-bottom: 1px solid var(--theme-app-border); }
+.binding-dialog dl dd { overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .binding-dialog .binding-owner, .binding-dialog form .binding-fields label, .binding-dialog dl div {
+    grid-template-columns: minmax(0, 1fr); gap: 3px;
+  }
+  .binding-dialog footer { flex-wrap: wrap; }
+  .instrument-strip { flex-wrap: wrap; }
+  .instrument-strip .workspace-tabs { flex: 1 0 100%; order: -1; }
+  .instrument-menu > div { right: 0; }
+  .instrument-strip .instrument-menu:last-child { margin-left: auto; }
+}

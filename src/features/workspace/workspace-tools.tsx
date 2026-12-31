@@ -25,6 +25,16 @@ export function Confirmation({ title, children, action, close, accept, destructi
 function Menu({ name, children }: { name: string; children: ReactNode }) {
   const root = useRef<HTMLDetailsElement>(null);
   return <details className="instrument-menu" ref={root} onKeyDown={event => {
+    if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) && root.current &&
+        !(event.target instanceof HTMLInputElement)) {
+      event.preventDefault();
+      root.current.open = true;
+      const items = Array.from(root.current.querySelectorAll<HTMLButtonElement>('button:enabled'));
+      const index = items.findIndex(item => item === event.target);
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 :
+        event.key === 'ArrowDown' ? (index + 1) % items.length : index <= 0 ? items.length - 1 : index - 1;
+      items[next]?.focus();
+    }
     if (event.key === 'Escape' && root.current) {
       root.current.open = false;
       root.current.querySelector('summary')?.focus();

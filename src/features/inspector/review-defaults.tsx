@@ -24,7 +24,7 @@ export function ReviewDefaults({ sessionId, execution, catalog, block, close, ap
   const [error, report] = useState('');
   const [busy, setBusy] = useState(true);
   const [generation, refresh] = useState(0);
-  const commit = useRef<() => void>();
+  const commit = useRef<(chosen: Difference[]) => void>();
   useEffect(() => {
     const el = dialog.current!;
     el.showModal();
@@ -68,20 +68,21 @@ export function ReviewDefaults({ sessionId, execution, catalog, block, close, ap
       show(result);
       setBusy(false);
     }).catch(() => { if (!signal.aborted) { report('Readback failed. Refresh to retry.'); setBusy(false); } });
-    commit.current = () => {
+    commit.current = chosen => {
       setBusy(true);
       report('');
       void (async () => {
-        const fresh = await read(selection.current);
+        const revisions = blocks.map(({ access }) => access.revision());
+        const fresh = await read(chosen);
         const session = await getSession(sessionId, signal);
         signal.throwIfAborted();
         const editor = useEditorStore.getState();
-        const chosen = selection.current;
         if (session.state !== 'running' || executionKey(session) !== execution || editor.nodes !== snapshot.nodes ||
             !chosen.every(row => {
-              const source = blocks.find(entry => entry.node === row.node)?.access;
+              const index = blocks.findIndex(entry => entry.node === row.node);
+              const source = blocks[index]?.access;
               const state = source?.snapshot(row.field.name);
-              return source?.current() && state && !state.stale && !state.pending && !state.unconfirmed && !state.error &&
+              return source?.current() && revisions[index] === source.revision() && state && !state.stale && !state.pending && !state.unconfirmed && !state.error &&
                 fresh.some(next => next.node === row.node && next.field === row.field && next.after &&
                   JSON.stringify(next.after) === JSON.stringify(row.after));
             })) throw Error('Stale selection. Refresh and review the current settings.');
@@ -96,13 +97,14 @@ export function ReviewDefaults({ sessionId, execution, catalog, block, close, ap
     };
     return () => controller.abort();
   }, [sessionId, execution, catalog, block, generation, applied, close]);
-  const selection = useRef(selected);
-  selection.current = selected;
 
   return <dialog ref={dialog} onCancel={close} aria-label="Review defaults"
     className="w-[42rem] max-w-[96vw] rounded-lg border border-border bg-panel p-4 text-sm text-slate-200 shadow-xl">
     <h2 className="text-lg font-semibold">Review defaults</h2>
     <p className="my-2 text-slate-300">Readbacks are taken separately for each block. Apply changes to the document, then use Save to write the file. Live settings stay unchanged.</p>
+    <div className="grid grid-cols-3 gap-2 pl-5 text-xs font-semibold text-slate-400">
+      <span>Setting</span><span>Authored</span><span>Effective</span>
+    </div>
     <div className="max-h-[55vh] overflow-y-auto">
       {!rows.length && !busy && <p>No changed, eligible settings found.</p>}
       {[...new Set(rows.map(row => row.node))].map(node => {
@@ -112,7 +114,7 @@ export function ReviewDefaults({ sessionId, execution, catalog, block, close, ap
         return <fieldset key={node.instanceId} disabled={busy} className="mb-3 border-t border-border">
           <legend className="py-1 font-semibold">{node.instanceId}
             {!!eligible.length && <button className="ml-3 text-xs text-cyan-300" onClick={() =>
-              select([...selected.filter(row => row.node !== node), ...all ? [] : eligible])}>
+              select([...selected.filter(row => row.node !== node), ...(all ? [] : eligible)])}>
               {all ? 'Clear block' : 'Select block'}</button>}</legend>
           {group.map(row => <label key={row.field.name}
             className="grid grid-cols-[auto_1fr_1fr_1fr] items-center gap-2 break-words py-1 hover:bg-slate-800">
@@ -130,7 +132,7 @@ export function ReviewDefaults({ sessionId, execution, catalog, block, close, ap
       <button onClick={close}>Cancel</button>
       <button disabled={busy} onClick={() => refresh(n => n + 1)}>Refresh</button>
       <button className="rounded bg-emerald-800 px-3 py-1 disabled:opacity-50" disabled={busy || !selected.length}
-        onClick={() => commit.current?.()}>{busy ? 'Checking…' : 'Apply selected (' + selected.length + ')'}</button>
+        onClick={() => commit.current?.(selected)}>{busy ? 'Checking…' : 'Apply selected (' + selected.length + ')'}</button>
     </footer>
   </dialog>;
 }

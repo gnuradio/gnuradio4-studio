@@ -6,7 +6,7 @@ import { panelExtension } from './panel-extensions';
 function content(panel: StudioPanelSpec): InstrumentSizing {
   if (panel.kind === 'control') {
     const count = panel.widgets.length;
-    return { minWidth: 254, preferredWidth: count <= 1 ? 350 : 382,
+    return { minWidth: 222, preferredWidth: count <= 1 ? 286 : 350,
       minHeight: Math.min(192, 48 * count + 8), preferredHeight: Math.min(680, 49 * count + 8) };
   }
   const hints = panelExtension(panel.visualizationId)?.sizing;
@@ -29,6 +29,7 @@ export function instrumentSize(panel: StudioPanelSpec) {
   const minHeight = roundUp(Math.max(160, size.minHeight + 28));
   return {
     ...size, minWidth, minHeight,
+    dockMinWidth: Math.min(208, size.minWidth + 2), dockMinHeight: Math.min(230, Math.max(72, size.minHeight + 28)),
     width: Math.max(minWidth, roundUp(size.preferredWidth + 2)),
     height: Math.max(minHeight, roundUp(size.preferredHeight + 28)),
   };
@@ -61,8 +62,8 @@ export function dockMetrics(root: import('../../graph-document/model/studio-work
     if (node.kind === 'pane') {
       const size = mounted.get(node.panelId)?.size;
       return { node, width: size?.width ?? 0, height: size?.height ?? 0,
-        minimum: size ? Math.min(230, size.minHeight) : 0,
-        minWidth: size ? Math.min(208, size.minWidth) : 0 };
+        minimum: size?.dockMinHeight ?? 0,
+        minWidth: size?.dockMinWidth ?? 0 };
     }
     const vertical = node.direction === 'column';
     const children = node.children.map(visit);

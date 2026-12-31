@@ -80,6 +80,9 @@ contextBridge.exposeInMainWorld('gr4StudioShell', {
   revealControlPlaneLog() {
     return ipcRenderer.invoke('gr4-studio:control-plane-diagnostics:reveal');
   },
+  presentation(action) {
+    return ipcRenderer.invoke('gr4-studio:presentation', action);
+  },
   openDisplayApplication(input) {
     return ipcRenderer.invoke('gr4-studio:display-application:open', input);
   },

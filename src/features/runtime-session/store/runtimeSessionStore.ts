@@ -335,6 +335,7 @@ export const useRuntimeSessionStore = create<RuntimeSessionState>((set, get) => 
         delete next.recovery;
       }
       if (!next.sessionId || next.recovery && next.recovery.receipt.id !== next.sessionId) delete next.recovery;
+      if (!next.sessionId) delete next.expired;
       if (current.recovery && current.recovery !== next.recovery) forgetRun(current.recovery.receipt);
       if (next.disconnected && current.submittedNodeIdentities) {
         // Forget unsent expression intents with the disconnected controls.
@@ -453,7 +454,7 @@ export const useRuntimeSessionStore = create<RuntimeSessionState>((set, get) => 
     version: number,
   ): Promise<SessionRecord | null> => {
     try {
-      const session = await getSession(sessionId);
+      const session = await getSession(sessionId, AbortSignal.timeout(5000));
       if (!isCurrentAction(tabId, version)) return null;
       const expected = submissions.get(sessionId)?.key ?? get().contextsByTabId[tabId]?.linkedIdentity;
       if (session.id !== sessionId || (expected && expected !== sessionKey(session))) {
@@ -730,7 +731,12 @@ export const useRuntimeSessionStore = create<RuntimeSessionState>((set, get) => 
         let acknowledged = activeSession;
         if (activeSession.state !== 'running') {
           const started = await startSession(activeSessionId);
+          if (started.id !== activeSessionId || sessionKey(started) !== sessionKey(activeSession)) {
+            throw Error('Session changed while starting.');
+          }
           acknowledged = started;
+          const pending = submissions.get(activeSessionId);
+          if (pending?.tabId === tabId && started.executionId) pending.execution = executionKey(started);
           if (!isReplacementRun && !patchContextIfCurrent(tabId, actionVersion, (current) => ({
             ...current,
             sessionId: started.id,

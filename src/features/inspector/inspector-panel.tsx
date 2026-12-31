@@ -294,6 +294,12 @@ function RuntimeSettingsSection({
       const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
         if (event.key === 'Enter') {
           event.currentTarget.blur();
+        } else if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          event.currentTarget.dataset.cancelEdit = 'true';
+          setDraftValues(current => ({ ...current, [name]: String(value) }));
+          event.currentTarget.blur();
         }
       };
 
@@ -313,7 +319,11 @@ function RuntimeSettingsSection({
               const nextValue = event.target.value;
               setDraftValues((current) => ({ ...current, [name]: nextValue }));
             }}
-            onBlur={() => {
+            onBlur={event => {
+              if (event.currentTarget.dataset.cancelEdit) {
+                delete event.currentTarget.dataset.cancelEdit;
+                return;
+              }
               void commitScalar();
             }}
             onKeyDown={onKeyDown}

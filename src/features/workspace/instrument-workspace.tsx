@@ -26,6 +26,7 @@ import './instruments.css';
 
 type Props = Omit<ApplicationViewProps, 'board'> & {
   design: boolean;
+  presentation?: boolean;
   draft?: import('../application/runtime/named-bindings').BindingGraph['draft'];
   transition?: string;
   library?: LibraryProps;
@@ -51,11 +52,17 @@ function dockTarget(event: DragEvent<HTMLDivElement>) {
   return { target: pane.dataset.instrument, side };
 }
 
-export function Instruments({ draft, transition, design, library, renameControlPanel, editPlot, panelEntries, layout, ...runtime }: Props) {
+export function Instruments({ draft, transition, design, presentation, library, renameControlPanel, editPlot, panelEntries, layout, ...runtime }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState(false);
   const dimensions = () => [host.current?.clientWidth || 1024, host.current?.clientHeight || 720] as const;
-  const saved = useEditorStore(state => state.workspaces);
+  const authored = useEditorStore(state => state.workspaces);
+  const [local, setLocal] = useState<InstrumentWorkspaces>();
+  const [localLayout, setLocalLayout] = useState<StudioLayoutSpec>();
+  const saved = presentation && local ? local : authored;
+  useEffect(() => {
+    if (!presentation) { setLocal(undefined); setLocalLayout(undefined); }
+  }, [presentation]);
   const panels = useEditorStore(state => state.studioPanels);
   const nodes = useEditorStore(state => state.nodes);
   const sinks = library ? graphSinks(library, panels) : [];
@@ -97,9 +104,9 @@ export function Instruments({ draft, transition, design, library, renameControlP
   const visible = panelEntries.filter(entry => shown(entry.panel)).map(entry =>
     preview && entry.graph && !entry.graph.session ? { ...entry, graph: { ...entry.graph, draft: preview } } : entry);
   const windows = useInstrumentWindows<string>(id => visible.some(entry => entry.panel.id === id));
-  const collapsed = design ? designCollapsed : operateCollapsed;
+  const collapsed = presentation || (design ? designCollapsed : operateCollapsed);
   const detached = new Map(windows.active.map(row => [row.id, row.child]));
-  const save = (next: InstrumentWorkspaces) => useEditorStore.setState({ workspaces: next });
+  const save = (next: InstrumentWorkspaces) => presentation ? setLocal(next) : useEditorStore.setState({ workspaces: next });
   function change(patch: Partial<InstrumentWorkspace>) {
     if (board) save({ ...saved, boards: boards.map(row => row === board ? { ...board, ...patch } : row) });
   }
@@ -161,6 +168,7 @@ export function Instruments({ draft, transition, design, library, renameControlP
   }
   function saveLayout(next: StudioLayoutSpec) {
     if (board) change({ dockedLayout: next });
+    else if (presentation) setLocalLayout(next);
     else useEditorStore.getState().setStudioLayout(next);
   }
   function detach(id: string) {
@@ -334,7 +342,7 @@ export function Instruments({ draft, transition, design, library, renameControlP
       ...editControls(id), onAddControls: () => addControls(id),
     }) : editControls,
   });
-  const split = board && !floating ? workspaceDockedLayout(board, layout) : layout;
+  const split = board && !floating ? workspaceDockedLayout(board, layout) : presentation && localLayout ? localLayout : layout;
   const members = board ? board.placements.map(p => p.panelId) : panelEntries.map(entry => entry.panel.id);
   const { slots: canvas, views } = useInstrumentSurfaces(
     new Map([...instruments].filter(([id]) => !detached.has(id))), select);
@@ -469,7 +477,7 @@ export function Instruments({ draft, transition, design, library, renameControlP
     </aside>
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="instrument-strip">
-        {collapsed && <button className="instrument-show" aria-label="Show instruments" title="Show instruments"
+        {!presentation && collapsed && <button className="instrument-show" aria-label="Show instruments" title="Show instruments"
           onClick={() => collapse(false)}>☰ Instruments</button>}
         <WorkspaceTabs workspaces={saved} active={saved?.active} onChange={switchWorkspace} />
         {design && <TabTools name={board?.name ?? 'Default'} create={create} rename={rename}
@@ -484,7 +492,9 @@ export function Instruments({ draft, transition, design, library, renameControlP
         {floating && canvas.size > 0 && <button className="instrument-edit" aria-pressed={fit}
           title="Fit all visible frames without changing saved positions" onClick={() => setFit(!fit)}>
           {fit ? '100%' : 'Fit'}</button>}
-        <LayoutMenu>
+        {!presentation && <LayoutMenu>
+          {detached.size > 0 && <button onClick={() => detached.forEach((_, id) => windows.close(id))}>
+            Reattach all ({detached.size})</button>}
           <div className="instrument-modes" role="group" aria-label="Tab layout">
             <button aria-pressed={!floating} onClick={() => switchMode('docked')}>Docked</button>
             <button aria-pressed={floating} onClick={() => switchMode('floating')}>Floating</button>
@@ -505,7 +515,7 @@ export function Instruments({ draft, transition, design, library, renameControlP
           <p>{floating ? 'Drag a title or use arrows to move. Drag a corner or use Shift + arrows to resize.' :
             'Drag a title to another pane’s edge to dock. Drag a divider to resize.'}</p>
           {design && board && <p>Older versions may discard tab layouts. Save a copy first.</p>}
-        </LayoutMenu>
+        </LayoutMenu>}
       </div>
       {design && confirm === 'populate' && <Confirmation title="Populate this tab?" action="Populate tab"
         close={() => request(undefined)} accept={() => { request(undefined); populate(); }}>
@@ -548,7 +558,7 @@ export function Instruments({ draft, transition, design, library, renameControlP
     {views}
     {windows.render((id, close) => <div className="flex h-full flex-col">
       <InstrumentPane title={<span className="truncate">{instruments.get(id)?.title} · {transition ?? (draft ? editing && design ? 'Editing graph' : 'Authored' : runtime.executionState === 'running' ? 'Live settings' : 'Offline')}</span>}
-        action={<button onClick={close}>Reattach</button>}>
+        action={<button title="Return to the tab. The instrument and execution are kept." onClick={close}>Reattach</button>}>
         {instruments.get(id)?.content}
       </InstrumentPane>
     </div>)}

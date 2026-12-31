@@ -60,7 +60,7 @@ it('uses the viewport for new rows and keeps narrow layouts reachable', () => {
     visualizationId: 'example/view', previewOnCanvas: false };
   const rows = initialPlacements([app, ...panels], 1280);
   expect(rows[0].width).toBe(1248);
-  expect(rows[1]).toMatchObject({ width: 352, height: 160 });
+  expect(rows[1]).toMatchObject({ width: 288, height: 160 });
   const mixed = initialPlacements([panels[0], { ...app, nodeId: 'node' }, panels[1]], 1280);
   expect(mixed[1].width).toBeGreaterThan(mixed[0].width);
   expect(mixed[1].height).toBeGreaterThan(mixed[0].height);
@@ -116,6 +116,9 @@ it('shares weighted geometry across modes and keeps a compact column beside a gr
     visualizationId: 'builtin.waterfall' };
   const scalar = { ...plot, kind: 'scalar' as const, id: 'level', visualizationId: 'builtin.scalar' };
   const controls = { kind: 'control' as const, id: 'inputs', visible: true, widgets: [] };
+  expect(initialPlacements([plot], 1920, 1080)[0].width).toBeLessThan(800);
+  const { instrumentSize } = await import('./instrument-sizing');
+  expect(instrumentSize(scalar).dockMinHeight).toBeLessThan(100);
   const panels = [plot, scalar, controls];
   const rows = initialPlacements(panels, 1600, 960);
   expect(rows[0].width).toBeGreaterThan(rows[1].width * 2);
@@ -140,7 +143,7 @@ it('does not change manually specified split weights when sizing content', async
     children: ['a','b'].map(panelId => ({ kind: 'pane' as const, panelId })) };
   const size = instrumentSize({ kind: 'control', id: 'a', visible: true, widgets: [] });
   const mounted = new Map([['a', { size }], ['b', { size: { ...size, width: 640 } }]]);
-  expect(dockMetrics(row, mounted).node).toMatchObject({ sizes: [352,640] });
+  expect(dockMetrics(row, mounted).node).toMatchObject({ sizes: [288,640] });
   expect(dockMetrics({ ...row, sizes: [5,4] }, mounted).node).toMatchObject({ sizes: [5,4] });
   expect(row).not.toHaveProperty('sizes');
 });

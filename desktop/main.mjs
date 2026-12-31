@@ -1,5 +1,6 @@
+import { presentationWindows } from './presentation.mjs';
 import { restrictWindow } from './window-policy.mjs';
-import { app, BrowserWindow, Menu, dialog, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, Menu, dialog, ipcMain, screen, shell } from 'electron';
 import { createDesktopDocuments } from './documents.mjs';
 import { createDesktopThemes } from './themes.mjs';
 import { loadPickerTypography } from './typography.mjs';
@@ -654,6 +655,28 @@ ipcMain.handle('gr4-studio:control-plane-diagnostics:reveal', async () => {
   }
 });
 
+let trackWindow;
+function trackPresentation(win, key) {
+  trackWindow ??= presentationWindows(screen, path.join(app.getPath('userData'), 'state', 'presentation.json'));
+  trackWindow(win, key);
+}
+
+ipcMain.handle('gr4-studio:presentation', (event, action) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (!win || event.senderFrame !== event.sender.mainFrame || !displayApplicationWindows.has(win)) return false;
+  if (action === 'return' && mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.show();
+    mainWindow.focus();
+    win.close();
+    return true;
+  }
+  if (action === 'fullscreen') {
+    win.setFullScreen(!win.isFullScreen());
+    return true;
+  }
+  return false;
+});
+
 ipcMain.handle('gr4-studio:display-application:snapshot:get', async (_event, launchId) => {
   const key = typeof launchId === 'string' ? launchId.trim() : '';
   return key ? displayApplicationLaunchSnapshots.get(key) ?? null : null;
@@ -677,8 +700,8 @@ ipcMain.handle('gr4-studio:display-application:open', async (event, input) => {
     const displayWindow = new BrowserWindow({
       width: 1280,
       height: 820,
-      minWidth: 720,
-      minHeight: 480,
+      minWidth: 320,
+      minHeight: 240,
       backgroundColor: '#0f172a',
       title: typeof input?.title === 'string' && input.title.trim() ? input.title.trim() : `${APP_NAME} Application`,
       icon: appIconPath ?? undefined,
@@ -691,6 +714,7 @@ ipcMain.handle('gr4-studio:display-application:open', async (event, input) => {
     });
 
     restrictWindow(displayWindow.webContents, { display: true });
+    trackPresentation(displayWindow, 'display:' + String(input.title).slice(0, 160));
     displayApplicationWindows.add(displayWindow);
     attachWindowMenu(displayWindow);
     displayWindow.on('closed', () => {
@@ -756,6 +780,10 @@ async function createWindow(startUrl, runtimeConfig) {
   });
 
   restrictWindow(mainWindow.webContents, { editorUrl: startUrl });
+  mainWindow.webContents.on('did-create-window', (child, details) => {
+    const key = String(details.options?.['studio-key']);
+    if (/^\d{1,10}$/.test(key)) trackPresentation(child, 'instrument:' + key);
+  });
   attachWindowMenu(mainWindow);
   // Never discard file handles for blocked or same-document navigation.
   mainWindow.webContents.on('did-navigate', () => {

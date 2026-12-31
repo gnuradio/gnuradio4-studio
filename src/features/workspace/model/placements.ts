@@ -11,13 +11,17 @@ type Tile = ReturnType<typeof instrumentSize> & { id: string };
 export function initialPlacements(panels: StudioPanelSpec[], viewport: number, height = 720, docked = false): Placement[] {
   const space = (pixels: number) => Math.min(8192, grid * (Math.floor(pixels / grid) - 2));
   const width = Math.max(240, space(viewport));
-  const tiles = panels.filter(p => p.visible).map(panel => {
+  const visible = panels.filter(p => p.visible);
+  const tiles = visible.map(panel => {
     const size = instrumentSize(panel);
     // Small native plots can share a row when the window has little height.
     // Keep the larger preference for manual placement and external views.
     const compact = docked && width < 816 && panel.kind !== 'control' && !panel.bindings &&
       ['series', 'series2d', 'histogram', 'waterfall'].includes(panel.kind);
-    return { id: panel.id, ...size, minWidth: compact ? 240 : size.minWidth };
+    // A single floating plot should leave room to add another instrument.
+    const singlePlot = !docked && visible.length === 1 &&
+      ['series', 'series2d', 'histogram', 'waterfall', 'image'].includes(panel.kind);
+    return { id: panel.id, ...size, ...(singlePlot ? { expandX: false, expandY: false } : {}), minWidth: compact ? 240 : size.minWidth };
   });
   const lines: Tile[][][] = [];
   let line: Tile[][] = [];

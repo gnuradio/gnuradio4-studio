@@ -107,6 +107,7 @@ interface Window {
       title?: string;
       snapshot?: unknown;
     }) => Promise<{ ok: true } | { ok: false; error: string }>;
+    readonly presentation?: (action: 'return' | 'fullscreen') => Promise<boolean>;
     readonly getDisplayApplicationLaunchSnapshot?: (launchId: string) => Promise<unknown | null>;
   };
 }

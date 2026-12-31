@@ -1,3 +1,4 @@
+import { Fullscreen } from './fullscreen';
 import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -23,6 +24,7 @@ import type { ExpressionBinding } from '../variables/model/types';
 
 function DisplayApplicationRuntime({ snapshot }: { snapshot: DisplayApplicationLaunchSnapshot }) {
   // Each display owns its view selection and runtime moves, independently of the document.
+  const [fit, setFit] = useState(false);
   const [active, setActive] = useState(snapshot.workspaces?.active);
   const [boards, setBoards] = useState(() => snapshot.workspaces?.boards ?? (snapshot.board ? [snapshot.board] : []));
   const board = snapshot.workspaces ? boards.find(row => row.id === active) : boards[0];
@@ -52,9 +54,15 @@ function DisplayApplicationRuntime({ snapshot }: { snapshot: DisplayApplicationL
   }, [execution, session, snapshot, readback]);
   const panelEntries = useRuntimePlotSettings(entries, session, true);
   const title = snapshot.title.trim() || 'Application';
+  const [returnError, setReturnError] = useState('');
   const statusText = sessionQuery.isPending ? 'Checking session…' : !session
-    ? 'Session unavailable or replaced'
-    : session.lastError ?? session.completionReason ?? '';
+    ? sessionQuery.isError ? 'Disconnected · Reconnecting…' : 'Session replaced · Reopen from Studio'
+    : session.lastError ?? session.completionReason ?? (session.state === 'stopped' ? 'Start from Studio' : '');
+  async function returnToEditor() {
+    if (window.gr4StudioShell?.presentation) {
+      if (!await window.gr4StudioShell.presentation('return')) setReturnError('Reopen the Studio editor to manage execution.');
+    } else window.close();
+  }
   const updateVariableValue = (variableName: string, binding: ExpressionBinding) => {
     if (!writeExecution) return;
     publishDisplayApplicationVariableUpdate({
@@ -71,22 +79,34 @@ function DisplayApplicationRuntime({ snapshot }: { snapshot: DisplayApplicationL
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-slate-950 text-slate-100">
-      <header className="flex min-h-9 shrink-0 items-center justify-between gap-3 border-b border-border bg-slate-950 px-3 py-1">
+      <header className="flex min-h-9 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-slate-950 px-3 py-1">
         <div className="flex min-w-0 items-center gap-3">
           <h1 className="truncate text-sm font-semibold text-slate-100">{title}</h1>
           <p title={statusText} className="truncate text-xs text-slate-300">{statusText}</p>
           {execution && !writeExecution && <span className="shrink-0 text-xs text-slate-300">Read-only display</span>}
         </div>
+        <div className="ml-auto flex flex-wrap items-center gap-2 text-xs">
+        {board && board.mode !== 'docked' && <button onClick={() => setFit(!fit)}>{fit ? '100%' : 'Fit'}</button>}
+        <Fullscreen display />
+        <button title="Close this display and manage Start or Stop in Studio. Execution continues."
+          onClick={() => void returnToEditor()}>Return to Studio</button>
         <details className="relative shrink-0" onBlur={event => { event.currentTarget.open = false; }}
           onKeyDown={event => { if (event.key === 'Escape') event.currentTarget.open = false; }}>
           <summary className="cursor-pointer list-none" title={`Session ${snapshot.sessionId}`}>
-            <StatusPill status={session?.state ?? 'error'} />
+            {session ? <StatusPill status={session.state} /> : 'Session'}
           </summary>
           <div className="absolute right-0 z-40 mt-1 w-max max-w-[80vw] break-all rounded border border-border bg-panel p-3 text-sm shadow-lg">
-            Session {snapshot.sessionId}
+            Session {snapshot.sessionId}<br />
+            {session?.executionId && <>Execution {session.executionId}<br /></>}
+            Start and stop in Studio. Closing this window leaves the session unchanged.
           </div>
         </details>
+        </div>
       </header>
+      {returnError && <p role="alert">{returnError}</p>}
+      {!session && <div role="status" className="p-4 text-sm">{statusText}
+        <button className="ml-3 underline" disabled={sessionQuery.isFetching} onClick={() => void sessionQuery.refetch()}>Retry</button>
+      </div>}
       {(snapshot.workspaces || !snapshot.board) &&
         <WorkspaceTabs workspaces={snapshot.workspaces} active={active} onChange={setActive} />}
       <main className="min-h-0 flex-1 overflow-hidden">
@@ -96,7 +116,7 @@ function DisplayApplicationRuntime({ snapshot }: { snapshot: DisplayApplicationL
               sourceTabId: snapshot.sourceTabId, runningId: session.id,
               executionId: writeExecution ? session.executionId : undefined,
             }}>
-              <ApplicationView key={execution ?? session.state} panelEntries={panelEntries} layout={snapshot.layout} board={board}
+              <ApplicationView fit={fit} key={execution ?? session.state} panelEntries={panelEntries} layout={snapshot.layout} board={board}
                 move={p => setBoards(rows => rows.map(row => row.id === board?.id
                   ? { ...row, placements: [...row.placements.filter(item => item.panelId !== p.panelId), p] } : row))}
                 executionState={session.state} onUpdateVariableValue={writeExecution ? updateVariableValue : undefined} />
@@ -166,7 +186,7 @@ export function DisplayApplicationPage() {
         <div className="max-w-md rounded border border-slate-800 bg-slate-900 p-5">
           <h1 className="text-lg font-semibold">Application launch expired</h1>
           <p className="mt-2 text-base text-slate-400">
-            The display application could not find its launch snapshot. Run the graph again from Studio.
+            The display application could not find its launch snapshot. Open the display again from Studio.
           </p>
         </div>
       </div>
