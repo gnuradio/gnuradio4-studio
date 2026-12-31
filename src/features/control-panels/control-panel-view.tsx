@@ -1,8 +1,9 @@
+import { InstrumentTools } from '../../components/instrument-pane';
 import { isWideInteger, matchingParameterChoice, parameterHint } from '../block-properties/parameter-presentation';
 import { DisplaySession } from './display-session';
 import { createControlWriteQueue } from './control-write-queue';
 import { createPortal } from 'react-dom';
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { RuntimeSettingsValue } from '../../lib/api/block-settings';
 import { useRuntimeBlockSettings } from '../inspector/hooks/use-runtime-block-settings';
 import { isCollectionParameter } from '../../lib/api/block-details';
@@ -159,7 +160,7 @@ function ControlWidgetField({
     widget.binding.kind === 'parameter' ? query.data?.[widget.binding.parameterName] : undefined;
   const committedValue = runtimeValue !== undefined ? runtimeValue : widget.currentValue;
   const committedText = runtimeValueToString(committedValue);
-  const numericEdited = useRef(false);
+  const edit = useRef<'focused' | 'changed' | null>(null);
   const [draftText, setDraftText] = useState<string>(committedText);
   const [checked, setChecked] = useState<boolean>(() => runtimeValueToBoolean(committedValue));
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -173,15 +174,44 @@ function ControlWidgetField({
   const menuRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
 
+  // Polls may update the readback during an edit. Never carry a draft to a new binding or run.
+  const fieldName = widget.binding.kind === 'parameter' ? widget.binding.parameterName : widget.binding.variableName;
+  useLayoutEffect(() => {
+    edit.current = null;
+  }, [widget.id, widget.inputKind, fieldName, widget.runtimeSessionId, display?.executionId, canWrite, target]);
+
   useEffect(() => {
-    numericEdited.current = false;
+    if (edit.current) return;
     setValidationError(null);
     if (widget.inputKind === 'boolean') {
       setChecked(runtimeValueToBoolean(committedValue));
       return;
     }
     setDraftText(committedText);
-  }, [committedText, committedValue, widget.inputKind, query.dataUpdatedAt, canWrite, target]);
+  }, [committedText, committedValue, query.dataUpdatedAt, widget.id, widget.inputKind, fieldName,
+    widget.runtimeSessionId, display?.executionId, canWrite, target]);
+
+  function finishEdit() {
+    const changed = edit.current === 'changed';
+    edit.current = null;
+    if (!changed || !canWrite) {
+      setDraftText(committedText);
+      return false;
+    }
+    return true;
+  }
+
+  function editKey(event: ReactKeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key !== 'Enter' && event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === 'Escape') {
+      edit.current = null;
+      setValidationError(null);
+    }
+    event.currentTarget.blur();
+  }
 
   useEffect(() => {
     setLabelDraft(widget.label ?? '');
@@ -315,7 +345,7 @@ function ControlWidgetField({
         ? disabledReason
         : undefined);
   const rowClass = [
-    'group relative grid min-w-0 items-center gap-2 rounded-md border px-3 py-2 transition-colors',
+    'group relative grid min-w-0 max-w-2xl items-center gap-2 border-b px-2 py-1.5 transition-colors',
     isTiled
       ? 'grid-cols-[minmax(0,1fr)_auto] [&>span:first-child]:col-span-2 [&>div:last-child]:absolute [&>div:last-child]:right-2 [&>div:last-child]:top-1.5'
       : isEditable
@@ -323,12 +353,13 @@ function ControlWidgetField({
         : 'grid-cols-[minmax(0,1.1fr)_minmax(0,1.4fr)_auto]',
     isTiled && isEditable ? '[&>span:first-child]:pr-8' : '',
     isDisabled
-      ? 'border-slate-700/80 bg-slate-950/25 opacity-65'
-      : 'border-slate-700/70 bg-slate-950/35 hover:border-slate-600/90',
+      ? 'border-slate-700/80 opacity-65'
+      : 'border-slate-700/70 hover:bg-slate-800/40',
   ].join(' ');
   const displayText = draftText;
   const labelText =
     widget.label ?? (widget.binding.kind === 'parameter' ? widget.binding.parameterName : widget.binding.variableName);
+  const unit = widget.parameterMeta?.unit;
   const widgetLabel = (
     <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-slate-100">
       {dragHandleProps ? (
@@ -344,7 +375,7 @@ function ControlWidgetField({
       ) : null}
       <span className={isEditable || isTiled ? 'truncate' : 'break-words min-w-0'}
         title={(widget.parameterMeta && parameterHint(widget.parameterMeta, widget.enumOptions)) || labelText}>
-        {labelText}{widget.parameterMeta?.unit && ` (${widget.parameterMeta.unit})`}
+        {labelText}{unit && !labelText.trimEnd().endsWith(`(${unit})`) && ` (${unit})`}
       </span>
       {status && <small role="status" className="truncate text-xs text-amber-300">{status}</small>}
     </span>
@@ -593,19 +624,21 @@ function ControlWidgetField({
         ) : (
           <input
             type="number"
+            onFocus={() => { edit.current = 'focused'; }}
             value={draftText}
             disabled={isDisabled}
             onChange={(event) => {
               if (isDisabled) {
                 return;
               }
-              numericEdited.current = true;
+              edit.current = 'changed';
               setDraftText(event.target.value);
             }}
-            onBlur={() => {
-              const edited = numericEdited.current;
-              numericEdited.current = false;
-              if (isDisabled || !edited) {
+            onBlur={event => {
+              if (!finishEdit()) return;
+              if (event.currentTarget.validity.badInput) {
+                setDraftText(committedText);
+                setValidationError('Enter a valid number.');
                 return;
               }
               const trimmed = draftText.trim();
@@ -633,18 +666,22 @@ function ControlWidgetField({
 
               void savePatch(nextValue);
             }}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                event.currentTarget.blur();
-              }
-            }}
+            onKeyDown={editKey}
             className="w-full rounded border border-slate-600 bg-slate-900 px-2 py-1 text-base text-slate-100 outline-none focus:border-cyan-500 disabled:cursor-not-allowed disabled:opacity-60"
           />
         )}
-        <span className="justify-self-end text-xs tabular-nums text-slate-400" title={errorMessage ?? displayText}>
-          {widgetValueLabel(widget, widget.inputKind === 'slider' && displayText && Number.isFinite(Number(displayText))
-            ? String(Number(Number(displayText).toPrecision(6))) : displayText) || '—'}
-        </span>
+        {widget.inputKind === 'slider' ? (
+          <span className="justify-self-end text-xs tabular-nums text-slate-400" title={errorMessage ?? displayText}>
+            {displayText && Number.isFinite(Number(displayText))
+              ? String(Number(Number(displayText).toPrecision(6))) : displayText || '—'}
+          </span>
+        ) : (
+          <span className="justify-self-end text-xs tabular-nums text-slate-400"
+            style={{ visibility: draftText === committedText ? 'hidden' : 'visible' }}
+            title={errorMessage ?? 'Current value'}>
+            {committedText || '—'}
+          </span>
+        )}
         {isEditable && (
           <div className="relative justify-self-end">
             <button
@@ -729,18 +766,18 @@ function ControlWidgetField({
       {widgetLabel}
       <input
         type="text"
+        onFocus={() => { edit.current = 'focused'; }}
         value={draftText}
         disabled={isDisabled}
         onChange={(event) => {
           if (isDisabled) {
             return;
           }
+          edit.current = 'changed';
           setDraftText(event.target.value);
         }}
         onBlur={() => {
-          if (isDisabled) {
-            return;
-          }
+          if (!finishEdit()) return;
           if (draftText === committedText) {
             return;
           }
@@ -752,11 +789,7 @@ function ControlWidgetField({
             setValidationError(toRuntimeSettingsErrorMessage(error));
           }
         }}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') {
-            event.currentTarget.blur();
-          }
-        }}
+        onKeyDown={editKey}
         className="w-full rounded border border-slate-600 bg-slate-900 px-2 py-1 text-base text-slate-100 outline-none focus:border-cyan-500 disabled:cursor-not-allowed disabled:opacity-60"
       />
       <span className="justify-self-end text-xs tabular-nums text-slate-400" title={errorMessage ?? undefined}>
@@ -791,6 +824,7 @@ export function ControlPanelView({
   widgets,
   widgetLayout,
   onWidgetLayoutChange,
+  onAddControls,
   isEditable = false,
   isPanelSelected = false,
   controlPanelOptions = [],
@@ -805,6 +839,7 @@ export function ControlPanelView({
   panelId?: string;
   widgets: readonly ResolvedControlWidget[];
   widgetLayout?: StudioLayoutSpec;
+  onAddControls?: () => void;
   onWidgetLayoutChange?: (layout: StudioLayoutSpec) => void;
   isEditable?: boolean;
   isPanelSelected?: boolean;
@@ -825,6 +860,7 @@ export function ControlPanelView({
   onRemoveWidget?: (panelId: string, widgetId: string) => void;
   onMoveWidgetToPanel?: (panelId: string, widgetId: string, targetPanelId: string) => void;
 }) {
+  const tools = useContext(InstrumentTools);
   const [localVariableValues, setLocalVariableValues] = useState<LocalVariableControlValues>({});
   const effectiveWidgets = useMemo(
     () => applyLocalVariableControlValues(widgets, localVariableValues),
@@ -843,6 +879,10 @@ export function ControlPanelView({
 
   return (
     <div className="h-full min-h-0 overflow-y-auto pr-1">
+      {tools && isEditable && onAddControls && createPortal(
+        <button type="button" className="whitespace-nowrap px-2 py-1 text-xs" onClick={onAddControls}>Add controls…</button>,
+        tools,
+      )}
       {effectiveWidgets.length === 0 ? (
         <div className="rounded border border-dashed border-slate-700 bg-slate-950/40 px-3 py-2 text-xs text-slate-400">
           No widgets defined.

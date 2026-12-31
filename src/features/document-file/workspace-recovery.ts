@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { useGraphTabsStore, type EditorSnapshot, type GraphTab } from '../graph-tabs/store/graphTabsStore';
 import { detectDocumentPersistenceCapabilities } from './document-persistence-capabilities';
-import { createUntitledDocumentIdentity } from './document-persistence-service';
+import { createUntitledDocumentIdentity, upgradedDocumentIdentity } from './document-persistence-service';
 import { deserializeDocumentText, serializeEditorSnapshot } from './document-serialization';
 
 const savedIdentity = z.object({
@@ -127,50 +127,71 @@ export function createWorkspaceRecovery(win: Window, storage: WorkspaceStorage, 
         unavailable('The checkpoint is malformed or has an unsupported format.');
         return;
       }
-      archive = envelope.data.archive;
+      archive = [];
+      const capabilities = detectDocumentPersistenceCapabilities(win);
+      let upgraded = false;
       const tabs: Array<{ snapshot: EditorSnapshot; document: GraphTab['document'] }> = [];
       const rejected: string[] = [];
       let activeTabIndex = 0;
+      function restoreTab(content: string, displayName: string, document?: z.infer<typeof savedIdentity>) {
+        const serialized = deserializeDocumentText(content, displayName);
+        const { snapshot } = serialized;
+        if (serialized.upgraded) {
+          tabs.push({ snapshot, document: upgradedDocumentIdentity(capabilities, snapshot.metadata.name) });
+          upgraded = true;
+          return true;
+        }
+        if (!document) return false;
+        const { fileHandle, ...identity } = document;
+        const file = fileHandle as FileSystemFileHandle | undefined;
+        const handle = typeof file?.getFile === 'function' ? file : null;
+        const nativeFileToken = win.gr4StudioShell?.capabilities?.nativeFiles ? identity.nativeFileToken : undefined;
+        tabs.push({
+          snapshot,
+          document: {
+            ...createUntitledDocumentIdentity(capabilities),
+            ...identity,
+            nativeFileToken,
+            fileHandle: handle,
+            filePathHint: identity.isUntitled ? null : identity.displayName,
+            hasWritableBacking: Boolean(nativeFileToken || handle),
+            lastPersistedContentHash: identity.isDirty ? identity.lastPersistedContentHash ?? 'unsaved' : serialized.contentHash,
+          },
+        });
+        return true;
+      }
       for (const [index, entry] of envelope.data.tabs.entries()) {
         const savedEntry = savedTab.safeParse(entry);
-        if (!savedEntry.success) {
-          const graph = recoverableText.safeParse(entry);
-          if (graph.success) {
-            archive.push({ displayName: graph.data.document?.displayName ?? `Tab ${index + 1}`, content: graph.data.content });
-          }
+        const graph = recoverableText.safeParse(entry);
+        if (!graph.success) {
           rejected.push(`Tab ${index + 1}: invalid recovery entry.`);
           continue;
         }
+        const { content } = graph.data;
+        const displayName = graph.data.document?.displayName ?? `Tab ${index + 1}`;
         try {
-          const { content, document } = savedEntry.data;
-          const serialized = deserializeDocumentText(content, document.displayName);
-          const { fileHandle, ...identity } = document;
-          const file = fileHandle as FileSystemFileHandle | undefined;
-          const handle = typeof file?.getFile === 'function' ? file : null;
-          const nativeFileToken = win.gr4StudioShell?.capabilities?.nativeFiles ? identity.nativeFileToken : undefined;
-          tabs.push({
-            snapshot: serialized.snapshot,
-            document: {
-              ...createUntitledDocumentIdentity(detectDocumentPersistenceCapabilities(win)),
-              ...identity,
-              nativeFileToken,
-              fileHandle: handle,
-              filePathHint: identity.isUntitled ? null : identity.displayName,
-              hasWritableBacking: Boolean(nativeFileToken || handle),
-              lastPersistedContentHash: identity.isDirty ? identity.lastPersistedContentHash ?? 'unsaved' : serialized.contentHash,
-            },
-          });
+          if (!restoreTab(content, displayName, savedEntry.data?.document)) throw new Error('Invalid recovery entry.');
           if (index === envelope.data.activeTabIndex) activeTabIndex = tabs.length - 1;
         } catch (error) {
-          archive.push({ displayName: savedEntry.data.document.displayName, content: savedEntry.data.content });
+          archive.push({ displayName, content });
           const reason = error instanceof Error ? error.message : 'Invalid graph document.';
-          rejected.push(`Tab ${index + 1} (${savedEntry.data.document.displayName}): ${reason}`);
+          rejected.push(`Tab ${index + 1} (${displayName}): ${reason}`);
         }
       }
+      // Append previously rejected v1 drafts without changing the selected tab.
+      // The next atomic checkpoint replaces each original only with a valid v2 tab.
+      const remaining = envelope.data.archive.filter(({ content, displayName }) => {
+        try {
+          return !restoreTab(content, displayName);
+        } catch {
+          return true;
+        }
+      });
+      archive = [...remaining, ...archive];
       const summary = tabs.length ? 'Some tabs could not be restored.' : 'No saved tabs could be restored.';
       restoreWarning = rejected.length ? [summary, ...rejected].join(' ') : null;
       onWarning(restoreWarning);
-      return { tabs, activeTabIndex, archive };
+      return { tabs, activeTabIndex, archive, upgraded };
     },
     schedule(state: WorkspaceTabs) {
       latest = state;
@@ -196,6 +217,7 @@ export async function initializeWorkspaceRecovery(win: Window) {
   if (restored) {
     useGraphTabsStore.setState({ recoveryArchive: restored.archive });
     useGraphTabsStore.getState().restoreTabs(restored.tabs, restored.activeTabIndex);
+    if (restored.upgraded) recovery.schedule(useGraphTabsStore.getState());
   }
   useGraphTabsStore.subscribe((state, previous) => {
     if (state.tabs !== previous.tabs || state.activeTabId !== previous.activeTabId) recovery?.schedule(state);

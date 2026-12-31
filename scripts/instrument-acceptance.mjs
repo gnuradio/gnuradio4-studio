@@ -44,8 +44,10 @@ try {
   const capture = async (name, target = client) => writeFile(join(out, name + '.png'),
     Buffer.from((await target.call('Page.captureScreenshot')).data, 'base64'));
   const choose = async id => {
-    await evaluate(`(() => { const el = document.querySelector('[aria-label="Workspace"]');
-      el.value = ${JSON.stringify(id)}; el.dispatchEvent(new Event('change', { bubbles:true })); })()`);
+    const tab = `[...document.querySelectorAll('[data-workspace]')].find(el=>el.dataset.workspace===${JSON.stringify(id)})`;
+    await waitFor('!!' + tab);
+    await evaluate(tab + '.click()');
+    await waitFor(tab + '.ariaSelected==="true"');
     await pause(350);
   };
   const click = async label => {
@@ -54,13 +56,24 @@ try {
     await evaluate(el + '.click()');
     await pause(150);
   };
+  const layout = async label => {
+    await evaluate('document.querySelector(".instrument-menu:last-child summary").click()');
+    await click(label);
+    if (label === 'Populate tab…') await click('Populate tab');
+  };
+  const createTab = async mode => {
+    await click('+ Tab');
+    await waitFor('!!document.querySelector("dialog select[name=mode]")');
+    await evaluate(`document.querySelector('dialog select[name=mode]').value='${mode}'`);
+    await click('Create tab');
+  };
   await call('Page.enable');
   await call('Network.enable');
   await call('Page.addScriptToEvaluateOnNewDocument', { source: `
     window.observerErrors=[];
     addEventListener('error', e=>window.observerErrors.push([Math.round(performance.now()), e.message,
       document.querySelector('.instrument-viewport')?.dataset.design,
-      document.querySelector('[aria-label="Workspace"]')?.value,
+      document.querySelector('[data-workspace][aria-selected=true]')?.dataset.workspace,
       document.querySelectorAll('[data-instrument]').length]));
   ` });
   await call('Runtime.enable');
@@ -82,6 +95,16 @@ try {
   })()`);
   await command('open');
   await waitFor(`editor().studioPanels.length === 6 && !!document.querySelector('[data-resolved-block-details="${new Set(graph.graph.nodes.map(n => n.blockType)).size}"]')`);
+  const toolbar = () => evaluate(`[...document.querySelectorAll('nav[aria-label="Workspace views"] button, button[title="Delete session"]')]
+    .map(button => { const { x, y, width, height } = button.getBoundingClientRect(); return [x, y, width, height]; })`);
+  const positions = await toolbar();
+  assert.equal(positions.length, 5);
+  assert(positions[0][0] < 24);
+  for (const label of ['Variables', 'Design', 'Operate', 'Graph']) {
+    await click(label);
+    await waitFor(`document.querySelector('nav[aria-label="Workspace views"] [aria-current]')?.textContent===${JSON.stringify(label)}`);
+    assert.deepEqual(await toolbar(), positions);
+  }
   await command('run');
   const current = 'runtime().contextsByTabId[runtime().activeTabId].session';
   session = await evaluate(current);
@@ -92,7 +115,7 @@ try {
   await pause(Number(process.env.WARMUP_MS ?? 8400));
   await capture('rf-operate');
   await command('workspace');
-  await waitFor('!!document.querySelector(".instrument-grip")');
+  await waitFor('!!document.querySelector(".instrument-viewport[data-design=true] .instrument-grip")');
   async function drag(selector, dx, dy) {
     const [x,y] = await evaluate(`(() => {const b=document.querySelector('${selector}').getBoundingClientRect();
       return [b.x+b.width/2,b.y+b.height/2]})()`);
@@ -107,26 +130,46 @@ try {
   const rect = 'editor().workspaces.boards[0].placements.find(p=>p.panelId==="spectrum")';
   assert.deepEqual(await evaluate(rect), { panelId:'spectrum', x:48, y:32, width:752, height:384, hidden:false });
   await capture('rf-design');
+  assert.equal(await evaluate('document.querySelectorAll("[data-panel]").length'), 6);
+  assert.equal(await evaluate('document.querySelectorAll("[data-panel=spectrum],[data-panel=peak]").length'), 2);
+  const waveform = 'document.querySelector("[data-panel=time] .instrument-state")';
+  const beforeToggle = await evaluate('editor().workspaces');
+  await evaluate(waveform + '.click()');
+  await waitFor('!document.querySelector("[data-instrument=time]")');
+  await waitFor('hub.diagnostics().length===3');
+  await evaluate(waveform + '.click()');
+  await waitFor(ready);
+  assert.deepEqual(await evaluate('editor().workspaces'),beforeToggle);
+  assert.equal(await evaluate('editor().studioPanels.length'),6);
   await evaluate('document.querySelector("[data-instrument=spectrum] .instrument-grip").focus()');
   await call('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowRight',code:'ArrowRight',modifiers:1});
   await waitFor(rect + '.x===49');
   await call('Input.dispatchKeyEvent',{type:'keyUp',key:'ArrowRight',code:'ArrowRight',modifiers:1});
-  await evaluate('document.querySelector(\'[aria-label="Shown · AM sidebands"]\').click()');
+  await evaluate('document.querySelector(\'[aria-label="Hide AM sidebands"]\').click()');
   await waitFor('hub.diagnostics().find(r=>r.streamId==="spectrum")?.consumers.length===1');
-  await click('Hidden');
+  await click('Show');
   await waitFor('hub.diagnostics().find(r=>r.streamId==="spectrum")?.consumers.length===2');
   await command('save');
   assert.deepEqual(JSON.parse(await evaluate('rfFile.getFile().then(file=>file.text())')).metadata.studio.workspaces.boards[0].placements.at(-1),
     await evaluate(rect));
   await evaluate('window.spectrumHost = document.querySelector("[data-instrument=spectrum] article"); void 0');
   await command('application');
-  await waitFor('!document.querySelector(".instrument-grip")');
+  await waitFor('!!document.querySelector(".instrument-viewport[data-design=false] .instrument-grip")');
+  assert.equal(await evaluate('!!document.querySelector(".add-instrument")'), false);
+  assert(await evaluate('document.querySelector(".instrument-nav").hidden'));
+  await evaluate('document.querySelector(\'[aria-label="Show instruments"]\').click()');
+  await waitFor('!document.querySelector(".instrument-nav").hidden');
+  assert.equal(await evaluate('document.querySelectorAll("[data-instrument=spectrum] .instrument-bar .plot-toolbar").length'), 1);
+  await drag('[data-instrument=spectrum] .instrument-grip', 16, -16);
+  await drag('[data-instrument=spectrum] .instrument-resize', -16, 16);
+  assert.deepEqual(await evaluate(rect), { panelId:'spectrum', x:64, y:16, width:736, height:400, hidden:false });
+  await waitFor(ready);
   assert(await evaluate('spectrumHost === document.querySelector("[data-instrument=spectrum] article")'));
   await evaluate('delete window.spectrumHost');
   const savedBoard = await evaluate('editor().workspaces');
-  await evaluate(`document.querySelector('[aria-label="Shown · AM sidebands"]').click()`);
+  await evaluate(`document.querySelector('[aria-label="Hide AM sidebands"]').click()`);
   await waitFor('!document.querySelector("[data-instrument=spectrum]")');
-  await evaluate(`document.querySelector('[aria-label="Hidden · AM sidebands"]').click()`);
+  await evaluate(`document.querySelector('[aria-label="Show AM sidebands"]').click()`);
   await waitFor(ready);
   // The shared peak reader can keep this stream ready while the plot remounts.
   await waitFor('document.querySelector("[data-instrument=spectrum] canvas")?.width > 20');
@@ -171,6 +214,48 @@ try {
       rssDeltaMiB:after.rss-before.rss, heapDeltaMiB:(await heap())-initialHeap }));
     assert(sample.streams.every(row => row.fps > 0 && !row.errors && row.sockets === 1));
   }
+  // Reconfigure this existing floating board while its execution stays live.
+  const firstBoard = 'editor().workspaces.boards.find(row=>row.id==="rf-survey")';
+  const defaultLayout = await evaluate('editor().studioLayout');
+  await layout('Docked');
+  await waitFor('!!document.querySelector("[data-instrument=spectrum] canvas")');
+  await waitFor(ready);
+  await evaluate('void (window.dockedHost = document.querySelector("[data-instrument=spectrum] article"))');
+  await command('workspace');
+  await waitFor('!!document.querySelector(".add-instrument")');
+  assert(await evaluate('dockedHost === document.querySelector("[data-instrument=spectrum] article")'));
+  assert(await evaluate('!!document.querySelector("[data-instrument=spectrum] canvas") && !document.body.innerText.includes("Pane preview")'));
+  await waitFor(ready);
+  await capture('rf-docked-design');
+  await command('application');
+  await waitFor('!document.querySelector(".add-instrument")');
+  assert(await evaluate('dockedHost === document.querySelector("[data-instrument=spectrum] article")'));
+  await evaluate('delete window.dockedHost');
+  const dock = firstBoard + '.dockedLayout';
+  const originalDock = await evaluate(dock);
+  await drag('[data-group]:not([data-group] [data-group]) > [role=separator]', 0, 32);
+  assert.notDeepEqual(await evaluate(dock), originalDock);
+  const beforeDrop = await evaluate(dock);
+  const grip = '[data-instrument=spectrum] .instrument-grip';
+  const [dx,dy] = await evaluate(`(() => {
+    const from = document.querySelector('${grip}').getBoundingClientRect();
+    const to = document.querySelector('[data-instrument=persistence]').getBoundingClientRect();
+    return [to.x+to.width/2-from.x-from.width/2, to.y+12-from.y-from.height/2];
+  })()`);
+  await drag(grip, dx, dy);
+  await waitFor(dock + '.activePanelId==="spectrum"');
+  const arranged = await evaluate(dock);
+  assert.notDeepEqual(arranged.root, beforeDrop.root);
+  await waitFor(ready);
+  await capture('rf-docked');
+  await layout('Floating');
+  assert.deepEqual(await evaluate(firstBoard + '.placements'), savedBoard.boards[0].placements);
+  await layout('Docked');
+  assert.deepEqual(await evaluate(dock), arranged);
+  assert.deepEqual(await evaluate('editor().studioLayout'), defaultLayout);
+  assert.deepEqual(await evaluate('editor().workspaces.boards[1]'), savedBoard.boards[1]);
+  await layout('Floating');
+  console.log('Live docking, resize and restoration of both arrangements passed.');
   await choose('');
   await measure('docked');
   await choose('rf-survey');
@@ -221,26 +306,64 @@ try {
   await waitFor('editor().nodes.length>0');
   await waitFor(current + '?.state==="running"');
   await waitFor(ready);
-  await waitFor(rect + '.x===49');
+  await waitFor(rect + '.x===64');
   await choose('interference');
   await waitFor('hub.diagnostics().length===3');
   await choose('rf-survey');
   await click('AM sidebands');
-  for (let i=0; i<12; i++) await click('Duplicate');
+  for (let i=0; i<12; i++) await click('Create independent copy');
   await command('application');
   await waitFor('hub.diagnostics().find(r=>r.streamId==="spectrum").consumers.length===14');
   await measure('18 instruments');
   await command('workspace');
-  await click('+ New');
-  await waitFor('editor().workspaces.boards.length===3');
-  await evaluate('document.querySelector(".instrument-nav details").open=true');
-  await click('+ Number');
+  await createTab('docked');
+  await waitFor('editor().workspaces.boards[2]?.mode==="docked"');
+  const instrumentCount = 'document.querySelectorAll("[data-instrument]").length';
+  assert.equal(await evaluate(instrumentCount), 0);
+  const untouched = await evaluate('editor().workspaces.boards.slice(0,2)');
+  await layout('Populate tab…');
+  await waitFor(instrumentCount + '===18');
+  await layout('Hide all on tab');
+  await waitFor(instrumentCount + '===0');
+  assert.equal(await evaluate('editor().studioPanels.length'), 18);
+  assert.deepEqual(await evaluate('editor().workspaces.boards.slice(0,2)'), untouched);
+  await createTab('floating');
+  await waitFor('editor().workspaces.boards[3]?.mode==="floating"');
+  assert.equal(await evaluate(instrumentCount), 0);
+  await layout('Populate tab…');
+  await waitFor(instrumentCount + '===18');
+  assert.equal(await evaluate('editor().workspaces.boards[2].placements.every(p=>p.hidden)'), true);
+  const libraryDrop = (key, selector) => evaluate(`(() => {
+    const from = document.querySelector('[data-library="' + ${JSON.stringify(key)} + '"]');
+    const to = document.querySelector(${JSON.stringify(selector)});
+    const rect = to.getBoundingClientRect();
+    const init = { bubbles:true, cancelable:true, dataTransfer:new DataTransfer(),
+      clientX:rect.left+64, clientY:rect.top+16 };
+    from.dispatchEvent(new DragEvent('dragstart', init));
+    to.dispatchEvent(new DragEvent('dragover', init));
+    to.dispatchEvent(new DragEvent('drop', init));
+  })()`);
+  await click('+ Add Instrument');
+  await libraryDrop('number', '.instrument-viewport');
+  await click('Add control');
   await waitFor('editor().studioPanels.length===19');
-  await click('+ Slider');
+  assert.equal(await evaluate('editor().workspaces.boards[3].placements.at(-1).x'),64);
+  await layout('Docked');
+  await click('+ Add Instrument');
+  await libraryDrop('view:builtin.spectrum', '[data-instrument=spectrum]');
+  await waitFor('document.querySelector("dialog[open] select")?.value==="persistence"');
+  await click('Cancel');
+  assert.equal(await evaluate('editor().studioPanels.length'),19);
+  await libraryDrop('slider', '[data-instrument=spectrum]');
+  await click('Add control');
   await waitFor('editor().studioPanels.length===20');
+  assert.equal(await evaluate('!!document.querySelector(".library-edge")'),false);
+  assert(await evaluate('editor().workspaces.boards[3].dockedLayout.activePanelId===editor().studioPanels.at(-1).id'));
+  await layout('Floating');
   await command('save');
   const saved = JSON.parse(await evaluate('rfFile.getFile().then(file=>file.text())'));
-  assert.equal(saved.metadata.studio.workspaces.boards.length,3);
+  assert.equal(saved.metadata.studio.workspaces.boards.length,4);
+  assert.equal(saved.metadata.studio.panels.at(-1).visible,false);
   assert.equal(saved.metadata.studio.panels.at(-1).widgets[0].inputKind,'slider');
   assert.equal(submissions,1);
   assert.equal(await evaluate(current+'.executionId'),session.executionId);
@@ -248,13 +371,42 @@ try {
   await waitFor('hub.diagnostics().length===0');
   console.log('No resubmission. Released all subscriptions.');
   await command('open');
-  await waitFor('editor().workspaces?.boards.length===3 && editor().studioPanels.length===20');
+  await waitFor('editor().workspaces?.boards.length===4 && editor().studioPanels.length===20');
   await command('workspace');
   await choose('rf-survey');
-  await waitFor(rect+'.x===49');
+  await waitFor(rect+'.x===64');
+  await layout('Docked');
+  assert.deepEqual(await evaluate(dock), saved.metadata.studio.workspaces.boards[0].dockedLayout);
+  await choose('');
+  await layout('Floating');
+  await waitFor('editor().workspaces.version===2');
+  await layout('Docked');
+  assert.deepEqual(await evaluate('editor().workspaces.boards[0].dockedLayout'), saved.metadata.studio.layout);
+  await createTab('docked');
+  await waitFor('document.querySelector("[data-workspace][aria-selected=true]")?.innerText.startsWith("Tab ")');
+  assert(await evaluate('document.body.innerText.toLowerCase().includes("other saved instruments")'));
+  await click('+ Add Instrument');
+  assert.equal(await evaluate('document.querySelectorAll(".instrument-library [data-library]:disabled").length'), 0);
+  assert.equal(await evaluate('document.querySelectorAll(\'[data-library="view:builtin.audio"]\').length'), 0);
+  await evaluate('document.querySelector("[data-library=new-panel]").click()');
+  const checks = 'document.querySelectorAll(\'.panel-builder input[type="checkbox"]\')';
+  await waitFor(checks + '.length >= 3');
+  await evaluate(checks + '[0].click()');
+  await evaluate(checks + '[1].click()');
+  await click('Create panel');
+  const created = 'editor().studioPanels.at(-1)';
+  await waitFor(created + '.widgets?.length===2');
+  const id = await evaluate(created + '.id');
+  await click('Add controls…');
+  await waitFor(checks + '.length > 0');
+  await evaluate(checks + '[0].click()');
+  await click('Add controls');
+  await waitFor(created + '.widgets.length===3');
+  assert.equal(await evaluate('editor().studioPanels.length'), 21);
+  assert.equal(await evaluate('editor().workspaces.boards.filter(b=>b.placements.some(p=>p.panelId===' + JSON.stringify(id) + ')).length'), 1);
   console.log('Renderer diagnostics', client.browserErrors, await evaluate('observerErrors'));
   assert.deepEqual(client.browserErrors,[]);
-  console.log('Reopened saved workspaces and controls. No renderer errors.');
+  console.log('Reopened saved tabs and added grouped controls. No renderer errors.');
 } catch (error) {
   if (client) console.error(await client.evaluate('[document.body?.innerText.slice(-1100),window.hub?.diagnostics().map(s=>[s.streamId,s.received,s.consumers.length])]'),client.browserErrors);
   throw error;

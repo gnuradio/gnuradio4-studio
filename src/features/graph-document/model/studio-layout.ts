@@ -34,9 +34,8 @@ export function normalizeStudioLayoutNode(
     return node;
   }
 
-  const normalizedChildren = node.children
-    .map((child) => normalizeStudioLayoutNode(child, allowedPanelIds))
-    .filter((child): child is StudioLayoutNode => child !== null);
+  const mapped = node.children.map(child => normalizeStudioLayoutNode(child, allowedPanelIds));
+  const normalizedChildren = mapped.filter((child): child is StudioLayoutNode => child !== null);
 
   if (normalizedChildren.length === 0) {
     return null;
@@ -48,14 +47,14 @@ export function normalizeStudioLayoutNode(
 
   const hasValidSizes =
     node.sizes !== undefined &&
-    node.sizes.length === normalizedChildren.length &&
+    node.sizes.length === node.children.length &&
     node.sizes.every((size) => isPositiveFinite(size));
 
   return {
     kind: 'split',
     direction: node.direction,
     children: normalizedChildren,
-    sizes: hasValidSizes ? node.sizes : undefined,
+    sizes: hasValidSizes ? node.sizes?.filter((_, index) => mapped[index] !== null) : undefined,
   };
 }
 

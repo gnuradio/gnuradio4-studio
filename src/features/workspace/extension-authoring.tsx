@@ -1,30 +1,10 @@
-import { useState } from 'react';
-import type { BindingDeclaration } from '../../../sdk/extension';
-import type { StudioDataPanelSpec, SavedPanelBinding, StudioPanelSpec } from '../graph-document/model/studio-workspace';
+import { compatibleChoices, selfBound } from './library-sources';
+import { useState, type ReactNode } from 'react';
+import type { StudioDataPanelSpec, SavedPanelBinding } from '../graph-document/model/studio-workspace';
 import { resolveBinding, type BindingGraph } from '../application/runtime/named-bindings';
-import { panelExtension, panelExtensions, type ExtensionDefinition } from './model/panel-extensions';
+import { panelExtensions, type ExtensionDefinition } from './model/panel-extensions';
 
 const select = 'rounded border border-slate-600 bg-slate-950 px-2 py-1 text-sm';
-
-function compatibleChoices(graph: BindingGraph, spec: BindingDeclaration) {
-  const rows: { label: string; target: SavedPanelBinding }[] = [];
-  if (spec.kind === 'variable') {
-    for (const variable of graph.variables) {
-      rows.push({ label: variable.name, target: { kind: 'variable', variableId: variable.id } });
-    }
-  } else {
-    for (const node of graph.nodes) {
-      if (spec.kind === 'measurement') {
-        rows.push({ label: node.id, target: { kind: 'measurement', nodeId: node.id } });
-      } else {
-        for (const field of node.parameters) {
-          rows.push({ label: node.id + ' · ' + field.label, target: { kind: 'parameter', nodeId: node.id, name: field.name } });
-        }
-      }
-    }
-  }
-  return rows.filter(row => resolveBinding(graph, spec, row.target));
-}
 
 type Edit = {
   definition: ExtensionDefinition;
@@ -32,21 +12,43 @@ type Edit = {
   original?: StudioDataPanelSpec;
 };
 
-function BindingForm({ edit, graph, onSave, onClose }: {
+function fieldLabel(name: string) {
+  return name.replace(/_/g, ' ').replace(/\bdb\b/gi, 'dB').replace(/\b(eq|q)\b/gi, token => token.toUpperCase()).replace(/^./, first => first.toUpperCase());
+}
+
+export function BindingForm({ edit, graph, owners, onSave, onClose }: {
+  owners?: BindingGraph['nodes'];
   edit: Edit;
   graph: BindingGraph;
-  onSave(bindings: Record<string, SavedPanelBinding>): void;
+  onSave(bindings: Record<string, SavedPanelBinding>, owner: string): void;
   onClose(): void;
 }) {
-  const { definition: view, nodeId, original } = edit;
+  const { definition: view, original } = edit;
+  const [chosen, choose] = useState(edit.nodeId);
+  const nodeId = owners ? chosen : edit.nodeId;
   const [bindings, setBindings] = useState(original?.bindings ?? {});
-  let complete = true;
-  const rows = Object.entries(view.bindings).map(([name, spec]) => {
+  let complete = !owners || owners.some(node => node.id === nodeId);
+  const automatic: ReactNode[] = [];
+  const required: ReactNode[] = [];
+  const optional: ReactNode[] = [];
+  let incompatible = false;
+  for (const [name, spec] of Object.entries(view.bindings)) {
     const fixed = spec.kind === 'measurement' && spec.self ? spec.format : spec.kind === 'parameter' && spec.self;
     const target = bindings[name];
     const valid = resolveBinding(graph, spec, target, nodeId);
     if (!spec.optional && !valid) complete = false;
-    const options = fixed ? [] : compatibleChoices(graph, spec);
+    const description = spec.kind === 'measurement' ? spec.format : [spec.type ?? spec.kind, spec.access].join(' · ');
+    if (fixed) {
+      if (!valid && !spec.optional) incompatible = true;
+      if (valid || !spec.optional) automatic.push(
+        <div key={name} title={description}>
+          <dt>{fieldLabel(name)}</dt><dd>{valid ? nodeId + '.' + fixed : 'Unavailable'}</dd>
+        </div>,
+      );
+      continue;
+    }
+    const options = compatibleChoices(graph, spec);
+    if (spec.optional && !options.length && !target) continue;
     const index = options.findIndex(row => {
       const item = row.target;
       if (!target || item.kind !== target.kind) return false;
@@ -54,66 +56,84 @@ function BindingForm({ edit, graph, onSave, onClose }: {
       if (target.kind === 'variable' || item.nodeId !== target.nodeId) return false;
       return item.kind !== 'parameter' || target.kind === 'parameter' && item.name === target.name;
     });
-    return <label key={name} className="flex items-center justify-between gap-4">
-      <span>{name} · {spec.kind === 'measurement' ? spec.format : (spec.type ?? spec.kind) + ' · ' + spec.access}
-        {spec.optional ? ' (optional)' : ''}</span>
-      {fixed ? <span>{nodeId}.{fixed}{!valid && ' · incompatible'}</span> :
-        <select className={select} aria-label={name} value={index} onChange={event => {
+    const group = spec.optional ? optional : required;
+    group.push(
+      <label key={name}>
+        <span title={description}>{fieldLabel(name)}{spec.optional && <small>Optional</small>}</span>
+        <select aria-label={name} value={target && index < 0 ? -2 : index} onChange={event => {
           const choice = options[Number(event.target.value)];
           const next = { ...bindings };
           if (choice) next[name] = choice.target;
           else delete next[name];
           setBindings(next);
         }}>
-          <option value="-1">{target && !valid ? 'Saved target unavailable' : options.length ? 'Choose target' : 'No compatible target'}</option>
+          {target && index < 0 && <option disabled value="-2">Saved target unavailable</option>}
+          <option value="-1">{spec.optional ? 'None' : options.length ? 'Choose source' : 'No compatible source'}</option>
           {options.map(({ label }, id) => <option key={id} value={id}>{label}</option>)}
-        </select>}
-    </label>;
-  });
-  return <dialog ref={element => { if (element && !element.open) element.showModal(); }} onCancel={onClose}
-    className="min-w-96 max-w-[94vw] rounded-lg border border-slate-600 bg-slate-900 p-5 text-sm text-slate-100 backdrop:bg-black/60">
-    <form className="flex flex-col gap-4" onSubmit={event => {
+        </select>
+      </label>,
+    );
+  }
+  const single = !owners || (owners.length === 1 && owners[0].id === nodeId);
+  const action = original ? 'Save connections' : owners ? 'Add instrument' : view.blockTypes ? 'Open editor' : 'Add panel';
+  return <dialog ref={element => {
+    if (!element || element.open) return;
+    element.showModal();
+    element.querySelector<HTMLElement>('select, summary')?.focus();
+  }} onCancel={onClose}
+    aria-label={view.title} className="instrument-dialog binding-dialog">
+    <form onSubmit={event => {
       event.preventDefault();
-      if (complete) onSave(bindings);
+      if (complete) onSave(bindings, nodeId);
     }}>
-      <header><h2 className="text-base font-semibold">{view.title}{nodeId && ' · ' + nodeId}</h2>
-        <p className="text-xs text-slate-300">{view.key}</p></header>
-      {rows}
-      <footer className="flex justify-end gap-2">
-        <button className={select} type="button" onClick={onClose}>Cancel</button>
-        <button className={select + ' disabled:opacity-40'} disabled={!complete}>
-          {original ? 'Save bindings' : view.blockTypes ? 'Open editor' : 'Add panel'}
-        </button>
+      <header>
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7"
+          strokeLinecap="round" aria-hidden="true">
+          <path d="M5 3v4m0 5v9M12 3v10m0 5v3M19 3v2m0 5v11" />
+          <circle cx="5" cy="9.5" r="2.5" /><circle cx="12" cy="15.5" r="2.5" /><circle cx="19" cy="7.5" r="2.5" />
+        </svg>
+        <h3 title={view.key}>{view.title}</h3>
+      </header>
+      <div className="binding-fields">
+        {single ? nodeId && <div className="binding-owner"><span>Block</span><strong>{nodeId}</strong></div> :
+          <label>Block
+            <select aria-label="Graph block" value={nodeId} onChange={event => choose(event.target.value)}>
+              {!owners.length && <option value="">No compatible block</option>}
+              {owners.map(node => <option key={node.id} value={node.id}>{node.id}</option>)}
+            </select>
+          </label>}
+        {required}
+        {optional}
+        {automatic.length > 0 && <details open={incompatible || undefined}>
+          <summary>{incompatible ? 'Check automatic bindings' :
+            automatic.length + (automatic.length === 1 ? ' automatic binding' : ' automatic bindings')}</summary>
+          <dl>{automatic}</dl>
+        </details>}
+      </div>
+      <footer>
+        <button type="button" onClick={onClose}>Cancel</button>
+        <button type="submit" disabled={!complete}>{action}</button>
       </footer>
     </form>
   </dialog>;
 }
 
-export function ExtensionAuthoring({ graph, selectedId, panels, onSave }: {
+export function ExtensionAuthoring({ graph, selectedId, onSave }: {
   graph: BindingGraph;
   selectedId?: string | null;
-  panels?: StudioPanelSpec[];
   onSave(edit: Edit, bindings: Record<string, SavedPanelBinding>): void;
 }) {
   const [edit, setEdit] = useState<Edit>();
   const node = graph.nodes.find(row => row.id === selectedId);
-  const views = panels ? panelExtensions() : node ? panelExtensions(node.type) : [];
+  const views = node ? panelExtensions(node.type) : [];
   function open(definition: ExtensionDefinition) {
     const nodeId = node?.id ?? '';
-    const fields = Object.values(definition.bindings);
-    // Optional rack meters must not turn opening a block into a setup wizard.
-    if (nodeId && fields.every(field => field.optional ||
-        (field.kind !== 'variable' && field.self && resolveBinding(graph, field, undefined, nodeId)))) {
+    if (nodeId && selfBound(graph, definition, nodeId)) {
       onSave({ definition, nodeId }, {});
     } else setEdit({ definition, nodeId });
   }
-  const existing = (panels ?? []).flatMap(panel => {
-    if (panel.kind === 'control' || !panel.bindings) return [];
-    const definition = panelExtension(panel.visualizationId);
-    return definition ? [{ definition, nodeId: panel.nodeId, original: panel }] : [];
-  });
-  const caption = panels ? 'Add application panel' : 'Open Custom Editor';
-  if (!views.length && !existing.length && !edit) return null;
+  const caption = 'Open Custom Editor';
+  if (!views.length && !edit) return null;
   return <div className="flex flex-wrap items-center gap-2 text-sm">
     {views.length === 1 && <button className={select} title={views[0].key} onClick={() =>
       open(views[0])}>{caption} · {views[0].title}</button>}
@@ -123,13 +143,6 @@ export function ExtensionAuthoring({ graph, selectedId, panels, onSave }: {
     }}>
       <option value="">{caption}…</option>
       {views.map(view => <option key={view.key} value={view.key}>{view.title} · {view.key}</option>)}
-    </select>}
-    {existing.length > 0 && <select aria-label="Edit panel bindings" className={select} value="" onChange={event =>
-      setEdit(existing.find(row => row.original.id === event.target.value))}>
-      <option value="">Edit panel bindings…</option>
-      {existing.map(row => <option key={row.original.id} value={row.original.id}>
-        {row.original.title ?? row.definition.title} · {row.nodeId || row.original.id}
-      </option>)}
     </select>}
     {edit && <BindingForm graph={graph} edit={edit} onClose={() => setEdit(undefined)} onSave={bindings => {
       onSave(edit, bindings);

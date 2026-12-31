@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { createPortal } from 'react-dom';
+import { InstrumentTools } from '../../../../components/instrument-pane';
+import { useContext, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { PlotAdapterSwitch } from '../adapters/plot-adapter-switch';
 import type { PlotAxisMode, PlotDataFrame, PlotRuntimeBinding, PlotViewSpec } from '../model/types';
 import { derivePlotVisibleState, hasRenderableImage, hasRenderableSeries } from './plot-visible-state';
@@ -224,22 +226,26 @@ export function PlotSurface({
     setContextMenu(null);
   };
 
+  const tools = useContext(InstrumentTools);
+  const toolbar = (
+    <div className="plot-toolbar flex h-6 shrink-0 items-center gap-1 px-1 text-xs">
+      {!tools && <span className="min-w-0 flex-1 truncate font-semibold" title={spec.title}>{spec.title}</span>}
+      <span role="status">{isPaused ? 'Paused' : stale ? 'Stale' : ''}</span>
+      <button type="button" className="px-1 hover:underline" aria-expanded={!diagnosticsCollapsed}
+        aria-label={diagnosticsCollapsed ? 'Expand diagnostics' : 'Collapse diagnostics'}
+        onClick={() => setDiagnosticsCollapsed(value => !value)}>Info</button>
+      <button type="button" className="px-1 font-bold" aria-label="Plot actions" title="Plot actions"
+        aria-expanded={!!contextMenu} onPointerDown={e => e.stopPropagation()}
+        onClick={() => setContextMenu(contextMenu ? null : { x: Math.max(0, size.width - 194), y: tools ? 0 : 24 })}>•••</button>
+    </div>
+  );
   return (
     <div className="relative flex h-full w-full min-h-0 min-w-0 flex-col" onContextMenu={openContextMenu}
       onKeyDown={event => {
         if (event.key === 'Escape') setDiagnosticsCollapsed(true);
         if (navigation && event.key === 'Home') { event.preventDefault(); resetView(); }
       }}>
-      <div className="plot-toolbar flex h-7 shrink-0 items-center gap-2 px-2 text-xs">
-        <span className="min-w-0 flex-1 truncate font-semibold" title={spec.title}>{spec.title}</span>
-        <span role="status">{isPaused ? 'Paused' : stale ? 'Stale' : ''}</span>
-        <button type="button" className="px-1 hover:underline" aria-expanded={!diagnosticsCollapsed}
-          aria-label={diagnosticsCollapsed ? 'Expand diagnostics' : 'Collapse diagnostics'}
-          onClick={() => setDiagnosticsCollapsed(value => !value)}>Info</button>
-        <button type="button" className="px-1 font-bold" aria-label="Plot actions" title="Plot actions"
-          aria-expanded={!!contextMenu} onPointerDown={e => e.stopPropagation()}
-          onClick={() => setContextMenu(contextMenu ? null : { x: Math.max(0, size.width - 194), y: 28 })}>•••</button>
-      </div>
+      {tools ? createPortal(toolbar, tools) : toolbar}
       <div ref={hostRef} className="relative min-h-0 flex-1">
       {showAdapter ? (
         <PlotAdapterSwitch

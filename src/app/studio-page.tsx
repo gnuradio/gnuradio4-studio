@@ -1,3 +1,4 @@
+import { place } from '../features/graph-document/model/placement';
 import { executeStudioCommand, hasDesktopMenus } from '../lib/commands/studio-commands';
 import { useDesktopCommands, useStudioCommands } from '../lib/commands/use-studio-commands';
 import { DesktopStatusBarContent } from '../components/desktop-status-bar';
@@ -14,6 +15,7 @@ import { editorNodeIdentity } from '../features/graph-editor/model/types';
 import { useRuntimePlotSettings } from '../features/application/plotting/use-runtime-plot-settings';
 import { OwnedDisplay } from '../features/application/runtime/owned-display';
 import { ParameterInstrument } from '../features/workspace/parameter-instrument';
+import { editorPanel, visualizationPanel } from '../features/workspace/library-sources';
 import { Instruments } from '../features/workspace/instrument-workspace';
 import { useAudioSessionStore } from '../features/application/audio/audio-session-store';
 import { VariablesView } from '../features/variables/variables-view';
@@ -45,12 +47,6 @@ import { useBlockCatalogQuery } from '../features/block-catalog/hooks/use-block-
 import { BlockPropertiesModal } from '../features/block-properties/block-properties-modal';
 import { resolveControlPanelWidgetBindings } from '../features/control-panels/control-panel-binding-resolution';
 import { graphDocumentFromEditor } from '../features/graph-document/model/fromEditor';
-import {
-  applySplitDropToLayout,
-  applySplitSizesToLayout,
-  type SplitDropPosition,
-  type SplitNodePath,
-} from '../features/graph-document/model/studio-layout';
 import { GraphEditorPanel } from '../features/graph-editor/graph-editor-panel';
 import { GraphTabsBar } from '../features/graph-tabs/components/graph-tabs-bar';
 import { useGraphTabsStore, type EditorSnapshot } from '../features/graph-tabs/store/graphTabsStore';
@@ -74,14 +70,12 @@ import type { RuntimeSettingsObject } from '../lib/api/block-settings';
 import { keepEditor, type BlockEditor } from '../features/workspace/editor-windows';
 import { useInstrumentWindows } from '../features/workspace/instrument-windows';
 import { ExtensionAuthoring } from '../features/workspace/extension-authoring';
-import { VisualizationAuthoring } from '../features/workspace/visualization-authoring';
-import { WorkspaceView, type WorkspacePanelViewModel } from '../features/workspace/workspace-view';
+import type { WorkspacePanelViewModel } from '../features/workspace/workspace-view';
 import { resolveGraphPorts } from '../features/ports/model/resolveGraphPorts';
 import { resolveGraphVariables } from '../features/variables/model/resolveGraphVariables';
 import { buildEffectiveRenderedStudioLayout, shouldShowPanelInRenderedLayout } from '../features/workspace/model/layout';
 import { buildDisambiguatedPanelTitles } from '../features/workspace/model/panel-titles';
 import {
-  addEmptyControlPanelToPanels,
   addControlWidgetToPanels,
   buildControlWidgetDraft,
   renameControlPanelTitle,
@@ -123,13 +117,13 @@ import { RecentDocumentsMenu } from '../features/document-file/recent-documents-
 import { useRecentDocuments } from '../features/document-file/use-recent-documents';
 
 type ConnectionStatus = 'idle' | 'loading' | 'connected' | 'error';
-const centerViews = [
-  { id: 'graph', label: 'Graph' },
-  { id: 'variables', label: 'Variables' },
-  { id: 'workspace', label: 'Design' },
-  { id: 'application', label: 'Operate' },
+const studioViews = [
+  { command: 'graph', label: 'Graph', title: undefined },
+  { command: 'variables', label: 'Variables', title: undefined },
+  { command: 'workspace', label: 'Design', title: 'Layout Editor' },
+  { command: 'application', label: 'Operate', title: 'In-app' },
 ] as const;
-type CenterViewMode = typeof centerViews[number]['id'];
+type CenterViewMode = typeof studioViews[number]['command'];
 type LaunchableApplicationMode = Extract<ApplicationMode, 'new_tab' | 'popout'>;
 type PendingDestructiveAction = { type: 'close-tab'; tabId: string } | null;
 
@@ -275,7 +269,7 @@ export function StudioPage() {
   const nodes = useEditorStore((state) => state.nodes);
   const edges = useEditorStore((state) => state.edges);
   const replaceGraph = useEditorStore((state) => state.replaceGraph);
-  const setStudioLayout = useEditorStore((state) => state.setStudioLayout);
+
   const setStudioPanels = useEditorStore((state) => state.setStudioPanels);
   const setStudioPlotPalettes = useEditorStore((state) => state.setStudioPlotPalettes);
 
@@ -655,11 +649,20 @@ export function StudioPage() {
     if (editor && (!editorNode || editor.tab !== activeTabId)) setEditor(undefined);
   }, [activeTabId, editor, editorNode]);
   function persistPanel(panel: StudioDataPanelSpec) {
-    const panels = studioPanels.some(row => row.id === panel.id)
-      ? studioPanels.map(row => row.id === panel.id ? panel : row)
-      : [...studioPanels, panel];
-    setStudioPanels(panels);
-    setStudioLayout(buildEffectiveRenderedStudioLayout(studioLayout, panels.filter(shouldShowPanelInRenderedLayout)));
+    const board = workspaces?.boards.find(b => b.id === workspaces.active);
+    const matches = studioPanels.filter(p => p.kind !== 'control' && p.bindings &&
+      p.nodeId === panel.nodeId && p.visualizationId === panel.visualizationId);
+    const existing = matches.find(p => board ? board.placements.some(row => row.panelId === p.id && !row.hidden)
+      : p.visible) ?? matches[0];
+    if (!existing) setStudioPanels([...studioPanels, panel]);
+    else if (board && workspaces) {
+      if (!board.placements.some(row => row.panelId === existing.id && !row.hidden)) {
+        useEditorStore.setState({ workspaces: { ...workspaces, boards: workspaces.boards.map(row =>
+          row === board ? place(row, existing.id) : row) } });
+      }
+    } else if (!existing.visible) {
+      setStudioPanels(studioPanels.map(p => p === existing ? { ...p, visible: true } : p));
+    }
     setActiveCenterView('workspace');
   }
 
@@ -720,7 +723,7 @@ export function StudioPage() {
         <button type="button" className="rounded border px-3 py-1" onClick={() => {
           persistPanel({ ...editor.panel, id: allocateWorkspaceId('panel', studioPanels) });
           setEditor(undefined);
-        }}>Add to layout</button>
+        }} title="Reuse the saved editor and its connections when available">Add to current tab</button>
         <button type="button" onClick={() => setEditor(undefined)} className="rounded border px-3 py-1">Close editor</button>
       </header>
       <div className="min-h-0 flex-1">
@@ -728,22 +731,16 @@ export function StudioPage() {
       </div>
     </section>;
   }
-  const authoring = (layout: boolean) => <ExtensionAuthoring
+  const authoring = <ExtensionAuthoring
     key={activeTabId + ':' + activeTab?.document.internalDocumentId}
     graph={extensionGraph(activeRuntimeContext?.session, variableTargetsKnown)}
-    panels={layout ? studioPanels : undefined} selectedId={layout ? undefined : selectedNodeId}
-    onSave={({ definition, nodeId, original }, bindings) => {
-      const panel: StudioDataPanelSpec = original ? { ...original, bindings } : {
-        id: allocateWorkspaceId('panel', studioPanels), kind: 'visualization', visible: true,
-        previewOnCanvas: false, nodeId, bindings, visualizationId: definition.key,
-        title: definition.title + (nodeId ? ' · ' + nodeId : ''),
-      };
-      if (!layout && !original && activeTabId) {
+    selectedId={selectedNodeId}
+    onSave={({ definition, nodeId }, bindings) => {
+      const panel = editorPanel(studioPanels, definition, nodeId, bindings);
+      if (activeTabId) {
         const identity = nodes.find(node => node.instanceId === nodeId)?.[editorNodeIdentity];
         if (identity) setEditor({ tab: activeTabId, identity, panel });
-        return;
       }
-      persistPanel(panel);
     }}
   />;
 
@@ -999,7 +996,7 @@ export function StudioPage() {
     [activeDocument, capabilities],
   );
   const saveAsTooltip = useMemo(() => buildSaveAsTooltip(capabilities), [capabilities]);
-  const backendEndpointLabel = config.controlPlaneBaseUrl.replace(/^https?:\/\//, '');
+  const fileStatus = !documentError && !runError ? documentStatusMessage || undefined : undefined;
   const transportDiagnosticsTitle = [
     `Backend mode: ${config.backendMode}`,
     `Backend URL: ${config.controlPlaneBaseUrl}`,
@@ -1310,8 +1307,12 @@ export function StudioPage() {
         closeTab(previousActiveTabId);
         removeTabContext(previousActiveTabId);
       }
-      const historyWarning = await rememberDocument(result.value.documentIdentity, recent?.id);
-      setLastStatusMessage(historyWarning ?? buildOpenSuccessMessage(result.value.documentIdentity));
+      if (result.value.upgraded) {
+        setLastStatusMessage('Upgraded to version 2. Save the new copy to keep it. The original file is unchanged.');
+      } else {
+        const historyWarning = await rememberDocument(result.value.documentIdentity, recent?.id);
+        setLastStatusMessage(historyWarning ?? buildOpenSuccessMessage(result.value.documentIdentity));
+      }
       return true;
     } finally {
       setOpening(false);
@@ -1392,7 +1393,7 @@ export function StudioPage() {
       executionState: 'running',
       panelEntries: params.panelEntries,
       layout: displayLayout,
-      board: workspaces?.boards.find(row => row.id === workspaces.active),
+      workspaces,
     });
     const url = buildDisplayApplicationUrl(snapshot.launchId);
     const target = params.mode === 'new_tab' ? '_blank' : `gr4-studio-app-${snapshot.launchId}`;
@@ -1518,37 +1519,6 @@ export function StudioPage() {
         variableTargetsKnown: Boolean(sameSession && displayContent && linked.submittedNodeIdentities),
       }).filter((entry) => shouldShowPanelInRenderedLayout(entry.panel)),
     });
-  };
-
-  const applyLayoutEditorSplitDrop = (
-    draggedPanelId: string,
-    targetPanelId: string,
-    position: SplitDropPosition,
-  ) => {
-    const nextLayout = applySplitDropToLayout(
-      workspaceLayout,
-      draggedPanelId,
-      targetPanelId,
-      position,
-      renderedWorkspacePanelEntries.map((entry) => entry.panel.id),
-    );
-    setStudioLayout(nextLayout);
-  };
-
-  const applyLayoutEditorSplitSizes = (splitPath: SplitNodePath, sizes: number[]) => {
-    const nextLayout = applySplitSizesToLayout(
-      workspaceLayout,
-      splitPath,
-      sizes,
-      renderedWorkspacePanelEntries.map((entry) => entry.panel.id),
-    );
-    setStudioLayout(nextLayout);
-  };
-
-  const createEmptyControlPanel = () => {
-    const result = addEmptyControlPanelToPanels(studioPanels);
-    setStudioPanels(result.panels);
-    setStudioLayout(buildEffectiveRenderedStudioLayout(studioLayout, result.panels));
   };
 
   const renameControlPanel = (panelId: string, title: string) => {
@@ -1749,7 +1719,8 @@ export function StudioPage() {
             Save As...
           </button>
         </div>
-        <div className="ml-auto flex min-w-0 max-w-full items-center gap-3 text-xs text-slate-300">
+        <span role="status" title={fileStatus} className="ml-auto min-w-0 truncate text-xs text-slate-300">{fileStatus}</span>
+        <div className="flex min-w-0 max-w-full items-center gap-3 text-xs text-slate-300">
           {isControlPlaneWasmEnabled() ? (
             <WasmBackendPill />
           ) : (
@@ -1757,7 +1728,7 @@ export function StudioPage() {
               className="truncate"
               title={transportDiagnosticsTitle}
             >
-              {backendEndpointLabel}
+              Backend
             </span>
           )}
           <StatusBadge status={connectionStatus} />
@@ -1775,6 +1746,94 @@ export function StudioPage() {
         canCreate={commandsAvailable}
       />
 
+      <div className="flex min-h-9 shrink-0 flex-wrap items-center gap-x-2 border-b border-border bg-panel pl-1 pr-2"
+        onKeyDown={handleNavigationKey}>
+        <div ref={workspaceNav.viewport} className="navigation-scroll max-w-full" onWheel={scrollHorizontally}>
+          <nav aria-label="Workspace views" className="view-navigation">
+            {studioViews.map(({ command, label, title }) => {
+              if (command === 'application' && applicationMode !== 'in_app') return null;
+              const active = activeCenterView === command;
+              return (
+                <button
+                  key={command}
+                  ref={active ? workspaceNav.current : null}
+                  type="button"
+                  title={title}
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => executeStudioCommand(command)}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+        {activeCenterView === 'graph' && selectedNodeId && commandsAvailable && (
+          <div className="flex min-h-8 min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:thin] [&>div]:shrink-0">
+            {authoring}
+            <ParameterInstrument selectedId={selectedNodeId} graph={extensionGraph()} added={() => setActiveCenterView('workspace')} />
+          </div>
+        )}
+        <div role="group" aria-label="Execution" className="ml-auto flex max-w-full items-center gap-2">
+          {runtimeView && activeTabId && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="toolbar-status mr-2 capitalize" data-runtime-status={runtimeView.executionState} aria-live="polite">
+                {runtimeView.executionState}
+              </span>
+              <button
+                type="button"
+                onClick={() => executeStudioCommand('run')}
+                disabled={!canRun}
+                data-resolved-block-details={blockDetailsByType.size}
+                aria-label="Run"
+                title={runButtonTitle(runtimeView.runIntent)}
+                className="toolbar-button toolbar-icon text-emerald-200"
+              >
+                <svg viewBox="0 0 16 16" className="mx-auto h-3.5 w-3.5 fill-current" aria-hidden="true">
+                  <path d="M4 2.5v11l8-5.5z" />
+                </svg>
+              </button>
+              {applicationMode !== 'in_app' && (
+                <button
+                  type="button"
+                  onClick={() => executeStudioCommand('openDisplay')}
+                  disabled={!canOpenDisplay}
+                  aria-label="Open display" title="Open display"
+                  className="toolbar-button toolbar-icon text-cyan-200"
+                >
+                  <svg viewBox="0 0 16 16" className="mx-auto h-3.5 w-3.5 fill-current" aria-hidden="true">
+                    <path d="M2.5 3.5h11v7h-11zM4 12h8v1H4z" />
+                  </svg>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => executeStudioCommand('stop')}
+                disabled={!canStop}
+                aria-label="Stop" title="Stop"
+                className="toolbar-button toolbar-icon text-amber-200"
+              >
+                <svg viewBox="0 0 16 16" className="mx-auto h-3.5 w-3.5 fill-current" aria-hidden="true">
+                  <rect x="3.5" y="3.5" width="9" height="9" rx="1" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                onClick={() => executeStudioCommand('deleteSession')}
+                disabled={!canDeleteSession}
+                title="Delete session"
+                aria-label="Delete session"
+                className="toolbar-button toolbar-icon text-rose-200"
+              >
+                <svg viewBox="0 0 16 16" className="mx-auto h-3.5 w-3.5 fill-current" aria-hidden="true">
+                  <path d="M6 2.5h4l.6 1.5H13v1H3v-1h2.4zM4.5 6h7l-.6 7.3a1 1 0 0 1-1 .9H6.1a1 1 0 0 1-1-.9z" />
+                </svg>
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
       {(documentError || runError) && (
         <div role="alert" className="max-h-40 shrink-0 overflow-auto break-words border-b border-rose-900 bg-rose-950/30 px-4 py-2 text-sm text-rose-200">
           {documentError && <p>{documentError}</p>}
@@ -1787,7 +1846,7 @@ export function StudioPage() {
           {recoveryArchive.length > 0 && (
             <details>
               <summary className="cursor-pointer underline">Download unrestored graphs ({recoveryArchive.length})</summary>
-              <p>For each version 1 graph, run <code>npm run migrate:graph -- recovered-1.gr4s converted.gr4s</code> in a Studio source checkout. Use the downloaded filename and a new output name.</p>
+              <p>Studio could not restore these drafts automatically. Download the originals to keep or repair them.</p>
               {recoveryArchive.map(({ displayName, content }, index) => {
                 const filename = `recovered-${index + 1}.gr4s`;
                 return (
@@ -1798,11 +1857,6 @@ export function StudioPage() {
               })}
             </details>
           )}
-        </div>
-      )}
-      {!documentError && !runError && documentStatusMessage && (
-        <div className="shrink-0 border-b border-border bg-panel px-4 py-2 text-sm text-emerald-200">
-          {documentStatusMessage}
         </div>
       )}
       {showUnsupportedNotice && !capabilities.canSaveInPlace && (
@@ -1848,94 +1902,6 @@ export function StudioPage() {
         </aside>
 
         <section className="col-start-2 relative min-h-0 overflow-hidden bg-slate-950 flex flex-col">
-          <div
-            className="flex min-h-9 shrink-0 flex-wrap items-center gap-x-2 border-b border-border bg-panel pl-1 pr-2"
-            onKeyDown={handleNavigationKey}
-          >
-            <div ref={workspaceNav.viewport} className="navigation-scroll max-w-full" onWheel={scrollHorizontally}>
-              <nav aria-label="Workspace views" className="view-navigation">
-                {centerViews.map(({ id, label }) => {
-                  if (id === 'application' && applicationMode !== 'in_app') return null;
-                  const isActive = activeCenterView === id;
-                  return (
-                    <button
-                      key={id}
-                      ref={isActive ? workspaceNav.current : null}
-                      title={id === 'workspace' ? 'Layout Editor' : id === 'application' ? 'In-app' : undefined}
-                      type="button"
-                      aria-current={isActive ? 'page' : undefined}
-                      onClick={() => executeStudioCommand(id)}
-                    >
-                      {label}
-                    </button>
-                  );
-                })}
-              </nav>
-            </div>
-            {activeCenterView === 'graph' && selectedNodeId && commandsAvailable && <>
-              {authoring(false)}
-              <ParameterInstrument selectedId={selectedNodeId} graph={extensionGraph()} added={() => setActiveCenterView('workspace')} />
-            </>}
-            {runtimeView && activeTabId && (
-              <div role="group" aria-label="Execution" className="ml-auto flex items-center">
-                <span className="toolbar-status mr-2 capitalize" data-runtime-status={runtimeView.executionState} aria-live="polite">
-                  {runtimeView.executionState}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => executeStudioCommand('run')}
-                  disabled={!canRun}
-                  data-resolved-block-details={blockDetailsByType.size}
-                  aria-label="Run"
-                  title={runButtonTitle(runtimeView.runIntent)}
-                  className="toolbar-button toolbar-icon text-emerald-200"
-                >
-                  <svg viewBox="0 0 16 16" className="h-4 w-4 fill-current" aria-hidden="true">
-                    <path d="M4 2.5v11l8-5.5z" />
-                  </svg>
-                </button>
-                {applicationMode !== 'in_app' && (
-                  <button
-                    type="button"
-                    onClick={() => executeStudioCommand('openDisplay')}
-                    disabled={!canOpenDisplay}
-                    aria-label="Open display"
-                    title="Open display"
-                    className="toolbar-button toolbar-icon text-cyan-200"
-                  >
-                    <svg viewBox="0 0 16 16" className="h-4 w-4 fill-current" aria-hidden="true">
-                      <path d="M2.5 3.5h11v7h-11zM4 12h8v1H4z" />
-                    </svg>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => executeStudioCommand('stop')}
-                  disabled={!canStop}
-                  aria-label="Stop"
-                  title="Stop"
-                  className="toolbar-button toolbar-icon text-amber-200"
-                >
-                  <svg viewBox="0 0 16 16" className="h-4 w-4 fill-current" aria-hidden="true">
-                    <rect x="3.5" y="3.5" width="9" height="9" rx="1" />
-                  </svg>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => executeStudioCommand('deleteSession')}
-                  disabled={!canDeleteSession}
-                  title="Delete session"
-                  aria-label="Delete session"
-                  className="toolbar-button toolbar-icon text-rose-200"
-                >
-                  <svg viewBox="0 0 16 16" className="h-4 w-4 fill-current" aria-hidden="true">
-                    <path d="M6 2.5h4l.6 1.5H13v1H3v-1h2.4zM4.5 6h7l-.6 7.3a1 1 0 0 1-1 .9H6.1a1 1 0 0 1-1-.9z" />
-                  </svg>
-                </button>
-              </div>
-            )}
-          </div>
-
           <div className="relative min-h-0 flex-1 overflow-hidden">
             {customEditor(editor)}
             {floating.render(customEditor)}
@@ -1976,68 +1942,44 @@ export function StudioPage() {
                   onUpdateVariableValue={updateVariableValueByName}
                   design={activeCenterView === 'workspace'}
                   editPlot={setPlotStyleEditorPanelId}
-                  authoring={<>
-                    {commandsAvailable && <ParameterInstrument graph={extensionGraph()} />}
-                    {commandsAvailable && authoring(true)}
-                    <VisualizationAuthoring
-                      key={`visualization:${activeTabId}:${activeTab?.document.internalDocumentId}`}
-                      nodes={nodes.filter(node => (node.executionMode ?? 'active') === 'active')}
-                      details={blockDetailsByType}
-                      transportFor={node => String(resolvedGraphForRuntime.parametersByNodeId[node.instanceId]?.transport?.value ??
-                        node.parameters.transport?.value ??
-                        blockDetailsByType.get(node.blockTypeId)?.parameters.find(field => field.name === 'transport')?.defaultValue ?? '')}
-                      onAddContract={(node, contract) => useEditorStore.setState(state => ({
-                        nodes: state.nodes.map(current => current.instanceId === node.instanceId ? appendTransportContract(current, contract) : current),
-                      }))}
-                      onAdd={(node, view, stream, transport) => {
-                        const panel = {
-                          id: allocateWorkspaceId('panel', studioPanels), nodeId: node.instanceId, kind: view.kind,
-                          visualizationId: view.visualizationId, bindingId: view.bindingId, title: view.title,
-                          visible: true, previewOnCanvas: false,
-                        };
-                        const panels = [...studioPanels, panel];
-                        useEditorStore.setState(state => ({
-                          nodes: node.stream ? state.nodes : state.nodes.map(current => current.instanceId !== node.instanceId ? current : {
-                            ...current, stream,
-                            parameters: current.parameters.transport?.value === transport ? current.parameters : {
-                              ...current.parameters, transport: { value: transport, bindingKind: 'literal' as const },
-                            },
-                          }),
-                          studioLayout: buildEffectiveRenderedStudioLayout(studioLayout, panels.filter(shouldShowPanelInRenderedLayout)),
-                        }));
-                        setStudioPanels(panels);
-                      }}
-                    />
-                  </>}
-                  docked={(entries, detach) => (
-                    <WorkspaceView
-                      key={`${activeTabId}:${activeTab?.document.internalDocumentId}:${activeExecution}`}
-                      onDetach={detach}
-                      panelEntries={entries}
-                      layout={workspaceLayout}
-                      onSplitDrop={applyLayoutEditorSplitDrop}
-                      onSplitSizesChange={applyLayoutEditorSplitSizes}
-                      onOpenPanelPlotStyleEditor={(entry) => setPlotStyleEditorPanelId(entry.panel.id)}
-                      onVisualizationAction={(id, action) => {
-                        const original = studioPanels.find(panel => panel.id === id);
-                        if (!original || original.kind === 'control') return;
-                        const panels = action === 'remove' ? studioPanels.filter(panel => panel.id !== id)
-                          : [...studioPanels, { ...structuredClone(original), id: allocateWorkspaceId('panel', studioPanels), previewOnCanvas: false }];
-                        setStudioPanels(panels);
-                        setStudioLayout(buildEffectiveRenderedStudioLayout(studioLayout, panels.filter(shouldShowPanelInRenderedLayout)));
-                      }}
-                      onCreateControlPanel={createEmptyControlPanel}
-                      onRenameControlPanel={renameControlPanel}
-                      onUpdateControlPanelLayout={updateControlPanelLayout}
-                      onUpdateControlWidgetLabel={updateControlWidgetLabelInWorkspace}
-                      onUpdateControlWidgetInputKind={updateControlWidgetInputKindInWorkspace}
-                      onUpdateControlWidgetSliderConfig={updateControlWidgetSliderConfigInWorkspace}
-                      onMoveControlWidget={moveControlWidgetInWorkspace}
-                      onRemoveControlWidget={removeControlWidgetInWorkspace}
-                      onMoveControlWidgetToPanel={moveControlWidgetToPanelInWorkspace}
-                      onUpdateVariableValue={updateVariableValueByName}
-                    />
-                  )}
+                  library={activeCenterView === 'workspace' && commandsAvailable ? {
+                    graph: extensionGraph(activeRuntimeContext?.session, variableTargetsKnown),
+                    nodes: nodes.filter(node => (node.executionMode ?? 'active') === 'active'),
+                    details: blockDetailsByType,
+                    transportFor: node => String(resolvedGraphForRuntime.parametersByNodeId[node.instanceId]?.transport?.value ??
+                      node.parameters.transport?.value ??
+                      blockDetailsByType.get(node.blockTypeId)?.parameters.find(field => field.name === 'transport')?.defaultValue ?? ''),
+                    graphEditable: !activeRuntimeContext?.busy && (!activeRuntimeContext?.sessionId || activeRuntimeContext.session?.state === 'stopped'),
+                    onAddContract: (node, contract) => useEditorStore.setState(state => ({
+                      nodes: state.nodes.map(current => current.instanceId === node.instanceId ? appendTransportContract(current, contract) : current),
+                    })),
+                    addVisualization: (node, view, stream, transport) => {
+                      const panel = visualizationPanel(studioPanels, node, view);
+                      if (!node.stream) useEditorStore.setState(state => ({
+                        nodes: state.nodes.map(current => current.instanceId !== node.instanceId ? current : {
+                          ...current, stream,
+                          parameters: current.parameters.transport?.value === transport ? current.parameters : {
+                            ...current.parameters, transport: { value: transport, bindingKind: 'literal' as const },
+                          },
+                        }),
+                      }));
+                      setStudioPanels([...studioPanels, panel]);
+                      return panel.id;
+                    },
+                  } : undefined}
+                  renameControlPanel={renameControlPanel}
+                  editControls={activeCenterView === 'workspace' ? panelId => ({
+                    panelId, isEditable: true,
+                    controlPanelOptions: studioPanels.flatMap(panel => panel.kind === 'control'
+                      ? [{ id: panel.id, title: panel.title, widgetCount: panel.widgets.length }] : []),
+                    onWidgetLayoutChange: layout => updateControlPanelLayout(panelId, layout),
+                    onUpdateWidgetLabel: updateControlWidgetLabelInWorkspace,
+                    onUpdateWidgetInputKind: updateControlWidgetInputKindInWorkspace,
+                    onUpdateWidgetSliderConfig: updateControlWidgetSliderConfigInWorkspace,
+                    onMoveWidget: moveControlWidgetInWorkspace,
+                    onRemoveWidget: removeControlWidgetInWorkspace,
+                    onMoveWidgetToPanel: moveControlWidgetToPanelInWorkspace,
+                  }) : undefined}
                 />
               </OwnedDisplay>
             )}
@@ -2071,7 +2013,7 @@ export function StudioPage() {
       </main>
 
       <BackendConsoleDrawer statusContent={desktopMenus ? (
-        <DesktopStatusBarContent backendMode={config.backendMode} controlPlaneBaseUrl={config.controlPlaneBaseUrl} connectionStatus={connectionStatus} />
+        <DesktopStatusBarContent message={fileStatus} backendMode={config.backendMode} controlPlaneBaseUrl={config.controlPlaneBaseUrl} connectionStatus={connectionStatus} />
       ) : undefined} />
       {renameDocument && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70" role="dialog" aria-modal="true" aria-label="Rename document">

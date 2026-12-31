@@ -62,7 +62,12 @@ from sink types. Version 2 records producer contracts on nodes and view IDs
 on panels so that several views can share a producer or a graph can run
 without panels. Changing the version number alone loses those associations.
 
-From a source checkout with Node.js 22, convert a version 1 graph offline.
+Open a version 1 file normally. Studio validates the upgrade and opens an
+unsaved copy named `<name>-v2.gr4s`. Save opens Save As or downloads a copy.
+The original file is unchanged. Conversion preserves the original block
+type IDs. Renamed or missing plugins may need separate updates.
+
+For an offline conversion, use a source checkout with Node.js 22.
 
 ```sh
 npm ci
@@ -277,13 +282,13 @@ separate from Open Recent and from the original `.gr4s` files; a recovery
 checkpoint does not save edits to those files. Restored edits keep their unsaved
 indicator. Closing a graph tab removes it from the next recovery checkpoint.
 
-If Studio cannot restore a graph, it keeps the original graph text in the
-workspace checkpoint alongside your current tabs. Expand **Download unrestored
-graphs** in the editor and download each draft. For a version 1 draft, follow
-[Upgrading saved graphs](#upgrading-saved-graphs) using the downloaded file
-as input. Open the converted file in Studio. Downloads remain available
-after a restart. If a checkpoint write fails, the previous checkpoint stays
-in place. Save current edits manually before closing.
+Studio upgrades version 1 tabs and any previously archived version 1 drafts
+when it restores the workspace. Recovered drafts appear after the existing
+tabs and keep the current tab selected. Save the unsaved v2 copies to keep
+them as files. The next successful checkpoint replaces converted drafts
+with v2 tabs. If an upgrade fails, expand **Download unrestored graphs**
+to download the original text. If a checkpoint write fails, the previous
+checkpoint stays in place. Save current edits manually before closing.
 
 Electron keeps recovery in `state/workspace.json` under its application-data
 directory, so it survives changes to the local UI port or backend connection.

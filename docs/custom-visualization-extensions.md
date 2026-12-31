@@ -53,7 +53,7 @@ uses the node's saved stream contract. Built-in and custom panels on that
 stream share the same poller or WebSocket.
 
 After [installation](#install-and-approve), open a graph with the producer.
-In **Design** → **Instrument Library** → **Visualizations**, select the view and its block, then
+In **Design** → **Add Instrument** → **Visualizations**, select the view and its block, then
 click **Add visualization**. Save the `.gr4s` graph to retain the view selection.
 
 ## Add a native producer
@@ -246,7 +246,7 @@ the relevant index entry. The index selects the active version.
 
 Schema 1 packages use the [declarative index procedure](declarative-visualization-extensions.md#package-and-enable).
 After installing a package with a new producer, add and connect the
-reflected block in Studio. In **Design** → **Instrument Library** → **Visualizations**, select the view and block, review and accept the proposed stream contract, then run the graph.
+reflected block in Studio. In **Design** → **Add Instrument** → **Visualizations**, select the view and block, review and accept the proposed stream contract, then run the graph.
 Use **Add visualization** for additional compatible views on a saved stream.
 
 To disable a package, keep its installed files and remove its row from
@@ -300,7 +300,7 @@ Enable schema 1 packages alone for a declarative-only deployment.
 
 ## Troubleshooting
 
-- **View missing from Instrument Library:** Verify the enabled index, package paths,
+- **View missing from Add Instrument:** Verify the enabled index, package paths,
   approved hashes and exact reflected block ID. Check that the selected
   transport, payload format and wire encoding match the saved stream contract.
 - **Widget renders without frames:** Verify that the running session advertises

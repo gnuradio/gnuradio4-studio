@@ -148,7 +148,11 @@ export function hasOverlap(placements: readonly Placement[]) {
   });
 }
 
+export type WorkspaceMode = 'docked' | 'floating';
 export type InstrumentWorkspace = {
+  autoShowSinks?: boolean;
+  mode?: WorkspaceMode; // Existing canvases default to floating.
+  dockedLayout?: StudioLayoutSpec;
   id: string;
   name: string;
   snap: boolean;
@@ -156,7 +160,11 @@ export type InstrumentWorkspace = {
   placements: Placement[];
 };
 export type InstrumentWorkspaces = {
-  active?: string; // undefined selects the original docked layout
+  // Legacy preference retained for round trips. Insertion never places instruments.
+  autoShowSinks?: boolean;
+  // In v2 the original split layout has become a regular named board.
+  version?: 2;
+  active?: string;
   boards: InstrumentWorkspace[];
 };
 

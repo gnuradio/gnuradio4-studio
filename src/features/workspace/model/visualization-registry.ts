@@ -80,6 +80,14 @@ export function installDeclarativeAssociations(associations: readonly { blockTyp
   for (const { blockType, view } of associations) register([blockType], view);
 }
 
+export function visualizationLibrary() {
+  const views = new Map<string, VisualizationAssociation>();
+  for (const entries of registry.values()) {
+    for (const view of entries) views.set(view.bindingId ?? view.visualizationId, view);
+  }
+  return views;
+}
+
 export function visualizationsFor(blockTypeId: string): readonly VisualizationAssociation[] {
   return registry.get(blockTypeId) ?? [];
 }

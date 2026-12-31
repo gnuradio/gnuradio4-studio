@@ -1,3 +1,4 @@
+import { InstrumentPane } from '../../components/instrument-pane';
 import { LayoutDropTarget as DropTarget } from './layout-drag-drop';
 import { edgeDropCollisionDetection } from './layout-drop-collision';
 import { LayoutSplitGroup } from './layout-split-group';
@@ -15,21 +16,15 @@ import {
 import { Panel, Separator } from 'react-resizable-panels';
 import { useState } from 'react';
 import type {
-  StudioControlWidgetSliderConfig,
   StudioLayoutNode,
   StudioLayoutSpec,
   StudioPanelSpec,
   StudioPlotPaletteSpec,
 } from '../graph-document/model/studio-workspace';
-import { collectLayoutPaneIds } from '../graph-document/model/studio-layout';
 import type { SplitDropPosition } from '../graph-document/model/studio-layout';
 import type { ReactNode } from 'react';
 import type { SplitNodePath } from '../graph-document/model/studio-layout';
-import { ControlPanelView } from '../control-panels/control-panel-view';
 import type { ResolvedControlWidget } from '../control-panels/control-panel-binding-resolution';
-import { readExplicitPlotPanelTitle } from './model/panel-display-title';
-import type { ExpressionBinding } from '../variables/model/types';
-
 export type WorkspacePanelViewModel = {
   graph?: import('../application/runtime/named-bindings').BindingGraph;
   panel: StudioPanelSpec;
@@ -55,50 +50,30 @@ export type WorkspacePanelViewModel = {
   bindingReason?: string;
 };
 
-export type WorkspacePanelEditHandlers = {
-  onRenameControlPanel?: (panelId: string, title: string) => void;
-  onUpdateControlPanelLayout?: (panelId: string, layout: StudioLayoutSpec) => void;
-  onUpdateControlWidgetLabel?: (panelId: string, widgetId: string, label: string) => void;
-  onUpdateControlWidgetInputKind?: (
-    panelId: string,
-    widgetId: string,
-    inputKind: 'text' | 'number' | 'slider' | 'boolean' | 'enum',
-  ) => void;
-  onUpdateControlWidgetSliderConfig?: (
-    panelId: string,
-    widgetId: string,
-    slider: StudioControlWidgetSliderConfig,
-  ) => void;
-  onMoveControlWidget?: (panelId: string, widgetId: string, direction: 'up' | 'down') => void;
-  onRemoveControlWidget?: (panelId: string, widgetId: string) => void;
-  onMoveControlWidgetToPanel?: (panelId: string, widgetId: string, targetPanelId: string) => void;
-  onUpdateVariableValue?: (variableName: string, binding: ExpressionBinding) => void;
-};
+type Mounted = ReturnType<typeof import('../application/plan-instruments').planInstruments>;
 
-type WorkspaceViewProps = {
-  panelEntries: readonly WorkspacePanelViewModel[];
+export type WorkspaceViewProps = {
+  design?: boolean;
+  mounted: Mounted;
+  highlight?: { target: string; side: SplitDropPosition };
   layout: StudioLayoutSpec;
   onSplitDrop?: (draggedPanelId: string, targetPanelId: string, position: SplitDropPosition) => void;
   onSplitSizesChange?: (splitPath: SplitNodePath, sizes: number[]) => void;
-  onVisualizationAction?: (panelId: string, action: 'duplicate' | 'remove') => void;
   onDetach?: (id: string) => void;
-  onOpenPanelPlotStyleEditor?: (entry: WorkspacePanelViewModel) => void;
-  onCreateControlPanel?: () => void;
-} & WorkspacePanelEditHandlers;
+};
 
-const MIN_WORKSPACE_PANEL_HEIGHT_PX = 220;
-const MIN_WORKSPACE_LAYOUT_HEIGHT_PX = 384;
+const MIN_WORKSPACE_LAYOUT_HEIGHT_PX = 240;
 
 function countVisibleLayoutRows(
   node: StudioLayoutNode,
-  visibleEntryByPanelId: ReadonlyMap<string, WorkspacePanelViewModel>,
+  mounted: Mounted,
 ): number {
   if (node.kind === 'pane') {
-    return visibleEntryByPanelId.has(node.panelId) ? 1 : 0;
+    return mounted.has(node.panelId) ? 1 : 0;
   }
 
   const childRows = node.children
-    .map((child) => countVisibleLayoutRows(child, visibleEntryByPanelId))
+    .map((child) => countVisibleLayoutRows(child, mounted))
     .filter((rowCount) => rowCount > 0);
 
   if (childRows.length === 0) {
@@ -111,232 +86,37 @@ function countVisibleLayoutRows(
 }
 
 
-function LayoutEditorPane({
-  entry,
-  isActive,
-  dragHandleProps,
-  controlPanelOptions,
-  onVisualizationAction,
-  onDetach,
-  onOpenPanelPlotStyleEditor,
-  onRenameControlPanel,
-  onUpdateControlPanelLayout,
-  onUpdateControlWidgetLabel,
-  onUpdateControlWidgetInputKind,
-  onUpdateControlWidgetSliderConfig,
-  onMoveControlWidget,
-  onRemoveControlWidget,
-  onMoveControlWidgetToPanel,
-  onUpdateVariableValue,
-}: {
-  entry: WorkspacePanelViewModel;
-  isActive: boolean;
-  dragHandleProps?: Record<string, unknown>;
-  controlPanelOptions: readonly { id: string; title?: string; widgetCount: number }[];
-  onVisualizationAction?: (panelId: string, action: 'duplicate' | 'remove') => void;
-  onDetach?: (id: string) => void;
-  onOpenPanelPlotStyleEditor?: (entry: WorkspacePanelViewModel) => void;
-  onRenameControlPanel?: (panelId: string, title: string) => void;
-  onUpdateControlPanelLayout?: (panelId: string, layout: StudioLayoutSpec) => void;
-  onUpdateControlWidgetLabel?: (panelId: string, widgetId: string, label: string) => void;
-  onUpdateControlWidgetInputKind?: (
-    panelId: string,
-    widgetId: string,
-    inputKind: 'text' | 'number' | 'slider' | 'boolean' | 'enum',
-  ) => void;
-  onUpdateControlWidgetSliderConfig?: (
-    panelId: string,
-    widgetId: string,
-    slider: StudioControlWidgetSliderConfig,
-  ) => void;
-  onMoveControlWidget?: (panelId: string, widgetId: string, direction: 'up' | 'down') => void;
-  onRemoveControlWidget?: (panelId: string, widgetId: string) => void;
-  onMoveControlWidgetToPanel?: (panelId: string, widgetId: string, targetPanelId: string) => void;
-  onUpdateVariableValue?: (variableName: string, binding: ExpressionBinding) => void;
-}) {
-  const { panel } = entry;
-  const blockTitle = panel.title ?? entry.nodePanelTitle ?? entry.nodeDisplayName ?? panel.nodeId;
-  const plotTitle = readExplicitPlotPanelTitle(entry.nodeParameters);
-  const paneTitle = plotTitle && blockTitle && plotTitle !== blockTitle ? `${blockTitle}: ${plotTitle}` : plotTitle ?? blockTitle;
-  const isPlotPanel = panel.kind === 'series' || panel.kind === 'series2d' || panel.kind === 'histogram' || panel.kind === 'waterfall';
-
-  return (
-    <article tabIndex={-1} data-instrument={panel.id}
-      className={`h-full rounded-lg border bg-slate-900/45 min-h-[10rem] flex flex-col ${
-        isActive ? 'border-emerald-500/60 shadow-sm' : 'border-slate-700'
-      }`}
-    >
-      <header
-        className="h-9 shrink-0 px-3 border-b border-slate-700/80 bg-slate-950/35 flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing hover:bg-slate-900/55 transition-colors"
-        {...dragHandleProps}
-      >
-        <div className="min-w-0 flex items-center gap-2">
-          <span className="inline-flex h-5 w-4 items-center justify-center rounded border border-slate-600/70 bg-slate-800/70 text-xs leading-none text-slate-300">
-            ::
-          </span>
-          {panel.kind === 'control' && onRenameControlPanel ? (
-            <input
-              type="text"
-              defaultValue={panel.title ?? ''}
-              placeholder="Controls"
-              onPointerDown={(event) => event.stopPropagation()}
-              onBlur={(event) => onRenameControlPanel(panel.id, event.currentTarget.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  event.currentTarget.blur();
-                }
-              }}
-              className="min-w-0 max-w-[14rem] rounded border border-slate-600 bg-slate-900 px-2 py-1 text-base font-semibold text-slate-100 outline-none focus:border-cyan-500"
-            />
-          ) : (
-            <h3 className="text-base font-semibold text-slate-100 truncate" title={paneTitle}>
-              {paneTitle}
-            </h3>
-          )}
-        </div>
-        <span className="shrink-0 rounded border border-slate-600 bg-slate-800 px-2 py-0.5 text-xs uppercase tracking-wide text-slate-200">
-          {panel.kind}
-        </span>
-        {onDetach && <button type="button" className="instrument-detach" title="Detach instrument"
-          aria-label={'Detach ' + paneTitle} onPointerDown={e => e.stopPropagation()}
-          onKeyDown={e => e.stopPropagation()} onClick={() => onDetach(panel.id)}>↗</button>}
-      </header>
-      <div className="min-h-0 flex-1 p-3">
-        {panel.kind === 'control' ? (
-          <div className="h-full min-h-0 rounded border border-dashed border-slate-700/90 bg-slate-950/40 px-2 py-2">
-            <ControlPanelView
-              panelId={panel.id}
-              widgets={entry.controlWidgets ?? []}
-              widgetLayout={panel.widgetLayout}
-              onWidgetLayoutChange={onUpdateControlPanelLayout ? (layout) => onUpdateControlPanelLayout(panel.id, layout) : undefined}
-              isEditable={Boolean(
-                onUpdateControlPanelLayout ||
-                onUpdateControlWidgetLabel ||
-                  onUpdateControlWidgetInputKind ||
-                  onMoveControlWidget ||
-                  onRemoveControlWidget ||
-                  onMoveControlWidgetToPanel,
-              )}
-              isPanelSelected={isActive}
-              controlPanelOptions={controlPanelOptions}
-              onUpdateWidgetLabel={onUpdateControlWidgetLabel}
-              onUpdateWidgetInputKind={onUpdateControlWidgetInputKind}
-              onUpdateWidgetSliderConfig={onUpdateControlWidgetSliderConfig}
-              onMoveWidget={onMoveControlWidget}
-              onRemoveWidget={onRemoveControlWidget}
-              onMoveWidgetToPanel={onMoveControlWidgetToPanel}
-              onUpdateVariableValue={onUpdateVariableValue}
-            />
-          </div>
-        ) : (
-          <div className="h-full min-h-[6.5rem] rounded border border-dashed border-slate-700/90 bg-slate-950/40 px-2 py-2 flex flex-col justify-between gap-2">
-            {isPlotPanel && onOpenPanelPlotStyleEditor ? (
-              <div className="flex items-center justify-start">
-                <button
-                  type="button"
-                  onClick={() => onOpenPanelPlotStyleEditor(entry)}
-                  className="rounded border border-slate-600 bg-slate-900 px-2 py-1 text-sm text-slate-200 hover:bg-slate-800"
-                >
-                  Plot Style…
-                </button>
-              </div>
-            ) : null}
-            {onVisualizationAction && (
-              <div className="flex flex-wrap gap-2 text-sm">
-                <button type="button" className="underline" onClick={() => onVisualizationAction(panel.id, 'duplicate')}>
-                  Duplicate visualization
-                </button>
-                <button type="button" className="underline" onClick={() => onVisualizationAction(panel.id, 'remove')}>
-                  Remove visualization
-                </button>
-              </div>
-            )}
-            <span className="text-xs text-slate-400">Pane preview</span>
-            <span className="text-xs text-slate-500 truncate" title={panel.nodeId}>
-              {panel.nodeId}
-            </span>
-          </div>
-        )}
-      </div>
-    </article>
-  );
-}
-
-
-function LayoutTreePaneNode({
-  entry,
-  activePanelId,
-  activeDragPanelId,
-  controlPanelOptions,
-  onVisualizationAction,
-  onDetach,
-  onOpenPanelPlotStyleEditor,
-  onRenameControlPanel,
-  onUpdateControlPanelLayout,
-  onUpdateControlWidgetLabel,
-  onUpdateControlWidgetInputKind,
-  onUpdateControlWidgetSliderConfig,
-  onMoveControlWidget,
-  onRemoveControlWidget,
-  onMoveControlWidgetToPanel,
-  onUpdateVariableValue,
-}: {
-  entry: WorkspacePanelViewModel;
-  activePanelId?: string;
+function LayoutTreePaneNode({ id, live, activeDragPanelId, onDetach, edge }: {
+  edge?: SplitDropPosition;
+  id: string;
+  live: { title: string; content: ReactNode };
   activeDragPanelId: string | null;
-  controlPanelOptions: readonly { id: string; title?: string; widgetCount: number }[];
-  onVisualizationAction?: (panelId: string, action: 'duplicate' | 'remove') => void;
   onDetach?: (id: string) => void;
-  onOpenPanelPlotStyleEditor?: (entry: WorkspacePanelViewModel) => void;
-  onRenameControlPanel?: (panelId: string, title: string) => void;
-  onUpdateControlPanelLayout?: (panelId: string, layout: StudioLayoutSpec) => void;
-  onUpdateControlWidgetLabel?: (panelId: string, widgetId: string, label: string) => void;
-  onUpdateControlWidgetInputKind?: (
-    panelId: string,
-    widgetId: string,
-    inputKind: 'text' | 'number' | 'slider' | 'boolean' | 'enum',
-  ) => void;
-  onUpdateControlWidgetSliderConfig?: (
-    panelId: string,
-    widgetId: string,
-    slider: StudioControlWidgetSliderConfig,
-  ) => void;
-  onMoveControlWidget?: (panelId: string, widgetId: string, direction: 'up' | 'down') => void;
-  onRemoveControlWidget?: (panelId: string, widgetId: string) => void;
-  onMoveControlWidgetToPanel?: (panelId: string, widgetId: string, targetPanelId: string) => void;
-  onUpdateVariableValue?: (variableName: string, binding: ExpressionBinding) => void;
 }) {
   const { attributes, listeners, setNodeRef } = useDraggable({
-    id: entry.panel.id,
+    id,
     data: {
-      panelId: entry.panel.id,
+      panelId: id,
     },
   });
 
   return (
     <div ref={setNodeRef} className="relative h-full min-h-0 min-w-0">
-      <LayoutEditorPane
-        entry={entry}
-        isActive={activePanelId === entry.panel.id}
-        dragHandleProps={{ ...listeners, ...attributes }}
-        controlPanelOptions={controlPanelOptions}
-        onVisualizationAction={onVisualizationAction}
-        onDetach={onDetach}
-        onOpenPanelPlotStyleEditor={onOpenPanelPlotStyleEditor}
-        onRenameControlPanel={onRenameControlPanel}
-        onUpdateControlPanelLayout={onUpdateControlPanelLayout}
-        onUpdateControlWidgetLabel={onUpdateControlWidgetLabel}
-        onUpdateControlWidgetInputKind={onUpdateControlWidgetInputKind}
-        onUpdateControlWidgetSliderConfig={onUpdateControlWidgetSliderConfig}
-        onMoveControlWidget={onMoveControlWidget}
-        onRemoveControlWidget={onRemoveControlWidget}
-        onMoveControlWidgetToPanel={onMoveControlWidgetToPanel}
-        onUpdateVariableValue={onUpdateVariableValue}
-      />
-      <DropTarget position="left" targetPanelId={entry.panel.id} activeDragPanelId={activeDragPanelId} />
-      <DropTarget position="right" targetPanelId={entry.panel.id} activeDragPanelId={activeDragPanelId} />
-      <DropTarget position="top" targetPanelId={entry.panel.id} activeDragPanelId={activeDragPanelId} />
-      <DropTarget position="bottom" targetPanelId={entry.panel.id} activeDragPanelId={activeDragPanelId} />
+      <div data-instrument={id} tabIndex={-1} className="flex h-full min-h-0 flex-col">
+        <InstrumentPane title={
+          <button type="button" {...listeners} {...attributes} className="instrument-grip"
+            aria-label={'Move ' + live.title} title="Drag to an edge of another pane">
+            <span aria-hidden>⠿</span><span className="truncate">{live.title}</span>
+          </button>
+        } action={onDetach && <button type="button" className="instrument-detach" aria-label={'Detach ' + live.title}
+            title="Detach instrument" onClick={() => onDetach(id)}>↗</button>}
+        >{live.content}</InstrumentPane>
+      </div>
+      {edge && <div className={'library-edge ' + edge} />}
+      <DropTarget position="left" targetPanelId={id} activeDragPanelId={activeDragPanelId} />
+      <DropTarget position="right" targetPanelId={id} activeDragPanelId={activeDragPanelId} />
+      <DropTarget position="top" targetPanelId={id} activeDragPanelId={activeDragPanelId} />
+      <DropTarget position="bottom" targetPanelId={id} activeDragPanelId={activeDragPanelId} />
     </div>
   );
 }
@@ -344,77 +124,21 @@ function LayoutTreePaneNode({
 function renderLayoutTreeNode({
   node,
   nodePath,
-  visibleEntryByPanelId,
-  activePanelId,
+  mounted,
+  highlight,
   activeDragPanelId,
-  controlPanelOptions,
   onSplitSizesChange,
-  onVisualizationAction,
   onDetach,
-  onOpenPanelPlotStyleEditor,
-  onRenameControlPanel,
-  onUpdateControlPanelLayout,
-  onUpdateControlWidgetLabel,
-  onUpdateControlWidgetInputKind,
-  onUpdateControlWidgetSliderConfig,
-  onMoveControlWidget,
-  onRemoveControlWidget,
-  onMoveControlWidgetToPanel,
-  onUpdateVariableValue,
-}: {
+}: Pick<WorkspaceViewProps, 'mounted' | 'highlight' | 'onSplitSizesChange' | 'onDetach'> & {
   node: StudioLayoutNode;
   nodePath: readonly number[];
-  visibleEntryByPanelId: ReadonlyMap<string, WorkspacePanelViewModel>;
-  activePanelId?: string;
   activeDragPanelId: string | null;
-  controlPanelOptions: readonly { id: string; title?: string; widgetCount: number }[];
-  onSplitSizesChange?: (splitPath: SplitNodePath, sizes: number[]) => void;
-  onVisualizationAction?: (panelId: string, action: 'duplicate' | 'remove') => void;
-  onDetach?: (id: string) => void;
-  onOpenPanelPlotStyleEditor?: (entry: WorkspacePanelViewModel) => void;
-  onRenameControlPanel?: (panelId: string, title: string) => void;
-  onUpdateControlPanelLayout?: (panelId: string, layout: StudioLayoutSpec) => void;
-  onUpdateControlWidgetLabel?: (panelId: string, widgetId: string, label: string) => void;
-  onUpdateControlWidgetInputKind?: (
-    panelId: string,
-    widgetId: string,
-    inputKind: 'text' | 'number' | 'slider' | 'boolean' | 'enum',
-  ) => void;
-  onUpdateControlWidgetSliderConfig?: (
-    panelId: string,
-    widgetId: string,
-    slider: StudioControlWidgetSliderConfig,
-  ) => void;
-  onMoveControlWidget?: (panelId: string, widgetId: string, direction: 'up' | 'down') => void;
-  onRemoveControlWidget?: (panelId: string, widgetId: string) => void;
-  onMoveControlWidgetToPanel?: (panelId: string, widgetId: string, targetPanelId: string) => void;
-  onUpdateVariableValue?: (variableName: string, binding: ExpressionBinding) => void;
 }): ReactNode {
   if (node.kind === 'pane') {
-    const entry = visibleEntryByPanelId.get(node.panelId);
-    if (!entry) {
-      return null;
-    }
-    return (
-      <LayoutTreePaneNode
-        entry={entry}
-        activePanelId={activePanelId}
-        activeDragPanelId={activeDragPanelId}
-        controlPanelOptions={controlPanelOptions}
-        onVisualizationAction={onVisualizationAction}
-        onDetach={onDetach}
-        onOpenPanelPlotStyleEditor={onOpenPanelPlotStyleEditor}
-        onRenameControlPanel={onRenameControlPanel}
-        onUpdateControlPanelLayout={onUpdateControlPanelLayout}
-        onUpdateControlWidgetLabel={onUpdateControlWidgetLabel}
-        onUpdateControlWidgetInputKind={onUpdateControlWidgetInputKind}
-        onUpdateControlWidgetSliderConfig={onUpdateControlWidgetSliderConfig}
-        onMoveControlWidget={onMoveControlWidget}
-        onRemoveControlWidget={onRemoveControlWidget}
-        onMoveControlWidgetToPanel={onMoveControlWidgetToPanel}
-        onUpdateVariableValue={onUpdateVariableValue}
-      />
-    );
+    const live = mounted.get(node.panelId);
+    return live ? <LayoutTreePaneNode id={node.panelId} live={live}
+      edge={highlight?.target === node.panelId ? highlight.side : undefined}
+      activeDragPanelId={activeDragPanelId} onDetach={onDetach} /> : null;
   }
 
   const children: Array<{ key: string; index: number; node: ReactNode }> = node.children
@@ -424,23 +148,11 @@ function renderLayoutTreeNode({
       node: renderLayoutTreeNode({
         node: child,
         nodePath: [...nodePath, index],
-        visibleEntryByPanelId,
-        activePanelId,
+        mounted,
+        highlight,
         activeDragPanelId,
-        controlPanelOptions,
         onSplitSizesChange,
-        onVisualizationAction,
         onDetach,
-        onOpenPanelPlotStyleEditor,
-        onRenameControlPanel,
-        onUpdateControlPanelLayout,
-        onUpdateControlWidgetLabel,
-        onUpdateControlWidgetInputKind,
-        onUpdateControlWidgetSliderConfig,
-        onMoveControlWidget,
-        onRemoveControlWidget,
-        onMoveControlWidgetToPanel,
-        onUpdateVariableValue,
       }),
     }))
     .filter((item) => item.node !== null);
@@ -486,8 +198,8 @@ function renderLayoutTreeNode({
           key={`separator-${child.key}`}
           className={
             node.direction === 'row'
-              ? 'mx-1 w-3 shrink-0 self-stretch cursor-col-resize rounded-sm bg-slate-800/55 hover:bg-emerald-500/28 active:bg-emerald-500/38 transition-colors flex items-center justify-center'
-              : 'my-1 h-3 shrink-0 self-stretch cursor-row-resize rounded-sm bg-slate-800/55 hover:bg-emerald-500/28 active:bg-emerald-500/38 transition-colors flex items-center justify-center'
+              ? 'w-1.5 shrink-0 self-stretch cursor-col-resize rounded-sm bg-slate-800/55 hover:bg-emerald-500/28 active:bg-emerald-500/38 transition-colors flex items-center justify-center'
+              : 'h-1.5 shrink-0 self-stretch cursor-row-resize rounded-sm bg-slate-800/55 hover:bg-emerald-500/28 active:bg-emerald-500/38 transition-colors flex items-center justify-center'
           }
         >
           <span
@@ -531,23 +243,13 @@ function renderLayoutTreeNode({
 }
 
 export function WorkspaceView({
-  panelEntries,
+  design,
+  mounted,
+  highlight,
   layout,
   onSplitDrop,
   onSplitSizesChange,
-  onVisualizationAction,
   onDetach,
-  onOpenPanelPlotStyleEditor,
-  onCreateControlPanel,
-  onRenameControlPanel,
-  onUpdateControlPanelLayout,
-  onUpdateControlWidgetLabel,
-  onUpdateControlWidgetInputKind,
-  onUpdateControlWidgetSliderConfig,
-  onMoveControlWidget,
-  onRemoveControlWidget,
-  onMoveControlWidgetToPanel,
-  onUpdateVariableValue,
 }: WorkspaceViewProps) {
   const [activeDragPanelId, setActiveDragPanelId] = useState<string | null>(null);
   const sensors = useSensors(
@@ -557,44 +259,18 @@ export function WorkspaceView({
       },
     }),
   );
-  const visibleEntries = panelEntries.filter((entry) => entry.panel.visible);
-  const visibleEntryByPanelId = new Map(visibleEntries.map((entry) => [entry.panel.id, entry]));
-  const controlPanelEntries = panelEntries.filter(
-    (entry): entry is WorkspacePanelViewModel & { panel: Extract<StudioPanelSpec, { kind: 'control' }> } =>
-      entry.panel.kind === 'control',
-  );
-  const controlPanelOptions = controlPanelEntries.map((entry) => ({
-    id: entry.panel.id,
-    title: entry.panel.title,
-    widgetCount: entry.panel.widgets.length,
-  }));
-  const visiblePaneCount = collectLayoutPaneIds(layout.root).filter((panelId) =>
-    visibleEntryByPanelId.has(panelId),
-  ).length;
   const minimumLayoutHeightPx = Math.max(
     MIN_WORKSPACE_LAYOUT_HEIGHT_PX,
-    countVisibleLayoutRows(layout.root, visibleEntryByPanelId) * MIN_WORKSPACE_PANEL_HEIGHT_PX,
+    countVisibleLayoutRows(layout.root, mounted) * 208,
   );
   const tree = renderLayoutTreeNode({
     node: layout.root,
+    mounted,
+    highlight,
     nodePath: [],
-    visibleEntryByPanelId,
-    activePanelId: layout.activePanelId,
     activeDragPanelId,
     onSplitSizesChange,
-    onVisualizationAction,
     onDetach,
-    onOpenPanelPlotStyleEditor,
-    onRenameControlPanel,
-    onUpdateControlPanelLayout,
-    onUpdateControlWidgetLabel,
-    onUpdateControlWidgetInputKind,
-    onUpdateControlWidgetSliderConfig,
-    onMoveControlWidget,
-    onRemoveControlWidget,
-    onMoveControlWidgetToPanel,
-    onUpdateVariableValue,
-    controlPanelOptions,
   });
 
   const handleDragStart = (event: DragStartEvent) => {
@@ -628,54 +304,14 @@ export function WorkspaceView({
     setActiveDragPanelId(null);
   };
 
-  if (!tree || visiblePaneCount === 0) {
-    return (
-      <div className="h-full w-full flex items-center justify-center p-8">
-        <div className="max-w-lg rounded border border-border bg-panel p-6 text-center">
-          <h2 className="text-lg font-semibold text-slate-100">Layout Editor</h2>
-          <p className="mt-2 text-base text-slate-300">
-            No Studio panels available for this graph yet.
-          </p>
-          <p className="mt-1 text-xs text-slate-400">
-            Add supported Studio sink blocks to generate default layout panels.
-          </p>
-          {onCreateControlPanel && (
-            <button
-              type="button"
-              onClick={onCreateControlPanel}
-              className="mt-4 rounded border border-emerald-700/70 bg-emerald-900/30 px-3 py-1.5 text-sm text-emerald-100 hover:bg-emerald-800/40"
-            >
-              New control panel
-            </button>
-          )}
-        </div>
-      </div>
-    );
-  }
+  if (!tree) return design ? null : <div className="p-6 text-sm">No visible instruments in this tab.</div>;
 
   return (
-    <div className="h-full w-full p-4 overflow-auto">
+    <div className="h-full w-full p-1 overflow-auto">
       <div
-        className="rounded border border-border bg-panel p-3 min-h-full flex flex-col"
+        className="min-h-full flex flex-col"
         style={{ height: `${minimumLayoutHeightPx}px` }}
       >
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold text-slate-100">Layout Editor</h2>
-            <p className="mt-1 text-xs text-slate-400">
-              {visiblePaneCount} visible panel{visiblePaneCount === 1 ? '' : 's'}
-            </p>
-          </div>
-          {onCreateControlPanel && (
-            <button
-              type="button"
-              onClick={onCreateControlPanel}
-              className="rounded border border-emerald-700/70 bg-emerald-900/30 px-3 py-1.5 text-sm text-emerald-100 hover:bg-emerald-800/40"
-            >
-              New control panel
-            </button>
-          )}
-        </div>
         <DndContext
           sensors={sensors}
           collisionDetection={edgeDropCollisionDetection}
@@ -683,7 +319,7 @@ export function WorkspaceView({
           onDragEnd={handleDragEnd}
           onDragCancel={handleDragCancel}
         >
-          <div className="mt-3 min-h-0 flex-1">{tree}</div>
+          <div className="min-h-0 flex-1">{tree}</div>
           <DragOverlay>
             {activeDragPanelId ? (
               <div className="rounded border border-emerald-500/70 bg-slate-900/90 px-2 py-1 text-xs text-slate-100 shadow-lg">

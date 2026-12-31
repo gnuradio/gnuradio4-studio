@@ -234,7 +234,8 @@ example come from its own input loop.
 Put the manifest and compiled entries in
 `<extension-root>/<package-id>/<version>/`. The root contains the deployment's
 `index.json`. Vite uses `GR4_STUDIO_EXTENSION_DIR`, installed Electron uses
-`extensions` in its application user data, and static hosting serves
+`<prefix>/share/gr4-studio/extensions` plus `extensions` in its application
+user data (profile entries take precedence by package ID), and static hosting serves
 `studio-extensions/` beside the frontend entry page.
 
 Review the package and run this command from the Node project with the SDK

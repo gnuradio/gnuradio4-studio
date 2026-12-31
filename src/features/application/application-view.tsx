@@ -4,6 +4,7 @@ import { type ReactNode } from 'react';
 import { Panel, Separator } from 'react-resizable-panels';
 import type { StudioLayoutSpec } from '../graph-document/model/studio-workspace';
 import type { StudioLayoutNode } from '../graph-document/model/studio-workspace';
+import { workspaceDockedLayout } from '../workspace/model/layout';
 import { Freeform } from '../workspace/freeform';
 import type { InstrumentWorkspace } from '../graph-document/model/studio-workspace';
 import { planInstruments } from './plan-instruments';
@@ -11,10 +12,7 @@ import type { WorkspacePanelViewModel } from '../workspace/workspace-view';
 import type { ExpressionBinding } from '../variables/model/types';
 
 export type ApplicationViewProps = {
-  locked?: boolean;
-  onDetach?(id: string): void;
   board?: InstrumentWorkspace;
-  mounted?: ReturnType<typeof planInstruments>;
   panelEntries: readonly WorkspacePanelViewModel[];
   layout: StudioLayoutSpec;
   executionState?: 'idle' | 'ready' | 'running' | 'stopped' | 'error';
@@ -22,8 +20,8 @@ export type ApplicationViewProps = {
   onUpdateVariableValue?: (variableName: string, binding: ExpressionBinding) => void;
 };
 
-const MIN_APPLICATION_PANEL_HEIGHT_PX = 260;
-const MIN_APPLICATION_LAYOUT_HEIGHT_PX = 384;
+const MIN_APPLICATION_PANEL_HEIGHT_PX = 208;
+const MIN_APPLICATION_LAYOUT_HEIGHT_PX = 240;
 
 function countVisibleLayoutRows(
   node: StudioLayoutNode,
@@ -46,12 +44,15 @@ function countVisibleLayoutRows(
     : Math.max(...childRows);
 }
 
-export function ApplicationView({ locked, onDetach, board, mounted, panelEntries, layout, ...runtime }: ApplicationViewProps) {
+export function ApplicationView({ board, panelEntries, layout: originalLayout, move, ...runtime }: ApplicationViewProps & {
+  move?: import('react').ComponentProps<typeof Freeform>['move'];
+}) {
   const placed = new Set(board?.placements.filter(p => !p.hidden).map(p => p.panelId));
   const visibleEntries = panelEntries.filter(({ panel }) => board ? placed.has(panel.id) : panel.visible);
-  const instruments = mounted ?? planInstruments(visibleEntries, runtime);
-  if (board) return <Freeform board={board} design={false} instruments={instruments}
-    select={() => {}} move={() => {}} drop={() => {}} />;
+  const instruments = planInstruments(visibleEntries, runtime);
+  const layout = board?.mode === 'docked' ? workspaceDockedLayout(board, originalLayout) : originalLayout;
+  if (board && board.mode !== 'docked') return <Freeform key={board.id} board={board} move={move} design={false} instruments={instruments}
+    select={() => {}} />;
   const visibleEntryByPanelId = new Map(visibleEntries.map((entry) => [entry.panel.id, entry]));
   const renderedPanelIds = new Set<string>();
 
@@ -67,12 +68,7 @@ export function ApplicationView({ locked, onDetach, board, mounted, panelEntries
       renderedPanelIds.add(entry.panel.id);
       const instrument = instruments.get(entry.panel.id);
       return <div className="flex h-full flex-col" tabIndex={-1} data-instrument={entry.panel.id}>
-        {onDetach && <header className="instrument-bar">
-          <span className="truncate">{instrument?.title}</span>
-          <button type="button" className="instrument-detach" aria-label={'Detach ' + instrument?.title}
-            title="Detach instrument" onClick={() => onDetach(entry.panel.id)}>↗</button>
-        </header>}
-        <div className={onDetach ? 'instrument-body' : 'h-full'}>{instrument?.content}</div>
+        <div className="h-full">{instrument?.content}</div>
       </div>;
     }
 
@@ -117,12 +113,12 @@ export function ApplicationView({ locked, onDetach, board, mounted, panelEntries
       );
       if (index < children.length - 1) {
         groupChildren.push(
-          <Separator disabled={locked}
+          <Separator
             key={`separator-${child.key}`}
             className={
               node.direction === 'row'
-                ? 'mx-1 w-3 shrink-0 self-stretch rounded-sm bg-slate-800/50'
-                : 'my-1 h-3 shrink-0 self-stretch rounded-sm bg-slate-800/50'
+                ? 'w-1.5 shrink-0 self-stretch rounded-sm bg-slate-800/50'
+                : 'h-1.5 shrink-0 self-stretch rounded-sm bg-slate-800/50'
             }
           />,
         );
@@ -151,7 +147,7 @@ export function ApplicationView({ locked, onDetach, board, mounted, panelEntries
   }
 
   return (
-    <div className="h-full w-full p-3 overflow-auto">
+    <div className="h-full w-full p-1 overflow-auto">
       <div className="min-h-full" style={{ height: `${minimumLayoutHeightPx}px` }}>
         {renderedLayout}
       </div>

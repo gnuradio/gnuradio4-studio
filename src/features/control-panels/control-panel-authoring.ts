@@ -180,6 +180,19 @@ export function addEmptyControlPanelToPanels(
   };
 }
 
+// A panel can expose a setting also used in a different panel or tab.
+export function appendPanelControls(panels: readonly StudioPanelSpec[], panelId: string,
+  controls: readonly Omit<StudioControlWidgetSpec, 'id'>[]): StudioPanelSpec[] {
+  const used = panels.flatMap(panel => panel.kind === 'control' ? panel.widgets : []);
+  const additions = controls.map(control => {
+    const widget = { ...control, id: allocateWorkspaceId('control-widget', used) };
+    used.push(widget);
+    return widget;
+  });
+  return panels.map(panel => panel.kind === 'control' && panel.id === panelId
+    ? withControlWidgets(panel, [...panel.widgets, ...additions]) : panel);
+}
+
 export function addControlWidgetToPanels(
   panels: readonly StudioPanelSpec[] | undefined,
   input: {
@@ -202,24 +215,12 @@ export function addControlWidgetToPanels(
     return currentPanels;
   }
 
-  const widget = { ...input.widget, id: allocateWorkspaceId('control-widget', existingWidgets) };
-  const resolvedTargetPanelId = input.targetPanelId ?? controlPanels[controlPanels.length - 1]?.id;
-
-  if (resolvedTargetPanelId) {
-    const existingPanelIndex = currentPanels.findIndex(
-      (panel) => panel.kind === 'control' && panel.id === resolvedTargetPanelId,
-    );
-    if (existingPanelIndex >= 0) {
-      const existingPanel = currentPanels[existingPanelIndex];
-      if (existingPanel.kind === 'control') {
-        const nextWidgets = [...existingPanel.widgets, widget];
-        const nextPanels = [...currentPanels];
-        nextPanels[existingPanelIndex] = withControlWidgets(existingPanel, nextWidgets);
-        return nextPanels;
-      }
-    }
+  const targetId = input.targetPanelId ?? controlPanels[controlPanels.length - 1]?.id;
+  if (targetId && controlPanels.some(panel => panel.id === targetId)) {
+    return appendPanelControls(currentPanels, targetId, [input.widget]);
   }
 
+  const widget = { ...input.widget, id: allocateWorkspaceId('control-widget', existingWidgets) };
   const panelId = allocateWorkspaceId('panel', currentPanels);
   return [...currentPanels, createControlPanelSpec({ panelId, widget })];
 }

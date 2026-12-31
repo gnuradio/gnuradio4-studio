@@ -109,17 +109,16 @@ to executable schema 2 packages. Reload Studio to apply the updated index.
 ## Author in Studio
 
 1. Add the native block from **Block Catalog** and connect it in the graph.
-2. In **Design** → **Instrument Library** → **Visualizations**, choose the view and then the block. For a new producer
-   declaration, choose the transport and review the contracts. If packages
-   disagree on that transport, choose a contract from the listed providers.
-   Click **Accept stream and add
-   visualization**. Studio saves unambiguous contracts and any conflicting
-   contracts you resolved before accepting.
-3. Choose another association and click **Add visualization** to add a
-   different view. Select an instrument under **Bound Instruments** and use **Duplicate** for another copy. Drag the panes and use **Plot style** to edit each copy.
+2. In **Design** → **Add Instrument** → **Visualizations**, choose a view and its source.
+   For a new declaration, use **Advanced settings** to change transport or resolve conflicting contracts.
+   Choose **Review graph change…** and **Declare stream and add visualization**.
+   Studio saves unambiguous contracts and the conflicts you resolved.
+3. Select another association and click **Add visualization** to add a different view.
+   For another instance of the same view, select the saved instrument and choose **Create independent copy**.
+   Drag the panes and use **Plot style** to edit each copy.
 4. Save the `.gr4s` document, then run and open the application display.
 
-To extend a saved producer, open **Design** → **Instrument Library** → **Advanced** → **Transport contracts…** and choose the block and transport. Choose a contract if the providers disagree, then click
+To extend a saved producer, open **Design** → **Add Instrument** → **Advanced settings** → **Transport contracts…** and choose the block and transport. Choose a contract if the providers disagree, then click
 **Add transport contract**. This adds only the selected transport and
 preserves the saved contracts and panels. Set the block's `transport`
 parameter in Block Properties to switch the active transport.

@@ -62,6 +62,7 @@ try {
   });
   const { call, evaluate, waitFor } = client;
   await call('Page.enable');
+  await call('Runtime.enable');
   await call('Network.enable', { maxPostDataSize: 1024 * 1024 });
   await call('Network.setCacheDisabled', { cacheDisabled: true });
   await call('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1260, deviceScaleFactor: 1, mobile: false });
@@ -70,7 +71,9 @@ try {
 
   async function open(content) {
     await call('Page.navigate', { url: 'about:blank' });
-    await call('Storage.clearDataForOrigin', { origin, storageTypes: 'all' });
+    await waitFor('location.href === "about:blank" && document.readyState === "complete"');
+    // Reset graph recovery without racing another first-use isolation worker reload.
+    await call('Storage.clearDataForOrigin', { origin, storageTypes: 'local_storage,indexeddb,cache_storage,file_systems' });
     await call('Page.navigate', { url: origin });
     await waitFor('document.body?.innerText.includes("Block Catalog")');
     await evaluate(`(async () => {
@@ -136,15 +139,13 @@ try {
 
     await open(original);
     assert.ok(await command('workspace'));
-    const selector = 'document.querySelector(\'select[aria-label="Visualization"]\')';
-    await waitFor(`[...(${selector}?.options ?? [])].some(option => option.value === ${JSON.stringify(bindingId)})`);
-    assert.equal(await evaluate(`${selector}.value`), 'builtin.spectrum');
-    await evaluate(`(() => {
-      const select = ${selector};
-      select.value = ${JSON.stringify(bindingId)};
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-      [...document.querySelectorAll('button')].find(button => button.textContent === 'Add visualization').click();
-    })()`);
+    await waitFor('!!document.querySelector(".add-instrument")');
+    await evaluate('document.querySelector(".add-instrument").click()');
+    const selector = `document.querySelector('[data-library="view:${bindingId}"]')`;
+    await waitFor(`${selector}?.disabled === false`);
+    await evaluate(`${selector}.click()`);
+    await waitFor('!!document.querySelector("dialog[open]")');
+    await evaluate(`[...document.querySelectorAll('button')].find(button => button.textContent === 'Add visualization').click()`);
     await waitFor('window.commands.state().save?.enabled');
     assert.ok(await command('save'));
     await waitFor('Boolean(window.savedGraph)');
@@ -169,7 +170,7 @@ try {
     console.log(`${transport}: shared transport, save/reopen, package removal/restoration, and identical submitted YAML passed.`);
   }
 } catch (error) {
-  if (client) console.error(await client.evaluate('document.body?.innerText.slice(-1800)').catch(() => ''));
+  if (client) console.error(await client.evaluate('[location.href,document.readyState,document.body?.innerText.slice(-1800)]').catch(() => ''),client.browserErrors);
   throw error;
 } finally {
   if (packageDisabled) await replaceIndex(index);

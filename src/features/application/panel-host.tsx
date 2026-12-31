@@ -1,4 +1,4 @@
-import { Component, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Component, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getBlockDetails } from '../../lib/api/block-details';
 import { mappingProblem } from '../workspace/model/declarative-contracts';
@@ -27,6 +27,7 @@ class PanelBoundary extends Component<{ children: ReactNode }> {
 
 type PanelProps = {
   entry: WorkspacePanelViewModel;
+  editControls?: (panelId: string) => Omit<ComponentProps<typeof ControlPanelView>, 'widgets' | 'widgetLayout' | 'onUpdateVariableValue'>;
   executionState?: 'idle' | 'ready' | 'running' | 'stopped' | 'error';
   onSaveConfig?: (id: string, version: number, values: Values) => void;
   onUpdateVariableValue?: (variableName: string, binding: ExpressionBinding) => void;
@@ -43,8 +44,8 @@ export function PanelHost({ plan, ...props }: PanelProps & { plan: PanelPlan }) 
           ? [target.variable.id, target.variable.name, typeof target.variable.value, target.variable.writable]
           : [target.node.id, target.node.type, target.field, target.writable]])]);
     return <PanelBoundary key={key}>
-      <article className="h-full min-h-0 flex flex-col overflow-hidden rounded-lg bg-panel">
-        <h3 className="px-3 py-2 shrink-0 text-sm font-semibold">{panel.title ?? definition.title}</h3>
+      <article className="h-full min-h-0 flex flex-col overflow-hidden bg-panel">
+        <h3 className="px-2 py-1 shrink-0 text-sm font-semibold">{panel.title ?? definition.title}</h3>
         <div className="flex-1 min-h-0">
           <ModulePanel entry={props.entry} named={plan} variableWrite={props.onUpdateVariableValue}
             view={{ visualizationId: definition.key, bindingId: definition.key, kind: 'visualization',
@@ -74,8 +75,8 @@ function ExternalPanel(props: PanelProps & { plan: Extract<PanelPlan, { renderer
     const { module } = external;
     const identity = JSON.stringify([props.entry.panel.id, props.entry.panel.nodeId, props.entry.bindingSessionId,
       props.entry.source, external.bindingId, module.sha256, module.url]);
-    return <article className="h-full min-h-0 flex flex-col overflow-hidden rounded-lg bg-panel">
-      <h3 className="px-3 py-2 shrink-0 text-sm font-semibold">{props.entry.panel.title ?? external.title}</h3>
+    return <article className="h-full min-h-0 flex flex-col overflow-hidden bg-panel">
+      <h3 className="px-2 py-1 shrink-0 text-sm font-semibold">{props.entry.panel.title ?? external.title}</h3>
       <div className="flex-1 min-h-0">
         <ModulePanel key={identity} entry={props.entry} details={details.data} view={{ ...external, module }}
           wire={props.plan.wire} execution={props.executionState} save={props.onSaveConfig} />
@@ -101,6 +102,7 @@ function BuiltinPanel({
   plan,
   entry,
   executionState,
+  editControls,
   onUpdateVariableValue,
 }: PanelProps & { plan: Exclude<PanelPlan, { unavailable: string } | { rendererId: 'extension' }> }) {
   const { panel } = entry;
@@ -128,10 +130,11 @@ function BuiltinPanel({
   if (panel.kind === 'control') {
     const shellTitle = entry.nodePanelTitle ?? panel.title ?? entry.nodeDisplayName ?? panel.id;
     return (
-      <article ref={container} className="h-full rounded-lg bg-slate-950/35 overflow-hidden flex flex-col min-h-0">
+      <article ref={container} className="h-full bg-panel overflow-hidden flex flex-col min-h-0">
         <h3 className="px-2 py-1 text-sm font-semibold truncate" title={shellTitle}>{shellTitle}</h3>
         <div className="px-2 pb-1 flex-1 min-h-0">
           <ControlPanelView
+            {...editControls?.(panel.id)}
             widgets={entry.controlWidgets ?? []}
             widgetLayout={panel.widgetLayout}
             onUpdateVariableValue={onUpdateVariableValue}
@@ -172,15 +175,15 @@ function BuiltinPanel({
     executionState,
   };
   return (
-    <article ref={container} className="h-full rounded-lg bg-slate-950/35 overflow-hidden flex flex-col min-h-0">
+    <article ref={container} className="h-full bg-panel overflow-hidden flex flex-col min-h-0">
       {showShellHeader ? (
-        <header className="px-3 py-2 border-b border-slate-800/80 bg-slate-900/55">
-          <h3 className="text-base font-semibold text-slate-100 truncate" title={shellTitle}>
+        <header className="px-2 py-1 bg-slate-900/55">
+          <h3 className="text-sm font-semibold text-slate-100 truncate" title={shellTitle}>
             {shellTitle}
           </h3>
         </header>
       ) : null}
-      <div className={`${showShellHeader ? 'p-2' : ''} flex-1 min-h-0`}>
+      <div className={`${showShellHeader ? 'p-1' : ''} flex-1 min-h-0`}>
         {plan.rendererId === 'plot' ? (
           <PlotPanel
             spec={plan.spec}

@@ -129,7 +129,7 @@ export function BackendConsoleDrawer({ statusContent }: { statusContent?: ReactN
   useStudioCommands({ console: { enabled: Boolean(snapshot?.available), checked: !minimized, execute: () => setMinimized((value) => !value) } });
 
   const statusBar = statusContent ? (
-    <footer className="flex h-8 shrink-0 items-center gap-3 border-t border-slate-700 bg-slate-950 px-3 text-xs text-slate-300" aria-label="Studio status">
+    <footer className="flex h-7 shrink-0 items-center gap-2 border-t border-slate-700 bg-slate-950 px-3 text-xs text-slate-300" aria-label="Studio status">
       {statusContent}
       <button type="button" disabled={!snapshot?.available} aria-expanded={!minimized} onClick={() => executeStudioCommand('console')} className="rounded px-2 py-1 hover:bg-slate-800 disabled:opacity-40" title={snapshot?.available ? 'Toggle backend console' : 'Console is available with a managed local backend'}>
         Console{hasUnreadOutput ? ' •' : ''}

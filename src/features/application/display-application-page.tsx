@@ -11,6 +11,7 @@ import { variableReadback } from './runtime/variable-readback';
 import type { BindingVariable } from './runtime/named-bindings';
 import { displayWriteExecution, rebindDisplay } from './runtime/rebind-display';
 import { OwnedDisplay } from './runtime/owned-display';
+import { WorkspaceTabs } from '../workspace/workspace-tabs';
 import { ApplicationView } from './application-view';
 import {
   publishDisplayApplicationVariableUpdate,
@@ -21,6 +22,10 @@ import {
 import type { ExpressionBinding } from '../variables/model/types';
 
 function DisplayApplicationRuntime({ snapshot }: { snapshot: DisplayApplicationLaunchSnapshot }) {
+  // Each display owns its view selection and runtime moves, independently of the document.
+  const [active, setActive] = useState(snapshot.workspaces?.active);
+  const [boards, setBoards] = useState(() => snapshot.workspaces?.boards ?? (snapshot.board ? [snapshot.board] : []));
+  const board = snapshot.workspaces ? boards.find(row => row.id === active) : boards[0];
   const sessionQuery = useQuery({
     queryKey: ['display-application-session', snapshot.launchId],
     queryFn: ({ signal }) => getSession(snapshot.sessionId, AbortSignal.any([signal, AbortSignal.timeout(5000)])),
@@ -49,7 +54,7 @@ function DisplayApplicationRuntime({ snapshot }: { snapshot: DisplayApplicationL
   const title = snapshot.title.trim() || 'Application';
   const statusText = sessionQuery.isPending ? 'Checking session…' : !session
     ? 'Session unavailable or replaced'
-    : session.lastError ?? session.completionReason ?? `Session ${snapshot.sessionId}`;
+    : session.lastError ?? session.completionReason ?? '';
   const updateVariableValue = (variableName: string, binding: ExpressionBinding) => {
     if (!writeExecution) return;
     publishDisplayApplicationVariableUpdate({
@@ -66,13 +71,24 @@ function DisplayApplicationRuntime({ snapshot }: { snapshot: DisplayApplicationL
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-slate-950 text-slate-100">
-      <header className="flex min-h-12 shrink-0 items-center justify-between gap-3 border-b border-slate-800 bg-slate-950 px-4 py-2">
-        <div className="min-w-0">
-          <h1 className="truncate text-base font-semibold text-slate-100">{title}</h1>
-          <p className="truncate text-xs text-slate-500">{statusText}{execution && !writeExecution && ' · Read-only display'}</p>
+      <header className="flex min-h-9 shrink-0 items-center justify-between gap-3 border-b border-border bg-slate-950 px-3 py-1">
+        <div className="flex min-w-0 items-center gap-3">
+          <h1 className="truncate text-sm font-semibold text-slate-100">{title}</h1>
+          <p title={statusText} className="truncate text-xs text-slate-300">{statusText}</p>
+          {execution && !writeExecution && <span className="shrink-0 text-xs text-slate-300">Read-only display</span>}
         </div>
-        <StatusPill status={session?.state ?? 'error'} />
+        <details className="relative shrink-0" onBlur={event => { event.currentTarget.open = false; }}
+          onKeyDown={event => { if (event.key === 'Escape') event.currentTarget.open = false; }}>
+          <summary className="cursor-pointer list-none" title={`Session ${snapshot.sessionId}`}>
+            <StatusPill status={session?.state ?? 'error'} />
+          </summary>
+          <div className="absolute right-0 z-40 mt-1 w-max max-w-[80vw] break-all rounded border border-border bg-panel p-3 text-sm shadow-lg">
+            Session {snapshot.sessionId}
+          </div>
+        </details>
       </header>
+      {(snapshot.workspaces || !snapshot.board) &&
+        <WorkspaceTabs workspaces={snapshot.workspaces} active={active} onChange={setActive} />}
       <main className="min-h-0 flex-1 overflow-hidden">
         {session && (
           <DetachedSettings.Provider value={{ execution: writeExecution, submitted: snapshot.submitted ?? {} }}>
@@ -80,7 +96,9 @@ function DisplayApplicationRuntime({ snapshot }: { snapshot: DisplayApplicationL
               sourceTabId: snapshot.sourceTabId, runningId: session.id,
               executionId: writeExecution ? session.executionId : undefined,
             }}>
-              <ApplicationView key={execution ?? session.state} panelEntries={panelEntries} layout={snapshot.layout} board={snapshot.board}
+              <ApplicationView key={execution ?? session.state} panelEntries={panelEntries} layout={snapshot.layout} board={board}
+                move={p => setBoards(rows => rows.map(row => row.id === board?.id
+                  ? { ...row, placements: [...row.placements.filter(item => item.panelId !== p.panelId), p] } : row))}
                 executionState={session.state} onUpdateVariableValue={writeExecution ? updateVariableValue : undefined} />
             </DisplaySession.Provider>
           </DetachedSettings.Provider>

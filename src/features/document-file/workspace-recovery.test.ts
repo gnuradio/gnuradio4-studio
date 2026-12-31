@@ -128,7 +128,7 @@ describe('workspace recovery', () => {
   });
 
   it.each([
-    ['unsupported', '{"format":"gr4-studio.graph","version":1}'],
+    ['incomplete v1', '{"format":"gr4-studio.graph","version":1}'],
     ['malformed', '{"format":"gr4-studio.graph","version":2}'],
   ])('recovers subsequent edits when all saved documents are %s', async (_kind, content) => {
     const initial = setup();
@@ -161,13 +161,13 @@ describe('workspace recovery', () => {
     expect(restored?.tabs[0].document.isDirty).toBe(true);
   });
 
-  it('keeps mixed drafts through immediate close and subsequent edits after restart without duplicating the archive', async () => {
+  it('keeps failed conversions through immediate close and subsequent edits without duplicating the archive', async () => {
     const store = useGraphTabsStore.getState();
     store.initializeFromSnapshot(snapshot('Untitled.gr4s'));
     const initial = setup();
     initial.recovery.flush(useGraphTabsStore.getState());
     const valid = initial.saved().tabs[0];
-    const content = JSON.stringify({ ...JSON.parse(valid.content), version: 1 }, null, 2) + '\n';
+    const content = JSON.stringify({ ...JSON.parse(valid.content), version: 1, graph: {} }, null, 2) + '\n';
     const legacy = { ...valid, content, document: { ...valid.document, isDirty: true } };
     const { recovery, storage, saved, writeSync } = setup({
       version: 1, activeTabIndex: 2, tabs: [legacy, valid, valid],
@@ -196,6 +196,50 @@ describe('workspace recovery', () => {
     expect(storage.write).toHaveBeenCalledOnce();
     expect(saved().tabs).toHaveLength(3);
     expect(saved().archive).toEqual(archive);
+  });
+
+  it('upgrades v1 tabs and archived drafts once, without write access or changing the selected tab', async () => {
+    const store = useGraphTabsStore.getState();
+    store.initializeFromSnapshot(snapshot('active.gr4s'));
+    store.patchTabDocument(useGraphTabsStore.getState().tabs[0].id, document => ({
+      ...document, displayName: 'active.gr4s', isUntitled: false,
+    }));
+    const initial = setup();
+    initial.recovery.flush(useGraphTabsStore.getState());
+    const valid = initial.saved().tabs[0];
+    const content = JSON.stringify({ ...JSON.parse(valid.content), version: 1 });
+    const legacy = { content, document: { ...valid.document, isDirty: false, isUntitled: false,
+      displayName: 'old.gr4s', fileHandle: { getFile: vi.fn() }, nativeFileToken: 'old-file' } };
+    const failed = { content: 'bad JSON', displayName: 'broken.gr4s' };
+    const archived = { content, displayName: 'recovered.gr4s' };
+    const checkpoint = { version: 1, tabs: [legacy, valid], activeTabIndex: 1, archive: [archived, failed] };
+    const { storage, saved, warning, recovery } = setup(checkpoint);
+    const restored = (await recovery.restore())!;
+    expect(restored.activeTabIndex).toBe(1);
+    expect(restored.tabs.map(row => row.document.displayName)).toEqual(['old-v2.gr4s', 'active.gr4s', 'recovered-v2.gr4s']);
+    for (const row of [restored.tabs[0], restored.tabs[2]]) {
+      expect(row.document).toMatchObject({ documentFormat: 'gr4-studio.graph@2', isDirty: true,
+        hasWritableBacking: false, fileHandle: null, lastPersistedContentHash: 'unsaved' });
+      expect(row.document.nativeFileToken).toBeUndefined();
+      expect(row.snapshot.metadata.name).toBe(row.document.displayName);
+      expect(row.snapshot.nodes[0].parameters.text.value).toBe('draft');
+    }
+    expect(restored.archive).toEqual([failed]);
+    expect(warning).toHaveBeenLastCalledWith(null);
+    useGraphTabsStore.setState({ tabs: [], activeTabId: null, initialized: false });
+    store.restoreTabs(restored.tabs, restored.activeTabIndex);
+    vi.mocked(storage.write).mockRejectedValueOnce(new Error('disk full'));
+    recovery.schedule(useGraphTabsStore.getState());
+    await vi.advanceTimersByTimeAsync(250);
+    expect(saved()).toEqual(checkpoint);
+    recovery.flush(useGraphTabsStore.getState());
+    expect(saved().archive).toEqual([failed]);
+    expect(saved().tabs.map(row => JSON.parse(row.content).version)).toEqual([2, 2, 2]);
+    const again = (await createWorkspaceRecovery(win, storage, vi.fn()).restore())!;
+    expect(again.upgraded).toBe(false);
+    expect(again.tabs).toHaveLength(3);
+    expect(again.tabs[2].document).toMatchObject({ displayName: 'recovered-v2.gr4s', isDirty: true });
+    expect(again.archive).toEqual([failed]);
   });
 
   it('retains the original draft on failed scheduled and final writes and retries with the archive', async () => {

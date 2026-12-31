@@ -34,7 +34,7 @@ export function planPanel(entry: WorkspacePanelViewModel, audioOwners: Set<strin
     for (const [name, field] of Object.entries(view.bindings)) {
       const target = resolveBinding(graph, field, panel.bindings[name], panel.nodeId);
       if (target) targets[name] = target;
-      else if (!field.optional) return { unavailable: 'Check the saved binding for ' + name + ' in Layout Editor.' };
+      else if (!field.optional) return { unavailable: 'Check the saved binding for ' + name + ' in Design.' };
     }
     return { rendererId: 'extension', definition: view, targets };
   }

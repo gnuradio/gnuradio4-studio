@@ -188,7 +188,7 @@ describe('Block instance ID editing', () => {
     const panels = store().studioPanels;
     expect(panels).toHaveLength(2);
     expect(panels[0]).toEqual({ ...originalPanel, nodeId: 'monitor' });
-    expect(panels[1]).toMatchObject({ nodeId: sinkId, kind: 'series', visualizationId: 'builtin.series', visible: true });
+    expect(panels[1]).toMatchObject({ nodeId: sinkId, kind: 'series', visualizationId: 'builtin.series', visible: false });
     expect(panels[1].id).not.toBe(originalPanel.id);
     const workspaceLayout = buildEffectiveRenderedStudioLayout(store().studioLayout, panels);
     expect(workspaceLayout).toEqual({

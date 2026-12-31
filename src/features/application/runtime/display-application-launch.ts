@@ -19,6 +19,8 @@ export type DisplayApplicationLaunchSnapshot = {
   executionState: ExecutionState;
   panelEntries: WorkspacePanelViewModel[];
   layout: StudioLayoutSpec;
+  workspaces?: import('../../graph-document/model/studio-workspace').InstrumentWorkspaces;
+  // Existing display windows can restore an earlier single-board snapshot.
   board?: import('../../graph-document/model/studio-workspace').InstrumentWorkspace;
   createdAt: string;
 };

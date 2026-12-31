@@ -142,6 +142,9 @@ try {
         id: 'p', kind: 'control', title: 'Controls', visible: true, widgets: [{
           id: 'base', label: 'Base value', inputKind: 'number', binding: { kind: 'variable', variableName: 'base' },
         }, {
+          id: 'manual', label: 'Manual frequency', inputKind: 'number',
+          binding: { kind: 'parameter', nodeId: 'src', parameterName: 'tone_frequency' },
+        }, {
           id: 'slider', label: 'Frequency', inputKind: 'slider', slider: { min: 0, max: 10, step: 1 },
           binding: { kind: 'parameter', nodeId: 'src', parameterName: 'tone_frequency' },
         }],
@@ -168,6 +171,8 @@ try {
     window.away = () => { useGraphTabsStore.getState().createTab(); };
     window.back = () => useGraphTabsStore.getState().setActiveTab(tab);
     window.isAway = () => useGraphTabsStore.getState().activeTabId !== tab && editor().nodes.length === 0;
+    window.manual = () => [...document.querySelectorAll('input[type=number]')]
+      .find(input => input.closest('label')?.innerText.includes('Manual frequency'));
     window.baseField = () => [...document.querySelectorAll('input[type=number]')]
       .find(input => input.closest('label')?.innerText.includes('Base value'));
     window.frequencyBinding = () => editor().nodes[0].parameters.tone_frequency;
@@ -228,6 +233,14 @@ try {
   };
   await waitFor("slider()?.value === '2' && !slider().disabled");
   assert.deepEqual(await evaluate('patches'), []);
+  await waitFor("manual()?.value === '2' && !manual().disabled");
+  await evaluate('manual().focus(); manual().select()');
+  await call('Input.insertText', { text: '14' });
+  await pause(2200);
+  assert.equal(await evaluate('manual().value'), '14');
+  await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await waitFor("manual().value === '2' && document.activeElement !== manual()");
+  assert.deepEqual(await evaluate('patches'), []);
   await evaluate('selectSource()');
   await waitFor("advancedSetting('disconnect_on_done')?.checked && !advancedSetting('disconnect_on_done').disabled");
   for (const name of ['stride', 'input_chunk_size', 'output_chunk_size']) {
@@ -240,9 +253,16 @@ try {
   await waitFor("patches.some(patch => patch.disconnect_on_done === true) && advancedSetting('disconnect_on_done').checked");
   assert.equal((await settings('src')).disconnect_on_done, true);
   await evaluate("patches.length = 0; selectSink()");
+  await evaluate('manual().focus(); manual().select()');
+  await call('Input.insertText', { text: '16' });
   await evaluate('slide(7)');
   await waitFor('writes.length === 1 && sliderStatus() === null');
   assert.equal((await settings('src')).tone_frequency, 7);
+  await waitFor("manual().nextElementSibling.textContent === '7'");
+  assert.equal(await evaluate('manual().value'), '16');
+  await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await waitFor("manual().value === '7' && document.activeElement !== manual()");
+  assert.deepEqual(await evaluate('patches'), [{ tone_frequency: 7 }]);
   await evaluate('patches.length = 0');
   for (const edit of ["moveSource()", "changeVariable('unrelated', 4)", "changeVariable('offset', 5)"]) {
     await evaluate(edit);

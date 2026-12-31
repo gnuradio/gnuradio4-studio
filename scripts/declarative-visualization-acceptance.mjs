@@ -93,7 +93,16 @@ try {
     }
     await mouse('mouseReleased', to, 0);
     await waitFor('document.querySelector(".react-flow__edge")');
-    await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent.trim()==="Layout Editor").click()');
+    await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent.trim()==="Design").click()');
+    const openView = async key => {
+      await waitFor('!!document.querySelector(".add-instrument")');
+      await evaluate('document.querySelector(".add-instrument").click()');
+      const selector = `document.querySelector('[data-library="view:${key}"]')`;
+      await waitFor(`${selector}?.disabled === false`);
+      await evaluate(`${selector}.click()`);
+      await waitFor('!!document.querySelector("dialog[open]")');
+    };
+    await openView('org.gnuradio.qualification-spectrum/spectrum');
     await waitFor('document.querySelector(\'select[aria-label="Producer transport"]\')');
     const select = (label, value) => evaluate(`(() => {
       const control=document.querySelector('select[aria-label='+JSON.stringify(${JSON.stringify(label)})+']');
@@ -101,13 +110,15 @@ try {
       control.dispatchEvent(new Event('change',{bubbles:true}));
     })()`);
     const press = label => evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(label)}).click()`);
+    await evaluate('document.querySelector("dialog[open] details summary").click()');
     await select('Producer transport', mode);
-    await select('Visualization', 'org.gnuradio.qualification-spectrum/spectrum');
-    await press('Accept stream and add visualization');
-    await select('Visualization', 'org.gnuradio.qualification-spectrum/phosphor');
+    await press('Review graph change…');
+    await waitFor('!!document.querySelector(".stream-review")');
+    await press('Declare stream and add visualization');
+    await openView('org.gnuradio.qualification-spectrum/phosphor');
     await press('Add visualization');
-    await press('Duplicate visualization');
-    await press('Plot Style…');
+    await press('Create independent copy');
+    await press('Plot style');
     await evaluate(`(() => {
       const menu = [...document.querySelectorAll('label')].find(el=>el.textContent.includes('Palette mode')).querySelector('select');
       menu.value='custom';

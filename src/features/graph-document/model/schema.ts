@@ -150,10 +150,15 @@ const studioPanelSpecSchema = z.discriminatedUnion('kind', [
 
 const coordinate = z.number().int().min(0).max(32768);
 const workspaces = z.object({
+  autoShowSinks: z.boolean().optional(),
+  version: z.literal(2).optional(),
   active: z.string().min(1).optional(),
   boards: z.array(z.object({
     id: z.string().min(1),
     name: z.string().trim().min(1).max(80),
+    mode: z.enum(['docked', 'floating']).optional(),
+    autoShowSinks: z.boolean().optional(),
+    dockedLayout: studioLayoutSpecSchema.optional(),
     snap: z.boolean(),
     overlap: z.boolean(),
     placements: z.array(z.object({
@@ -253,10 +258,14 @@ const graphDocumentSchema = z.object({
   if (studio.workspaces) {
     const { boards, active } = studio.workspaces;
     const keys = new Set(boards.map(row => row.id));
-    if (keys.size !== boards.length || (active !== undefined && !keys.has(active))) {
+    if (keys.size !== boards.length || (active === undefined ? studio.workspaces.version === 2 : !keys.has(active))) {
       ctx.addIssue({ code: 'custom', path: [...path, 'workspaces'], message: 'Invalid workspace identity.' });
     }
-    boards.forEach(({ placements, overlap }, i) => {
+    boards.forEach(({ placements, overlap, dockedLayout }, i) => {
+      if (dockedLayout) {
+        const members = new Set(placements.map(p => p.panelId));
+        validateLayout(dockedLayout, members, ctx, [...path, 'workspaces', 'boards', i, 'dockedLayout']);
+      }
       if (!overlap && hasOverlap(placements)) {
         ctx.addIssue({ code: 'custom', path: [...path, 'workspaces', 'boards', i], message: 'Placements must not overlap.' });
       }

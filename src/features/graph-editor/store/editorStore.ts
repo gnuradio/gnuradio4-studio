@@ -1,4 +1,4 @@
-import { place } from '../../graph-document/model/placement';
+import { place, withPlacements } from '../../graph-document/model/placement';
 import { remapTargets } from '../../application/runtime/named-bindings';
 import { create } from 'zustand';
 import { rotateGraphNodes } from '../model/node-rotation';
@@ -61,10 +61,10 @@ function panelsAfterInsertion(state: EditorState, added: EditorGraphNode[]) {
       id: allocateWorkspaceId('panel', panels), nodeId: node.instanceId,
       kind: view.kind, visualizationId: view.visualizationId,
       title: toShortBlockName(node.displayName, node.blockTypeId),
-      visible: true, previewOnCanvas: false,
+      visible: false, previewOnCanvas: false,
     });
   }
-  return updatePanelLayout(state, panels);
+  return updatePanelLayout(state, panels, false);
 }
 
 function disconnectPanels(panels: StudioPanelSpec[], deleted: ReadonlySet<string>) {
@@ -76,10 +76,15 @@ function disconnectPanels(panels: StudioPanelSpec[], deleted: ReadonlySet<string
   });
 }
 
-function updatePanelLayout(state: EditorState, studioPanels: StudioPanelSpec[]) {
+function updatePanelLayout(state: EditorState, studioPanels: StudioPanelSpec[], placeNew = true) {
   const previous = new Set(state.studioPanels.map(panel => panel.id));
   const added = studioPanels.filter(panel => !previous.has(panel.id));
   if (!added.length && studioPanels.length === previous.size) return { studioPanels };
+  // A new instrument in a named workspace must not also appear in the
+  // implicit Default, which still uses panel.visible for its own visibility.
+  if (state.workspaces?.active && !state.workspaces.version && added.length) {
+    studioPanels = studioPanels.map(panel => previous.has(panel.id) ? panel : { ...panel, visible: false });
+  }
   const studioLayout = state.studioLayout
     ? normalizeStudioLayoutSpec(state.studioLayout, studioPanels.map(panel => panel.id))
     : state.studioLayout;
@@ -87,8 +92,9 @@ function updatePanelLayout(state: EditorState, studioPanels: StudioPanelSpec[]) 
   const workspaces = state.workspaces && {
     ...state.workspaces,
     boards: state.workspaces.boards.map(board => {
-      let next = { ...board, placements: board.placements.filter(p => ids.has(p.panelId)) };
-      if (board.id === state.workspaces?.active) {
+      const kept = board.placements.filter(p => ids.has(p.panelId));
+      let next = kept.length === board.placements.length ? board : withPlacements(board, kept);
+      if (placeNew && board.id === state.workspaces?.active) {
         for (const panel of added) next = place(next, panel.id);
       }
       return next;

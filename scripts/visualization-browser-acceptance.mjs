@@ -36,6 +36,11 @@ Object.assign(clock.parameters, {
   tag_values: { kind: 'literal', value: '["Trigger/A"]' },
   repeat_period: { kind: 'literal', value: '125000000' },
 });
+example.metadata.studio.workspaces = { boards: [
+  { id: 'blank', name: 'Blank', mode: 'docked', snap: true, overlap: false, placements: [] },
+  { id: 'trace', name: 'Trace', mode: 'floating', snap: true, overlap: true,
+    placements: [{ panelId: 'spectrum', x: 16, y: 16, width: 640, height: 400, hidden: false }] },
+] };
 const panels = example.metadata.studio.panels;
 const spectrum = panels.find(p => p.id === 'spectrum');
 panels.push({ ...spectrum, id: 'second-view', kind: 'histogram', visualizationId: 'builtin.phosphor',
@@ -196,7 +201,10 @@ try {
     });
     if (plainHttp) await tab.call('Inspector.enable');
     await tab.call('Page.bringToFront');
-    await tab.waitFor('document.body?.innerText.includes("Session ")');
+    await tab.waitFor(`document.querySelector("header summary")?.title === ${JSON.stringify('Session ' + initial.sessionId)}`);
+    await tab.evaluate('document.querySelector("header summary").click()');
+    await tab.waitFor(`document.body.innerText.includes(${JSON.stringify('Session ' + initial.sessionId)})`);
+    await tab.evaluate('document.querySelector("header summary").click()');
     await tab.evaluate("(async()=>{window.hub=(await import('/src/features/application/runtime/snapshot-hub.ts')).snapshots})()");
     await tab.waitFor(`${fft}?.received>2`);
     return { ...tab, id: target.id, crashed: () => crashed };
@@ -212,6 +220,19 @@ try {
     throw Error('Display did not open.');
   }
   const first = await open();
+  const selectTab = id => first.evaluate(`document.querySelector('[data-workspace="${id}"]').click()`);
+  await selectTab('blank');
+  await first.waitFor(`${diagnostics}.length===0 && !document.querySelector('[data-instrument]')`);
+  await selectTab('trace');
+  await first.waitFor(`${fft}?.received>2 && ${fft}.consumers.length===1`);
+  await first.evaluate(`document.querySelector('.instrument-grip').dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))`);
+  await first.waitFor(`document.querySelector('[data-instrument=spectrum]').style.left==='32px'`);
+  await selectTab('');
+  await first.waitFor(`${fft}?.received>2 && ${fft}.consumers.length===2`);
+  assert.equal((await first.evaluate(fft)).execution, initial.execution);
+  assert.equal(await evaluate('editor().workspaces.boards[1].placements[0].x'), 16);
+  console.log('Display tabs switched layouts without changing execution or source positions.');
   async function openIndependentDisplay() {
     // A new DevTools tab has no opener. Crashing its renderer must leave
     // the previously opened display available to click Show here.

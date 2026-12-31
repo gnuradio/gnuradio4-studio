@@ -1,6 +1,15 @@
+import { normalizeStudioLayoutSpec } from './studio-layout';
 import { intersects, type InstrumentWorkspace, type Placement } from './studio-workspace';
 
 export const grid = 16;
+
+// Both modes use the same membership and visibility. Hiding or moving a
+// floating frame must never reorder or discard its saved split panes.
+export function withPlacements(board: InstrumentWorkspace, placements: Placement[]): InstrumentWorkspace {
+  if (!board.dockedLayout) return { ...board, placements };
+  const dockedLayout = normalizeStudioLayoutSpec(board.dockedLayout, placements.map(p => p.panelId));
+  return { ...board, placements, dockedLayout };
+}
 
 export function constrain(p: Placement, snap: boolean): Placement {
   const unit = snap ? grid : 1;
@@ -22,5 +31,5 @@ export function place(board: InstrumentWorkspace, panelId: string, point?: { x: 
     }
     if (next.y > 32768) return board;
   }
-  return { ...board, placements: [...others, next] };
+  return withPlacements(board, [...others, next]);
 }

@@ -163,7 +163,7 @@ export function TimeseriesUplotAdapter({ spec, frame, width, height, axisMode = 
   const persistence = spec.kind === 'histogram';
   const equal = spec.equalAspect && frame.meta?.xyRenderMode === 'scatter';
   const tuning = spec.phosphor;
-  const legendHeight = !showLegend ? 0 : frame.meta?.xyRenderMode === 'scatter' ? 52 : 30;
+  const legendHeight = !showLegend ? 0 : frame.meta?.xyRenderMode === 'scatter' ? 48 : 26;
   const plotHostRef = useRef<HTMLDivElement | null>(null);
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const plotRef = useRef<UPlotSeriesPlot | null>(null);
@@ -249,7 +249,7 @@ export function TimeseriesUplotAdapter({ spec, frame, width, height, axisMode = 
     const axes = { xMode, xLabel, yLabel };
     const metadata = { axisName, axisUnit, signalName, signalUnit };
     const options: uPlot.Options = {
-      padding: [8, 18, 0, 0],
+      padding: [8, 12, 0, 0],
       width: hostWidth,
       height: hostHeight,
       legend: {
@@ -260,7 +260,7 @@ export function TimeseriesUplotAdapter({ spec, frame, width, height, axisMode = 
       axes: [
         {
           font: canvasUiFont(), labelFont: canvasUiFont('medium'),
-          labelSize: 18, size: 25, gap: 3,
+          labelSize: 16, size: 22, gap: 3,
           ...buildPlotXAxis(axes, metadata),
           stroke: theme.tokens['app.textSecondary'],
           grid: {
@@ -270,7 +270,7 @@ export function TimeseriesUplotAdapter({ spec, frame, width, height, axisMode = 
         },
         {
           font: canvasUiFont(), labelFont: canvasUiFont('medium'),
-          labelSize: 22, size: 52, gap: 4,
+          labelSize: 18, size: 48, gap: 4,
           label: buildPlotYLabel(axes, metadata),
           stroke: theme.tokens['app.textSecondary'],
           grid: {
@@ -594,7 +594,7 @@ export function TimeseriesUplotAdapter({ spec, frame, width, height, axisMode = 
   }, [alignedData, equal, width, height, rangeKey, viewResetKey]);
 
   return (
-    <div className="relative h-full min-h-0 w-full overflow-hidden rounded border border-slate-800 bg-slate-950">
+    <div className="relative h-full min-h-0 w-full overflow-hidden bg-slate-950">
       <div ref={plotHostRef} className="h-full min-h-0 w-full" />
       <div ref={overlayRef} className="pointer-events-none absolute inset-0 overflow-hidden" />
     </div>

@@ -78,6 +78,7 @@ export type PersistenceResult<T extends object = object> = PersistenceSuccess<T>
 
 type OpenDocumentSuccess = {
   replacement: EditorSnapshot;
+  upgraded?: boolean;
   documentIdentity: DocumentIdentityState;
 };
 
@@ -247,6 +248,14 @@ export function createUntitledDocumentIdentity(capabilities: DocumentPersistence
   };
 }
 
+// A converted draft must never inherit the source file's write authority.
+export function upgradedDocumentIdentity(capabilities: DocumentPersistenceCapabilities, displayName: string): DocumentIdentityState {
+  return {
+    ...createUntitledDocumentIdentity(capabilities), displayName, sourceKind: 'imported_file',
+    isDirty: true, isUntitled: false, lastPersistedContentHash: 'unsaved', lastPersistenceMethod: 'import_only',
+  };
+}
+
 export function createDocumentPersistenceService(deps: ServiceDeps = {}) {
   const win = deps.win ?? window;
   const typedWindow = win as FileSystemWindow;
@@ -259,7 +268,16 @@ export function createDocumentPersistenceService(deps: ServiceDeps = {}) {
     currentDocument?: DocumentIdentityState,
     recent?: RecentDocument,
   ): Promise<PersistenceResult<OpenDocumentSuccess>> => {
-    void capabilities;
+    const upgradedCopy = (replacement: EditorSnapshot): PersistenceSuccess<OpenDocumentSuccess> => ({
+      kind: 'success',
+      value: {
+        replacement, upgraded: true,
+        documentIdentity: {
+          ...upgradedDocumentIdentity(capabilities, replacement.metadata.name),
+          internalDocumentId: nextDocumentId(), lastLoadedAt: now(),
+        },
+      },
+    });
     try {
       if (nativeFiles) {
         const file = recent
@@ -267,6 +285,7 @@ export function createDocumentPersistenceService(deps: ServiceDeps = {}) {
           : await nativeFiles.open({ token: currentDocument?.nativeFileToken });
         if (!file) return { kind: 'canceled', message: 'Open canceled.' };
         const serialized = deserializeDocumentText(file.content, file.name);
+        if (serialized.upgraded) return upgradedCopy(serialized.snapshot);
         return { kind: 'success', value: {
           replacement: serialized.snapshot,
           documentIdentity: {
@@ -311,6 +330,7 @@ export function createDocumentPersistenceService(deps: ServiceDeps = {}) {
         const file = await handle.getFile();
         const displayName = sanitizeDisplayName(file.name);
         const serialized = deserializeDocumentText(await file.text(), displayName);
+        if (serialized.upgraded) return upgradedCopy(serialized.snapshot);
         return {
           kind: 'success',
           value: {
@@ -344,6 +364,7 @@ export function createDocumentPersistenceService(deps: ServiceDeps = {}) {
 
       const displayName = sanitizeDisplayName(uploadedFile.name);
       const serialized = deserializeDocumentText(await uploadedFile.text(), displayName);
+      if (serialized.upgraded) return upgradedCopy(serialized.snapshot);
       return {
         kind: 'success',
         value: {

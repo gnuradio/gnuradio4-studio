@@ -9,6 +9,10 @@ export function installPanelExtensions(panels: readonly ExtensionDefinition[]) {
   definitions = panels;
 }
 
+export function blockEditors() {
+  return definitions.filter(view => view.blockTypes);
+}
+
 export function panelExtensions(blockType?: string) {
   return definitions.filter(view => blockType === undefined ? !view.blockTypes : view.blockTypes?.includes(blockType));
 }

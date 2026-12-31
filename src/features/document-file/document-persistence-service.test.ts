@@ -709,6 +709,31 @@ describe('document persistence service', () => {
 });
 
 describe('native document persistence', () => {
+  it('upgrades a recent v1 file with implicit views and always saves the copy through Save As', async () => {
+    const content = JSON.stringify({ format: 'gr4-studio.graph', version: 1, metadata: { name: 'Old' },
+      graph: { nodes: [{ id: 'wave', blockType: 'gr::studio::StudioSeriesSink<float32>',
+        position: { x: 0, y: 0 }, parameters: {} }], edges: [] } });
+    const openRecent = vi.fn().mockResolvedValue({ name: 'trace.gr4s', token: 'original', content });
+    const save = vi.fn();
+    const saveAs = vi.fn().mockResolvedValue({ name: 'trace-v2.gr4s', token: 'copy' });
+    const service = createDocumentPersistenceService({ win: {
+      gr4StudioShell: { capabilities: { nativeFiles: true }, documents: { openRecent, save, saveAs } },
+    } as unknown as Window });
+    const opened = await service.openDocument(createCapabilities(), undefined, { id: 'id', name: 'trace.gr4s', lastOpenedAt: '' });
+    expect(opened.kind).toBe('success');
+    if (opened.kind !== 'success') return;
+    const { replacement, documentIdentity } = opened.value;
+    expect(documentIdentity).toMatchObject({ isDirty: true, displayName: 'trace-v2.gr4s', hasWritableBacking: false });
+    expect(replacement.nodes[0].stream?.contracts.length).toBeGreaterThan(0);
+    expect(replacement.metadata.studioPanels).toMatchObject([{ visualizationId: 'builtin.series', nodeId: 'wave' }]);
+    expect(saveAs).not.toHaveBeenCalled();
+    const saved = await service.saveCurrentDocument(documentIdentity, replacement, createCapabilities());
+    expect(saved.kind).toBe('success');
+    expect(save).not.toHaveBeenCalled();
+    expect(saveAs).toHaveBeenCalledWith({ token: undefined, name: 'trace-v2.gr4s', content: expect.any(String) });
+    expect(JSON.parse(saveAs.mock.calls[0][0].content).version).toBe(2);
+  });
+
   it('passes the active document token to Open and Save As', async () => {
     const open = vi.fn().mockResolvedValue(null);
     const saveAs = vi.fn().mockResolvedValue(null);
@@ -763,6 +788,16 @@ describe('native document persistence', () => {
 });
 
 describe('reopening browser file handles', () => {
+  it('leaves v1 browser file handles detached from the upgraded graph', async () => {
+    const content = JSON.stringify({ ...serializeEditorSnapshot(createSnapshot()).document, version: 1 });
+    const handle = { getFile: async () => ({ name: 'old.GR4S', text: async () => content }) };
+    const service = createDocumentPersistenceService({ win: { showOpenFilePicker: async () => [handle] } as unknown as Window });
+    const opened = await service.openDocument(createCapabilities());
+    expect(opened).toMatchObject({ kind: 'success', value: { upgraded: true, documentIdentity: {
+      displayName: 'old-v2.gr4s', hasWritableBacking: false, fileHandle: null, isDirty: true,
+    } } });
+  });
+
   it.each([undefined, { panels: [], variables: [] }])('opens a v2 file with a canonical empty workspace (%j)', async (studio) => {
     const content = JSON.stringify({
       format: 'gr4-studio.graph', version: 2, metadata: { name: 'Stored name', studio },

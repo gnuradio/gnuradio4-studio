@@ -1,5 +1,5 @@
 import { graphDocumentFromEditor } from '../graph-document/model/fromEditor';
-import { parseGraphDocument } from '../graph-document/model/schema';
+import { importGraphText } from '../graph-document/model/import-graph';
 import { editorGraphFromDocument } from '../graph-document/model/toEditor';
 import { GRAPH_DOCUMENT_FORMAT, GRAPH_DOCUMENT_VERSION, type GraphDocument } from '../graph-document/model/types';
 import type { EditorSnapshot } from '../graph-tabs/store/graphTabsStore';
@@ -36,15 +36,13 @@ export function serializeEditorSnapshot(snapshot: EditorSnapshot): SerializedStu
   };
 }
 
-export function deserializeDocumentText(content: string, displayName?: string): SerializedStudioDocument & { snapshot: EditorSnapshot } {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(content);
-  } catch {
-    throw new Error('Failed to parse/open file: invalid JSON content.');
-  }
-
-  const snapshot = editorGraphFromDocument(parseGraphDocument(raw));
+export function deserializeDocumentText(content: string, displayName?: string) {
+  const { document, upgraded } = importGraphText(content);
+  const snapshot = editorGraphFromDocument(document);
   if (displayName !== undefined) snapshot.metadata.name = displayName;
-  return { ...serializeEditorSnapshot(snapshot), snapshot };
+  if (upgraded) {
+    const stem = snapshot.metadata.name.replace(/\.gr4s$/i, '');
+    snapshot.metadata.name = `${stem}-v2${STUDIO_DOCUMENT_EXTENSION}`;
+  }
+  return { ...serializeEditorSnapshot(snapshot), snapshot, upgraded };
 }
