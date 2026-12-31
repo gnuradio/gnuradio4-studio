@@ -12,7 +12,7 @@ from the Studio release assets or run `npm ci && npm pack ./sdk` in a Studio che
 and copy the resulting tarball. From the copied project, run
 
 ```sh
-npm install --save-dev ./gnuradio-studio-sdk-1.5.0-beta.2.tgz
+npm install --save-dev ./gnuradio-studio-sdk-1.6.0-beta.1.tgz
 npm run build
 npm test
 ```

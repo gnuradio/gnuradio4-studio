@@ -1,3 +1,4 @@
+import { resolveRoles } from './runtime/block-roles';
 import { panelExtension } from '../workspace/model/panel-extensions';
 import { resolveBinding, type ResolvedTarget } from './runtime/named-bindings';
 import { derivePlotPanelSpec } from './plotting/model/panel-spec';
@@ -28,10 +29,14 @@ export function planPanel(entry: WorkspacePanelViewModel, audioOwners: Set<strin
     if (!view || !graph) return { unavailable: 'Extension unavailable · ' + panel.visualizationId + ' · Review installed packages and reload.' };
     const owner = graph.nodes.find(node => node.id === panel.nodeId);
     if (view.blockTypes && (!owner || !view.blockTypes.includes(owner.type))) {
-      return { unavailable: 'The associated block is missing or incompatible.' };
+      return { unavailable: 'Missing or incompatible block ' + panel.nodeId + ' · Requires ' + view.blockTypes.join(' or ') };
     }
+    const roles = resolveRoles(graph, view, panel.bindings);
+    const missing = roles.find(role => role.issue && !role.optional);
+    if (missing) return { unavailable: missing.role.title + ' · ' + missing.issue + ' Edit connections in Design.' };
     const targets: Record<string, ResolvedTarget> = Object.create(null);
     for (const [name, field] of Object.entries(view.bindings)) {
+      if (roles.some(role => role.issue && role.slots.includes(name))) continue;
       const target = resolveBinding(graph, field, panel.bindings[name], panel.nodeId);
       if (target) targets[name] = target;
       else if (!field.optional) return { unavailable: 'Check the saved binding for ' + name + ' in Design.' };

@@ -60,7 +60,8 @@ export function runtimeWriteRestriction(parameter: BlockParameterMeta | undefine
   if (!parameter) return 'Setting metadata is unavailable.';
   if (parameter.readOnly || !parameter.mutable) return 'Read-only setting.';
   switch (parameter.updatePolicy) {
-    case undefined: return undefined;
+    case undefined: return parameter.valueType || parameter.declaredType || parameter.enumChoices?.length
+      ? undefined : 'Setting type unavailable.';
     case 'stopped': return 'Requires a stopped block. Edit the graph and start a new run.';
     case 'topology': return 'Changes port topology. Edit the graph and start a new run.';
     default: return 'Unknown update policy. Live editing is disabled.';
@@ -99,7 +100,7 @@ export function prepareRuntimeSetting(
   if (parameter.valueType === 'bool' && (draft === 'true' || draft === 'false')) return { value: draft === 'true' };
   if (typeof current[name] === 'number' || parameter.valueType === 'float' || parameter.valueType === 'int') {
     const value = Number(draft);
-    if (!draft.trim() || !Number.isFinite(value)) return { error: 'Enter a valid number.' };
+    if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(draft.trim()) || !Number.isFinite(value)) return { error: 'Enter a valid number.' };
     if (parameter.valueType === 'int' && !Number.isSafeInteger(value)) return { error: 'Enter a safe whole number.' };
     return { value };
   }

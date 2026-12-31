@@ -14,7 +14,8 @@ export interface ControlSpec {
 
 export function engineering(value: number, unit: string) {
   if (!Number.isFinite(value)) return '—';
-  const power = value && unit && !unit.startsWith('dB')
+  // Do not prepend SI prefixes to scaled, compound or provider-defined units.
+  const power = value && /^(Hz|s|V|A|W|Ω|F|H|m|T|Pa|J|K)$/.test(unit)
     ? Math.max(-4, Math.min(4, Math.floor(Math.log10(Math.abs(value)) / 3))) : 0;
   const prefix = ['p', 'n', 'µ', 'm', '', 'k', 'M', 'G', 'T'][power + 4];
   return (value / (1000 ** power)).toLocaleString('en-US', { maximumSignificantDigits: 6 }) + ' ' + prefix + unit;
@@ -37,10 +38,13 @@ export function parseField(text: string, type?: string): string | number {
 
 export function control(root: HTMLElement, handle: ControlBinding, spec: ControlSpec) {
   const { descriptor } = handle;
-  const min = spec.min ?? descriptor.minimum;
-  const max = spec.max ?? descriptor.maximum;
+  const min = spec.min === undefined ? descriptor.minimum : Math.max(spec.min, descriptor.minimum ?? -Infinity);
+  const max = spec.max === undefined ? descriptor.maximum : Math.min(spec.max, descriptor.maximum ?? Infinity);
+  if (spec.unit && descriptor.unit && descriptor.unit !== spec.unit) throw Error('Unit mismatch for ' + spec.binding);
+  if ((min !== undefined && !Number.isFinite(min)) || (max !== undefined && !Number.isFinite(max)) ||
+      (min !== undefined && max !== undefined && min > max)) throw Error('Invalid range for ' + spec.binding);
   const step = spec.step ?? descriptor.step;
-  const unit = spec.unit ?? descriptor.unit ?? '';
+  const unit = descriptor.unit || spec.unit || '';
   const kind = spec.widget;
   if (step !== undefined && !(Number.isFinite(step) && step > 0)) throw Error('Step must be positive.');
   const ranged = kind === 'slider' || kind === 'log' || kind === 'knob';
@@ -59,8 +63,11 @@ export function control(root: HTMLElement, handle: ControlBinding, spec: Control
   field.setAttribute('aria-label', spec.label);
   field.disabled = !descriptor.writable;
   const display = document.createElement('meter');
-  display.min = min ?? -96;
-  display.max = max ?? 0;
+  const showMeter = kind === 'meter' && min !== undefined && max !== undefined && min < max;
+  if (showMeter) {
+    display.min = min;
+    display.max = max;
+  }
   display.setAttribute('aria-label', spec.label);
   const passive = kind === 'meter' || kind === 'status';
   row.style.cssText = 'display:grid;gap:6px;align-content:start;min-width:0;padding:10px;border:1px solid #808b9f55;border-radius:9px';
@@ -69,7 +76,7 @@ export function control(root: HTMLElement, handle: ControlBinding, spec: Control
   message.style.cssText = 'min-height:1.3em;overflow-wrap:anywhere';
   row.append(title);
   if (!passive) row.append(field);
-  if (kind === 'meter') { display.style.width = '100%'; row.append(display); }
+  if (showMeter) { display.style.width = '100%'; row.append(display); }
   row.append(value, message);
   root.append(row);
   let gesture: ReturnType<ControlBinding['gesture']> | undefined;
@@ -97,7 +104,7 @@ export function control(root: HTMLElement, handle: ControlBinding, spec: Control
   }
 
   if (field instanceof HTMLSelectElement) {
-    const choices = spec.choices ?? descriptor.choices;
+    const choices = spec.choices?.filter(choice => !descriptor.choices || descriptor.choices.includes(choice)) ?? descriptor.choices;
     if (!choices?.length) throw Error('Choices required for ' + spec.binding);
     for (const choice of choices) field.add(new Option(choice, choice));
     field.onchange = () => { void handle.write(field.value).catch(displayError); };
@@ -137,7 +144,12 @@ export function control(root: HTMLElement, handle: ControlBinding, spec: Control
     field.onchange = complete;
     field.onpointerup = complete;
     field.onlostpointercapture = complete;
-    field.addEventListener('pointercancel', complete);
+    const cancel = () => {
+      pointerActive = false;
+      gesture = undefined;
+      render(handle.state());
+    };
+    field.addEventListener('pointercancel', cancel);
     field.onblur = complete;
     if (kind === 'knob') {
       const wheel = document.createElement('div');
@@ -164,6 +176,7 @@ export function control(root: HTMLElement, handle: ControlBinding, spec: Control
           field.dispatchEvent(new Event('input'));
         };
       };
+      wheel.onpointercancel = cancel;
       wheel.onlostpointercapture = () => { wheel.onpointermove = null; complete(); };
     }
   } else if (!passive) {
@@ -187,6 +200,10 @@ export function control(root: HTMLElement, handle: ControlBinding, spec: Control
     const number = Number(actual);
     value.textContent = actual == null ? '—' : typeof actual === 'number' ? engineering(actual, unit) : String(actual);
     if (Number.isFinite(number)) display.value = number;
+    if (state.stale) {
+      editing = false;
+      gesture = undefined;
+    }
     field.disabled = !descriptor.writable || state.stale;
     if (!editing && !gesture && shown != null) {
       if (field instanceof HTMLInputElement && kind === 'toggle') field.checked = shown === true;
@@ -226,7 +243,9 @@ export function form(spec: FormSpec): ExtensionModule {
       root.append(section);
       for (const spec of group.controls) {
         const binding = context.bindings[spec.binding];
-        if (!binding || binding.kind === 'measurement') throw Error('Missing control ' + spec.binding);
+        // Missing optional handles are absent. Required fields are checked before mount.
+        if (!binding) continue;
+        if (binding.kind === 'measurement') throw Error('Expected a control for ' + spec.binding);
         cleanup.push(control(section, binding, spec));
       }
     }

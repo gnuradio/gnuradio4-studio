@@ -729,7 +729,7 @@ describe('runtimeSessionStore (sessions-only model)', () => {
       expect(context().submittedNodeIdentities).toBe(submitted);
       const snapshot = editor().getGraphSnapshot();
       editor().removeNode('left');
-      expect(editor().workspaces?.boards[0].placements).toEqual([]);
+      expect(editor().workspaces).toEqual(snapshot.metadata.workspaces);
       // Reload the same public fields, with a newly allocated identity for left.
       const left = snapshot.nodes[0];
       editor().replaceGraph({ ...snapshot, nodes: [{
@@ -968,7 +968,7 @@ describe('runtimeSessionStore (sessions-only model)', () => {
     const blockDetailsByType = new Map<string, BlockDetails>([[blockTypeId, {
       blockTypeId,
       displayName: 'Gain',
-      parameters: [{ name: 'gain', label: 'Gain', mutable: true, readOnly: false, valueKind: 'scalar' }],
+      parameters: [{ name: 'gain', label: 'Gain', valueType: 'float', mutable: true, readOnly: false, valueKind: 'scalar' }],
       inputPorts: [],
       outputPorts: [],
     }]]);

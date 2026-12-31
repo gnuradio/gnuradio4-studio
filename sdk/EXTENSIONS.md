@@ -1,10 +1,10 @@
-# Studio panels and block editors · API 1.5 preview
+# Studio panels and block editors · API 1.6 preview
 
-Use the MIT package with Node 22. The browser receives a self-contained ES module. No framework or Studio installation is needed to develop, validate, compose or mock it. For executable schema 3 use this SDK prerelease, a host implementing Studio API 1.5 and the conditional staging Control Plane. Desktop distributions must bundle the matching runtime. Use the installed Studio's reflected type IDs and parameter names.
+Use the MIT package with Node 22. The browser receives a self-contained ES module. No framework or Studio installation is needed to develop, validate, compose or mock it. For executable schema 3 use this SDK prerelease, a host implementing Studio API 1.6 and the conditional staging Control Plane. Desktop distributions must bundle the matching runtime. Use the installed Studio's reflected type IDs and parameter names.
 
 ## Schema 3 reference
 
-For this package use `studioApi: { "major": 1, "minMinor": 5 }`. Hosts also load existing 1.4 manifests. Mark optional external meters explicitly in Layout Editor if the block does not publish a matching stream. A panel using block-owned measurements or grouped writes requires 1.5. Start with [the schema](panel-manifest.schema.json) and [the typed example](examples/channel.mts). Run the packed validation entry as well. It checks dependent bounds, uniqueness of panel IDs and the minor version gate. The schema checks structure. The reflection and execution checks run at binding time.
+For this package use `studioApi: { "major": 1, "minMinor": 6 }`. Hosts also load existing 1.4 and 1.5 manifests. Mark optional external meters explicitly in Layout Editor if the block does not publish a matching stream. A panel using block-owned measurements or grouped writes requires 1.5. Start with [the schema](panel-manifest.schema.json) and [the typed example](examples/channel.mts). Run the packed validation entry as well. It checks dependent bounds, uniqueness of panel IDs and the minor version gate. The schema checks structure. The reflection and execution checks run at binding time.
 
 | Field | Contract |
 | --- | --- |
@@ -24,7 +24,35 @@ Select the block in Graph and choose **Open Custom Editor**. A self-contained ed
 
 For a stopped local editor, writing a writable scalar changes a literal in the graph. Edits participate in the ordinary document save. Expressions stay under Properties. Runtime changes last for that execution. Check the binding's state source and readback after every mount. Stage related parameters with `await context.writePatch({ threshold: -24, ratio: 3 })` using binding keys. Each name must identify a distinct writable parameter on one submitted block. Wrong owner, aliases for one field, variables and unknown keys reject the whole request before dispatch. A graph edit uses one store update. A runtime stage uses one conditional POST. Wait for readback to determine the values in use. Individual acceptance, patch acceptance and observed values can arrive at different times. A peer can overwrite any staged value.
 
-For continuous input keep one gesture per control and call sample during movement. Send finish once at pointer release, cancel or lost capture. Treat a replaced sample as superseded. Surface a refused finish even when its exception is named AbortError. Limit drawing to a frame callback, keep status errors visible until recovery and show stale data on disconnect. Use the abort signal to stop subscriptions and outstanding work. Cancel animation frames and remove handlers on destroy. Write discrete commands through write(). An overloaded queue rejects explicitly. Retry only on a new operator action. Never carry a handle or staged patch across executions.
+For continuous input keep one gesture per control and call sample during movement. Send finish once on release. On cancellation, discard pending motion. Already staged samples can still apply. Treat a replaced sample as superseded. Surface a refused finish even when its exception is named AbortError. Limit drawing to a frame callback, keep status errors visible until recovery and show stale data on disconnect. Use the abort signal to stop subscriptions and outstanding work. Cancel animation frames and remove handlers on destroy. Write discrete commands through write(). An overloaded queue rejects explicitly. Retry only on a new operator action. Never carry a handle or staged patch across executions.
+
+## Block roles and measurement sources
+
+Use API 1.6 for `roles`, `declaredType` or `sources`. The following panel fragment adds an RF front end and an optional I/Q monitor. Replace the example IDs and settings with exact values from your catalog. Keep the binding names stable across compatible package versions.
+
+```json
+{
+  "id": "receiver", "title": "Receiver", "entry": "receiver.mjs", "configVersion": 1,
+  "roles": {
+    "front": {
+      "title": "Front end", "blockTypes": ["example::Tuner<float32>"],
+      "parameters": {"level": "gain", "tune": "center_frequency"}
+    }
+  },
+  "bindings": {
+    "level": {"kind": "parameter", "access": "write", "declaredType": "float32", "unit": "dB", "step": 0.1},
+    "tune": {"kind": "parameter", "access": "write", "declaredType": "float64", "unit": "Hz"},
+    "iq": {"kind": "measurement", "optional": true, "format": "scalar-status-json-v1",
+      "sources": [{"blockType": "example::Probe", "settings": {"channels": "2", "labels": "I,Q", "units": "V,V", "schema": "2"}}]}
+  }
+}
+```
+
+A role key is local to the manifest. Each parameter maps an existing binding name to an exact reflected field. Use one role per group of settings intended for a single instance. All members must agree on optionality. Mark every member optional to make a role optional. A slot belongs to at most one role and cannot also bind itself. Studio saves only the explicit node and parameter targets. Missing, split or incompatible groups stay unresolved. Users can select the same instance for two roles deliberately. The two views will then share settings.
+
+Each named measurement is a separate source selection. Alternatives in `sources` are ORed. Each alternative requires the exact producer type and every listed reflected setting with its exact resolved text. Include dimensions, ordered channel IDs, units and schema version when represented by the producer. The format and selected stream contract must also agree. Omit `sources` to retain format-based discovery. Validate the frame in the renderer too, particularly if metadata can change at runtime. No setting asserts facts about physical wiring.
+
+`type` checks the normalized catalog type and `declaredType` checks the exact native declaration. Setting both requires both. The host rejects a conflicting known unit. A unit supplied only by a package is a presentation hint. No conversion takes place. Numeric descriptor bounds intersect representable native limits with the declared range. `minimumExcluded` and `maximumExcluded` mark open endpoints. Decimal strings preserve wide integers and `defaultValue` is catalog text when present. Step is for interaction. Use the live effective value for readback. Handle exceptions from every write.
 
 ## A first editor from JSON
 
@@ -58,7 +86,7 @@ Save this as `tone.json`. A control widget declares its presentation. The bindin
 Install the SDK tarball and esbuild 0.25 locally. Choose an empty staging directory. The form compiler validates the panel and emits an ordinary executable manifest and module. Review these bytes before approval. Copy the directory containing the manifest and module to distribute it. Include the license with your source and distributions.
 
 ```sh
-npm install ./gnuradio-studio-sdk-1.5.0-beta.2.tgz esbuild@0.25
+npm install ./gnuradio-studio-sdk-1.6.0-beta.1.tgz esbuild@0.25
 npx --no-install gr4-build-panel tone.json staging
 npx --no-install gr4-approve-panel --check staging org.example.tone 1.0.0
 npx --no-install gr4-install-panel staging/org.example.tone/1.0.0 extensions
@@ -113,7 +141,7 @@ export function mount(root, ctx, initial) {
 }
 ```
 
-Bundle with `npx --no-install esbuild instrument.js --bundle --format=esm --platform=browser --outfile=staging/org.example.instrument/1.0.0/instrument.mjs`. Preserve notices for bundled libraries. For pure validation import `extensionManifest` from `@gnuradio/studio-sdk/validation` and call `safeParse`. The runtime and packed tools use this same schema. API 1.5 uses the exported TypeScript `ExtensionManifest` and bundled parser. The historical visualization JSON schema covers schemas 1 and 2.
+Bundle with `npx --no-install esbuild instrument.js --bundle --format=esm --platform=browser --outfile=staging/org.example.instrument/1.0.0/instrument.mjs`. Preserve notices for bundled libraries. For pure validation import `extensionManifest` from `@gnuradio/studio-sdk/validation` and call `safeParse`. The runtime and packed tools use this same schema. API 1.6 uses the exported TypeScript `ExtensionManifest` and bundled parser. The historical visualization JSON schema covers schemas 1 and 2.
 
 ### Bindings and identity
 

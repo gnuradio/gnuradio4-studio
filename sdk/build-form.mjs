@@ -9,8 +9,11 @@ const [source, destination, extra] = process.argv.slice(2);
 if (!source || !destination || extra) throw Error('Usage: gr4-build-panel panel.json EXTENSION_ROOT');
 const original = JSON.parse(await readFile(source, 'utf8'));
 const { groups, ...view } = original.panel;
+const slots = Object.values(view.bindings ?? {});
+const minMinor = view.roles || slots.some(spec => spec?.declaredType || spec?.sources) ? 6
+  : slots.some(spec => spec?.kind === 'measurement' && spec.self) ? 5 : 4;
 const manifest = extensionManifest.parse({
-  schemaVersion: 3, studioApi: { major: 1, minMinor: 4 },
+  schemaVersion: 3, studioApi: { major: 1, minMinor },
   id: original.id, version: original.version, panels: [{ ...view, entry: 'form.mjs' }],
 });
 const bindings = manifest.panels[0].bindings;

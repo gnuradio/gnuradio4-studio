@@ -62,3 +62,29 @@ it('edits a graph literal only while its original owner is current', async () =>
   expect(value).toBe(2);
   lifetime.abort();
 });
+
+it('exposes native metadata and refuses a widened gesture, an expired release and an expression write', async () => {
+  const lifetime = new AbortController();
+  const post = vi.spyOn(api, 'setBlockSettings');
+  const reflected = { ...target, field: { ...field, declaredType: 'float32', minimum: -60, maximum: 12,
+    unit: 'dB', defaultValue: '0' } };
+  const scope = { sessionId: 's', execution: executionKey(session), signal: lifetime.signal,
+    current: () => true, writable: true, variable: () => undefined, updateVariable: vi.fn(),
+    constraints: { minimum: -100, maximum: 100, step: .1 } };
+  try {
+    const control = extensionControl(reflected, scope);
+    expect(control.handle.descriptor).toMatchObject({ unit: 'dB', minimum: -60, maximum: 12, step: .1,
+      defaultValue: '0', declaredType: 'float32' });
+    const gesture = control.handle.gesture();
+    await expect(gesture.sample(13)).rejects.toThrow(/at most/);
+    await expect(control.handle.write(NaN)).rejects.toThrow();
+    const locked = extensionControl({ ...reflected, writable: false }, scope);
+    await expect(locked.handle.write(0)).rejects.toThrow(/read only/);
+    lifetime.abort();
+    await expect(gesture.finish(0)).rejects.toThrow();
+    expect(post).not.toHaveBeenCalled();
+  } finally {
+    lifetime.abort();
+    vi.restoreAllMocks();
+  }
+});

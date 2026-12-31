@@ -149,7 +149,7 @@ describe('runtime-settings-model', () => {
 
   it.each(['stride', 'input_chunk_size', 'output_chunk_size', 'disconnect_on_done'])(
     'uses reflected permissions independently of advanced grouping for %s', name => {
-      const setting = { name, label: name, mutable: true, readOnly: false, valueKind: 'scalar' as const };
+      const setting = { name, label: name, valueType: 'int', mutable: true, readOnly: false, valueKind: 'scalar' as const };
       expect(runtimeWriteRestriction(setting)).toBeUndefined();
       expect(runtimeWriteRestriction({ ...setting, mutable: false })).toMatch(/Read-only/);
       expect(runtimeWriteRestriction({ ...setting, updatePolicy: 'stopped' })).toMatch(/new run/);
@@ -158,8 +158,9 @@ describe('runtime-settings-model', () => {
   );
 
   it('permits ordinary writable keys and fails closed for missing or restricted metadata', () => {
-    const writable = { name: 'tone_frequency', label: 'Frequency', mutable: true, readOnly: false, valueKind: 'scalar' as const };
+    const writable = { valueType: 'float', name: 'tone_frequency', label: 'Frequency', mutable: true, readOnly: false, valueKind: 'scalar' as const };
     expect(runtimeWriteRestriction(writable)).toBeUndefined();
+    expect(runtimeWriteRestriction({ ...writable, valueType: undefined })).toMatch(/type unavailable/);
     expect(runtimeWriteRestriction(undefined)).toMatch(/metadata/);
     expect(runtimeWriteRestriction({ ...writable, mutable: false })).toMatch(/Read-only/);
     expect(runtimeWriteRestriction({ ...writable, readOnly: true })).toMatch(/Read-only/);

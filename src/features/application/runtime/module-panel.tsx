@@ -1,3 +1,4 @@
+import { parameterChoices } from '../../block-properties/parameter-presentation';
 import { runtimeWriteRestriction } from '../../inspector/runtime-settings-model';
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Connection, Frame, Json, MountedPanel, PanelContext, PanelState, Values } from '../../../../sdk/index';
@@ -92,7 +93,8 @@ export function ModulePanel(props: Props) {
         : editorExecution(source.sessionId, nodeId, nodeBlockTypeId) === execution));
     const safeFields = (details?.parameters ?? []).filter(field => !protectedFields.has(field.name));
     const readable = safeFields.filter(field => view.module.read.includes(field.name));
-    const writable = safeFields.filter(field => view.module.write.includes(field.name) && !runtimeWriteRestriction(field));
+    const writable = safeFields.filter(field => view.module.write.includes(field.name) &&
+      !props.entry.expressionFields?.includes(field.name) && !runtimeWriteRestriction(field));
     const settings = source && scopedSettings({
       sessionId: source.sessionId, execution: source.execution, nodeId, parameters: writable, current, signal: lifetime.signal,
     });
@@ -199,7 +201,7 @@ export function ModulePanel(props: Props) {
     const context: PanelContext = {
       signal: lifetime.signal, panelId: panel.id, visualizationId: view.visualizationId, bindingId: view.bindingId!,
       block: { typeId: details?.blockTypeId ?? nodeBlockTypeId ?? '', instanceName: nodeId, parameters: safeFields.map(field => ({
-        name: field.name, type: field.valueType, defaultText: field.defaultValue, choices: field.enumChoices,
+        name: field.name, type: field.valueType, defaultText: field.defaultValue, choices: parameterChoices(field),
         readable: readable.includes(field), writable: writable.includes(field),
       })) },
       run: source && { sessionId: source.sessionId, executionId: source.execution },

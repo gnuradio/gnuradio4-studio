@@ -270,3 +270,19 @@ describe('Block instance ID editing', () => {
     expect(clipboard?.nodes[1].instanceId).toBe('sink');
   });
 });
+
+it('preserves unresolved names, IDs and configuration without allowing implicit substitution', () => {
+  const variableId = store().addVariable({ name: 'rate' });
+  store().setStudioPanels([{ id: 'rack', kind: 'visualization', visualizationId: 'org.test/rack',
+    nodeId: '', previewOnCanvas: false, visible: true, configVersion: 1, config: { accent: 'blue' },
+    bindings: { rate: { kind: 'variable', variableId }, signal: { kind: 'measurement', nodeId: 'sink' },
+      value: { kind: 'parameter', nodeId: 'source', name: 'sample_rate' } } }]);
+  expect(store().renameNodeInstanceId('source', 'input').ok).toBe(true);
+  const saved = store().studioPanels;
+  expect(saved[0]).toMatchObject({ bindings: { value: { nodeId: 'input' } } });
+  store().removeNode('input');
+  store().removeVariable(variableId);
+  reopenGraph();
+  expect(store().studioPanels).toEqual(saved);
+  expect(store().renameNodeInstanceId('sink', 'input').ok).toBe(false);
+});

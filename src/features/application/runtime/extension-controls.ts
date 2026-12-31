@@ -1,3 +1,5 @@
+import { controlRange } from '../../control-panels/control-range';
+import { parameterChoices } from '../../block-properties/parameter-presentation';
 import type { ControlBinding, ControlState, Json } from '../../../../sdk/extension';
 import type { RuntimeSettingsValue } from '../../../lib/api/block-settings';
 import type { BindingVariable, ResolvedTarget } from './named-bindings';
@@ -168,9 +170,10 @@ export function extensionControl(target: ControlTarget, scope: Scope) {
 
   const handle: ControlBinding = {
     kind: target.kind, descriptor: Object.freeze({
-      ...scope.constraints,
+      ...controlRange(field, scope.constraints),
+      declaredType: field?.declaredType, updatePolicy: field?.updatePolicy, defaultValue: field?.defaultValue,
       label: field?.label ?? variable?.name ?? '', type: field?.valueType ?? typeof variable?.value,
-      choices: field?.enumChoices, writable,
+      choices: field && parameterChoices(field), writable,
     }),
     state, refresh, write: value => write(value),
     observe(listener) {

@@ -1,3 +1,4 @@
+import { displayNumber, widgetRange } from './control-range';
 import { InstrumentTools } from '../../components/instrument-pane';
 import { isWideInteger, matchingParameterChoice, parameterHint } from '../block-properties/parameter-presentation';
 import { DisplaySession } from './display-session';
@@ -88,16 +89,6 @@ function isNumericWidget(widget: ResolvedControlWidget): boolean {
   return widget.inputKind === 'number' || widget.inputKind === 'slider';
 }
 
-function resolveSliderConfig(config: StudioControlWidgetSliderConfig | undefined): Required<StudioControlWidgetSliderConfig> {
-  const min = Number.isFinite(config?.min) ? (config?.min as number) : -100;
-  const max = Number.isFinite(config?.max) ? (config?.max as number) : 100;
-  return {
-    min: max > min ? min : -100,
-    max: max > min ? max : 100,
-    step: Number.isFinite(config?.step) && (config?.step as number) > 0 ? (config?.step as number) : 1,
-  };
-}
-
 type ControlPanelTargetOption = {
   id: string;
   title?: string;
@@ -159,7 +150,11 @@ function ControlWidgetField({
   const runtimeValue =
     widget.binding.kind === 'parameter' ? query.data?.[widget.binding.parameterName] : undefined;
   const committedValue = runtimeValue !== undefined ? runtimeValue : widget.currentValue;
-  const committedText = runtimeValueToString(committedValue);
+  const committedText = typeof committedValue === 'number'
+    ? String(displayNumber(committedValue, widget.parameterMeta)) : runtimeValueToString(committedValue);
+  const sliderConfig = widgetRange(widget.nodeBlockTypeId, widget.parameterMeta,
+    widget.inputKind === 'slider' ? widget.slider : undefined);
+  const showSlider = widget.inputKind === 'slider' && sliderConfig.bounded;
   const edit = useRef<'focused' | 'changed' | null>(null);
   const [draftText, setDraftText] = useState<string>(committedText);
   const [checked, setChecked] = useState<boolean>(() => runtimeValueToBoolean(committedValue));
@@ -178,18 +173,18 @@ function ControlWidgetField({
   const fieldName = widget.binding.kind === 'parameter' ? widget.binding.parameterName : widget.binding.variableName;
   useLayoutEffect(() => {
     edit.current = null;
-  }, [widget.id, widget.inputKind, fieldName, widget.runtimeSessionId, display?.executionId, canWrite, target]);
+    setValidationError(null);
+  }, [widget.id, widget.inputKind, fieldName, widget.runtimeSessionId, widget.runtimeExecutionId, display?.executionId, canWrite, target]);
 
   useEffect(() => {
     if (edit.current) return;
-    setValidationError(null);
     if (widget.inputKind === 'boolean') {
       setChecked(runtimeValueToBoolean(committedValue));
       return;
     }
     setDraftText(committedText);
   }, [committedText, committedValue, query.dataUpdatedAt, widget.id, widget.inputKind, fieldName,
-    widget.runtimeSessionId, display?.executionId, canWrite, target]);
+    widget.runtimeSessionId, widget.runtimeExecutionId, display?.executionId, canWrite, target]);
 
   function finishEdit() {
     const changed = edit.current === 'changed';
@@ -301,6 +296,7 @@ function ControlWidgetField({
       return;
     }
 
+    setValidationError(null);
     if (widget.binding.kind === 'variable') {
       onUpdateVariableValue?.(widget.binding.variableName, {
         kind: 'literal',
@@ -319,7 +315,6 @@ function ControlWidgetField({
       setValidationError(next.error);
       return;
     }
-    setValidationError(null);
     try {
       await queue.submit(next.value, (value) => mutation.mutateAsync({ target, patch: { [name]: value } }));
     } catch {
@@ -374,9 +369,16 @@ function ControlWidgetField({
         </button>
       ) : null}
       <span className={isEditable || isTiled ? 'truncate' : 'break-words min-w-0'}
-        title={(widget.parameterMeta && parameterHint(widget.parameterMeta, widget.enumOptions)) || labelText}>
+        title={[parameter ? parameter.nodeId + '.' + parameter.parameterName : fieldName,
+          widget.parameterMeta && parameterHint(widget.parameterMeta, widget.enumOptions),
+          widget.parameterMeta?.defaultValue !== undefined && 'Default ' + widget.parameterMeta.defaultValue,
+          widget.parameterMeta?.declaredType].filter(Boolean).join(' · ')}>
         {labelText}{unit && !labelText.trimEnd().endsWith(`(${unit})`) && ` (${unit})`}
       </span>
+      {errorMessage && <small role="alert" className="text-xs text-red-300">{errorMessage}</small>}
+      {widget.inputKind === 'slider' && !showSlider &&
+        <small className="text-xs">Set valid inclusive limits for a slider.</small>}
+      {['restricted', 'missing_parameter', 'missing_node', 'missing_variable', 'incompatible_widget'].includes(widget.state) && <small className="text-xs">{widget.reason}</small>}
       {status && <small role="status" className="truncate text-xs text-amber-300">{status}</small>}
     </span>
   );
@@ -432,7 +434,7 @@ function ControlWidgetField({
                         <input
                           type="number"
                           value={widget.slider?.[key] ?? ''}
-                          placeholder={key === 'min' ? '-100' : key === 'max' ? '100' : '1'}
+                          placeholder={String(sliderConfig[key] ?? 'Unset')}
                           onChange={(event) => {
                             const text = event.target.value.trim();
                             const next = text === '' ? undefined : Number(text);
@@ -597,13 +599,13 @@ function ControlWidgetField({
   if (isNumericWidget(widget) && !isWideInteger(widget.parameterMeta)) {
     const numericCommittedValue = Number(committedText);
     const numericDraftValue = Number(draftText);
-    const sliderConfig = resolveSliderConfig(widget.slider);
+
     const sliderValue =
       Number.isFinite(numericDraftValue) && draftText !== '' ? numericDraftValue : numericCommittedValue;
     return (
       <label className={rowClass} title={rowTooltip}>
         {widgetLabel}
-        {widget.inputKind === 'slider' ? (
+        {showSlider ? (
           <input
             type="range"
             min={sliderConfig.min}
@@ -624,6 +626,9 @@ function ControlWidgetField({
         ) : (
           <input
             type="number"
+            min={sliderConfig.min}
+            max={sliderConfig.max}
+            step={sliderConfig.step}
             onFocus={() => { edit.current = 'focused'; }}
             value={draftText}
             disabled={isDisabled}
@@ -643,7 +648,8 @@ function ControlWidgetField({
               }
               const trimmed = draftText.trim();
               if (trimmed === '') {
-                void savePatch(null);
+                setValidationError('Enter a finite number.');
+                setDraftText(committedText);
                 return;
               }
 
@@ -670,10 +676,10 @@ function ControlWidgetField({
             className="w-full rounded border border-slate-600 bg-slate-900 px-2 py-1 text-base text-slate-100 outline-none focus:border-cyan-500 disabled:cursor-not-allowed disabled:opacity-60"
           />
         )}
-        {widget.inputKind === 'slider' ? (
+        {showSlider ? (
           <span className="justify-self-end text-xs tabular-nums text-slate-400" title={errorMessage ?? displayText}>
             {displayText && Number.isFinite(Number(displayText))
-              ? String(Number(Number(displayText).toPrecision(6))) : displayText || '—'}
+              ? String(displayNumber(Number(displayText), widget.parameterMeta)) : displayText || '—'}
           </span>
         ) : (
           <span className="justify-self-end text-xs tabular-nums text-slate-400"

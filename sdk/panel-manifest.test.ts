@@ -30,3 +30,25 @@ it('publishes the owned stream version gate and field restrictions to schema too
     expect(extensionManifest.safeParse(input).success).toBe(expected);
   }
 });
+
+it('version gates role and measurement requirements and validates role membership', () => {
+  const validate = new Ajv({ strict: false }).compile(schema);
+  const role = { title: 'RF front end', blockTypes: ['example::Radio'], parameters: { trim: 'gain' } };
+  const panel = {
+    ...valid.panels[0], roles: { front: role },
+    bindings: {
+      trim: { kind: 'parameter', access: 'write', declaredType: 'float32' },
+      level: { kind: 'measurement', format: 'test-v1', sources: [{ blockType: 'example::Meter', settings: { unit: 'V' } }] },
+    },
+  };
+  const current = { ...valid, studioApi: { major: 1, minMinor: 6 }, panels: [panel] };
+  for (const check of [validate, (v: unknown) => extensionManifest.safeParse(v).success]) {
+    expect(check(current)).toBe(true);
+    expect(check({ ...valid, panels: [panel] })).toBe(false);
+    expect(check({ ...current, panels: [{ ...panel, roles: {} }] })).toBe(false);
+  }
+  for (const roles of [{ a: role, b: role }, { a: { ...role, parameters: { absent: 'q' } } },
+    { a: { ...role, parameters: { level: 'q' } } }]) {
+    expect(extensionManifest.safeParse({ ...current, panels: [{ ...panel, roles }] }).success).toBe(false);
+  }
+});

@@ -14,7 +14,7 @@ const details = mapBlockDetailsDto(blockDetailsDtoSchema.parse({
     { name: 'status', runtime_mutability: 'read_only' },
     { name: 'future', update_policy: 'other' },
     { name: 'malformed', update_policy: false },
-    { name: 'autoscale' },
+    { name: 'autoscale', type: 'int' },
     { name: 'unresolved' },
   ],
 }));

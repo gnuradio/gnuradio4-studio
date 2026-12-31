@@ -33,6 +33,7 @@ export type WorkspacePanelViewModel = {
   nodeDisplayName?: string;
   nodeBlockTypeId?: string;
   producerStream?: import('../graph-editor/runtime/producer-contracts').ProducerStream;
+  expressionFields?: string[];
   nodeParameters?: Readonly<Record<string, string | number | boolean | null>>;
   controlWidgets?: readonly ResolvedControlWidget[];
   bindingStatus?: 'unsupported' | 'unconfigured' | 'configured' | 'invalid';

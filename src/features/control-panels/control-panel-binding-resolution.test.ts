@@ -365,3 +365,15 @@ describe('collection widget compatibility', () => {
       expectState(result, inputKind === 'text' ? 'ready' : 'incompatible_widget');
     });
 });
+
+it('retains expression text and restricts both parameter and derived variable controls', () => {
+  const node = makeNode({ parameters: { gain: { bindingKind: 'expression', value: 'level * 2' } } });
+  const input = { nodeById: new Map([[node.instanceId, node]]),
+    blockDetailsByType: new Map([[node.blockTypeId, makeBlockDetails()]]), runtime: makeRuntime() };
+  expect(resolveControlPanelWidgetBindings({ ...input, panel: makePanel() })[0])
+    .toMatchObject({ state: 'restricted', currentValue: 'level * 2' });
+  expect(resolveControlPanelWidgetBindings({ ...input, panel: makeVariablePanel(), resolvedGraph: {
+    variablesByName: { center_freq: { state: 'resolved', dependencies: ['rate'], value: 10,
+      binding: { kind: 'expression', expr: 'rate / 2' } } }, parametersByNodeId: {}, diagnostics: [],
+  } })[0]).toMatchObject({ state: 'restricted', currentValue: '10' });
+});

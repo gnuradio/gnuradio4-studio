@@ -4,15 +4,31 @@ import type { Frame, Json, MountedPanel, PanelState, Transport, Values } from '.
 
 export type ControlConstraints = Pick<ControlDescriptor, 'unit' | 'minimum' | 'maximum' | 'step'>;
 
+export interface BlockRole {
+  title: string;
+  blockTypes: readonly string[];
+  /** Map binding names to reflected parameter names. All members share optionality. */
+  parameters: Readonly<Record<string, string>>;
+}
+export interface MeasurementSource {
+  blockType: string;
+  /** Exact resolved setting text, e.g. dimensions, ordered channel IDs, units or schema version. */
+  settings?: Readonly<Record<string, string>>;
+}
 export type BindingDeclaration =
-  | { kind: 'measurement'; optional?: boolean; format: string; self?: true }
-  | ControlConstraints & { kind: 'parameter'; optional?: boolean; access: 'read' | 'write'; type?: string; self?: string }
+  | { kind: 'measurement'; optional?: boolean; format: string; self?: true; sources?: readonly MeasurementSource[] }
+  | ControlConstraints & { kind: 'parameter'; optional?: boolean; access: 'read' | 'write'; type?: string; declaredType?: string; self?: string }
   | ControlConstraints & { kind: 'variable'; optional?: boolean; access: 'read' | 'write'; type?: 'number' | 'boolean' | 'string' };
 
 export interface ControlDescriptor {
   readonly label: string;
   readonly type?: string;
   readonly writable: boolean;
+  readonly declaredType?: string;
+  readonly defaultValue?: string;
+  readonly minimumExcluded?: boolean;
+  readonly maximumExcluded?: boolean;
+  readonly updatePolicy?: string;
   readonly choices?: readonly string[];
   readonly unit?: string;
   readonly minimum?: number;
@@ -70,13 +86,14 @@ export interface ExtensionContext {
 
 export interface ExtensionManifest {
   schemaVersion: 3;
-  studioApi: { major: 1; minMinor: 4 | 5 };
+  studioApi: { major: 1; minMinor: 4 | 5 | 6 };
   id: string;
   version: string;
   panels: readonly {
     id: string;
     title: string;
     blockTypes?: readonly string[];
+    roles?: Readonly<Record<string, BlockRole>>;
     bindings: Readonly<Record<string, BindingDeclaration>>;
     configVersion: number;
     entry: string;

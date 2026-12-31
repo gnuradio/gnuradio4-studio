@@ -167,7 +167,7 @@ function isErrorState(state: string | undefined): boolean {
 // Restart keeps the previous session running in the status view until convergence.
 // Settings must stop targeting it as soon as the action begins.
 export function settingsExecutionId(context?: TabExecutionContext | null) {
-  if (!context?.session || context.session.id !== context.sessionId || context.session.state !== 'running' ||
+  if (!context?.session || context.disconnected || context.session.id !== context.sessionId || context.session.state !== 'running' ||
       context.lastActionStatus === 'error' || (context.busy && context.lastAction !== 'refresh')) {
     return undefined;
   }

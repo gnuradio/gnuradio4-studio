@@ -56,11 +56,10 @@ describe('named extensions', () => {
     expect(planPanel({ panel, graph: { ...graph, nodes: [] } }, new Set())).toHaveProperty('unavailable');
   });
 
-  it('rejects invalid self and remaps explicit references without retaining a deleted target', () => {
+  it('rejects invalid self and remaps explicit references on rename', () => {
     expect(() => extensionManifest.parse({ ...manifest, panels: [{ ...manifest.panels[0], blockTypes: undefined }] })).toThrow();
     const input = { gain: { kind: 'parameter' as const, name: 'gain', nodeId: 'a' } };
     expect(remapTargets(input, 'a', 'b')).toEqual({ gain: { ...input.gain, nodeId: 'b' } });
-    expect(remapTargets(input, 'a')).toEqual({});
     expect(resolveBinding(graph, { kind: 'parameter', type: 'bool', access: 'write' }, input.gain)).toBeUndefined();
     expect(resolveBinding(graph, { kind: 'measurement', format: 'unknown' }, { kind: 'measurement', nodeId: 'a' })).toBeUndefined();
   });

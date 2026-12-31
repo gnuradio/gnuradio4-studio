@@ -417,6 +417,10 @@ export function Instruments({ design, library, renameControlPanel, editPlot, pan
                 <button className="instrument-danger" onClick={() => request('delete-' + active.id)}>Delete from document…</button>
               </>}
             </div>
+            {design && <p className="text-xs break-words">
+              {active.id} · {activeTabs > 1 && 'Configuration shared across ' + activeTabs + ' tabs. '}
+              Copies have separate configurations. Views of the same setting share live changes.
+            </p>}
             {design && confirm === 'delete-' + active.id && <Confirmation title="Delete from document?"
               action="Delete instrument" destructive close={() => request(undefined)}
               accept={() => {

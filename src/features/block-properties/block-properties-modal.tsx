@@ -627,7 +627,8 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
                           <button
                             type="button"
                             onClick={() => handleControlAction(parameter)}
-                            disabled={!binding && !isControlWidgetParameterTarget(parameter)}
+                            disabled={!binding && (!isControlWidgetParameterTarget(parameter) ||
+                              draftValues[parameter.name]?.bindingKind === 'expression')}
                             title={binding ? 'Remove control' : 'Add control'}
                             className={`justify-self-end inline-flex h-6 w-6 items-center justify-center rounded border text-sm leading-none ${
                               binding

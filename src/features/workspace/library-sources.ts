@@ -1,3 +1,4 @@
+import { resolveRoles } from '../application/runtime/block-roles';
 import type { BindingDeclaration } from '../../../sdk/extension';
 import type { BlockDetails } from '../../lib/api/block-details';
 import { blockEditors, panelExtensions, type ExtensionDefinition } from './model/panel-extensions';
@@ -17,7 +18,8 @@ export function controlFields(graph: BindingGraph, nodes: readonly EditorGraphNo
     if (selectedId && node.id !== selectedId) return [];
     const authored = nodes.find(row => row.instanceId === node.id)?.parameters;
     return node.parameters.flatMap(parameter => {
-      if (!authored?.[parameter.name] || !isControlWidgetParameterTarget(parameter) ||
+      if (!authored || authored[parameter.name]?.bindingKind === 'expression' ||
+          (!authored[parameter.name] && (parameter.required || parameter.defaultValue === undefined)) || !isControlWidgetParameterTarget(parameter) ||
           (kind && !getCompatibleControlWidgetInputKinds(parameter).includes(kind)) ||
           !resolveBinding(graph, { kind: 'parameter', access: 'write' },
             { kind: 'parameter', nodeId: node.id, name: parameter.name })) return [];
@@ -60,8 +62,10 @@ export function compatibleChoices(graph: BindingGraph, spec: BindingDeclaration)
 }
 
 export function canBindPanel(graph: BindingGraph, definition: ExtensionDefinition) {
-  return Object.values(definition.bindings).every(spec => spec.optional ||
-    (spec.kind !== 'variable' && spec.self) || compatibleChoices(graph, spec).length > 0);
+  const roles = resolveRoles(graph, definition, {});
+  if (roles.some(role => !role.optional && !role.candidates.length)) return false;
+  return Object.entries(definition.bindings).every(([name, spec]) => spec.optional ||
+    roles.some(role => role.slots.includes(name)) || (spec.kind !== 'variable' && spec.self) || compatibleChoices(graph, spec).length > 0);
 }
 
 export function editorOwners(graph: BindingGraph, definition: ExtensionDefinition) {

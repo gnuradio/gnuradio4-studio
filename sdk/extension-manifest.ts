@@ -13,9 +13,21 @@ const display = {
   step: z.number().finite().positive().optional(),
 };
 
+const blockType = z.string().min(1).max(256);
+const blockTypes = z.array(blockType).min(1).max(32);
+const sources = z.array(z.object({
+  blockType,
+  settings: z.record(name, z.string().max(8192)).refine(row => Object.keys(row).length <= 32).optional(),
+}).strict()).min(1).max(16).optional();
+const role = z.object({
+  title: text,
+  blockTypes,
+  parameters: z.record(name, name).refine(row => Object.keys(row).length > 0 && Object.keys(row).length <= 32),
+}).strict();
+
 const declaration = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('measurement'), optional, self: z.literal(true).optional(), format: z.string().min(1).max(128) }).strict(),
-  z.object({ kind: z.literal('parameter'), optional, access, ...display, type: text.optional(), self: name.optional() }).strict(),
+  z.object({ kind: z.literal('measurement'), optional, self: z.literal(true).optional(), sources, format: z.string().min(1).max(128) }).strict(),
+  z.object({ kind: z.literal('parameter'), optional, access, ...display, declaredType: text.optional(), type: text.optional(), self: name.optional() }).strict(),
   z.object({ kind: z.literal('variable'), optional, access, ...display, type: z.enum(['number', 'string', 'boolean']).optional() }).strict(),
 ]);
 
@@ -24,20 +36,38 @@ export const panelDefinition = z.object({
   title: text,
   entry: z.string().regex(/^[A-Za-z0-9_-]{1,80}\.mjs$/),
   configVersion: z.number().int().min(1).max(65535),
-  blockTypes: z.array(z.string().min(1).max(256)).min(1).max(32).optional(),
+  blockTypes: blockTypes.optional(),
+  roles: z.record(name, role).refine(row => Object.keys(row).length > 0 && Object.keys(row).length <= 32).optional(),
   bindings: z.record(name, declaration).refine(row => Object.keys(row).length <= 32)
     .refine(row => Object.values(row).every(field =>
       field.kind === 'measurement' || field.minimum === undefined || field.maximum === undefined || field.minimum < field.maximum),
       'Minimum must be smaller than maximum.'),
 }).strict().refine(view => view.blockTypes || !Object.values(view.bindings).some(
-  binding => binding.kind !== 'variable' && binding.self), 'Self bindings require compatible block types.');
+  binding => binding.kind !== 'variable' && binding.self), 'Self bindings require compatible block types.')
+  .refine(view => {
+    const used = new Set<string>();
+    return Object.values(view.roles ?? {}).every(role => {
+      const fields = Object.keys(role.parameters);
+      const first = view.bindings[fields[0]];
+      return fields.every(key => {
+        const spec = view.bindings[key];
+        if (used.has(key) || spec?.kind !== 'parameter' || spec.self || !!spec.optional !== !!first?.optional) return false;
+        used.add(key);
+        return true;
+      });
+    });
+  }, 'Each role must reference distinct non-self parameter bindings with the same optionality.');
 
 export const extensionManifest = z.object({
   id: z.string().max(96).regex(/^(?!builtin\.)([a-z][a-z0-9-]*\.)+[a-z][a-z0-9-]*$/),
   version: z.string().max(32).regex(/^(0|[1-9]\d*)(\.(0|[1-9]\d*)){2}$/),
   schemaVersion: z.literal(3),
-  studioApi: z.object({ major: z.literal(1), minMinor: z.union([z.literal(4), z.literal(5)]) }).strict(),
+  studioApi: z.object({ major: z.literal(1), minMinor: z.union([z.literal(4), z.literal(5), z.literal(6)]) }).strict(),
   panels: z.array(panelDefinition).min(1).max(16).refine(views => new Set(views.map(v => v.id)).size === views.length),
 }).strict().refine(manifest => manifest.studioApi.minMinor >= 5 || manifest.panels.every(panel =>
   Object.values(panel.bindings).every(spec => spec.kind !== 'measurement' || !spec.self)),
-  'Block-owned measurements require Studio API 1.5.');
+  'Block-owned measurements require Studio API 1.5.')
+  .refine(manifest => manifest.studioApi.minMinor >= 6 || manifest.panels.every(panel =>
+    !panel.roles && Object.values(panel.bindings).every(spec =>
+      !(spec.kind === 'measurement' && spec.sources || spec.kind === 'parameter' && spec.declaredType))),
+    'Roles, source requirements and declared types require Studio API 1.6.');

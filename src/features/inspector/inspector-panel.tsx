@@ -1,4 +1,5 @@
 import { handleNavigationKey } from '../../components/navigation-scroll';
+import { widgetRange } from '../control-panels/control-range';
 import { isWideInteger, matchingParameterChoice, parameterHint } from '../block-properties/parameter-presentation';
 import { studioPropertyChoices } from '../block-properties/studio-properties';
 import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
@@ -186,7 +187,8 @@ function RuntimeSettingsSection({
     const nextPatch: Record<string, { kind: 'literal'; value: string }> = {};
     for (const [name, value] of Object.entries(query.data)) {
       const parameterMeta = parameterMetaByName.get(name);
-      if (runtimeWriteRestriction(parameterMeta) || isDescriptorBindingHiddenParameter(selectedBlock.blockTypeId, name)) {
+      if (selectedBlock.parameters[name]?.bindingKind === 'expression' ||
+          runtimeWriteRestriction(parameterMeta) || isDescriptorBindingHiddenParameter(selectedBlock.blockTypeId, name)) {
         continue;
       }
       const literal = runtimeSettingToGraphLiteral(value);
@@ -215,9 +217,11 @@ function RuntimeSettingsSection({
 
   const renderRuntimeValue = (name: string, value: RuntimeSettingsValue) => {
     const parameterMeta = parameterMetaByName.get(name);
-    const restriction = runtimeWriteRestriction(parameterMeta);
+    const restriction = selectedBlock?.parameters[name]?.bindingKind === 'expression'
+      ? 'Edit the expression inputs in Variables.' : runtimeWriteRestriction(parameterMeta);
     const editable = !restriction && Boolean(target);
     const enumChoices = studioPropertyChoices(selectedBlock?.blockTypeId ?? '', name, parameterMeta);
+    const range = widgetRange(selectedBlock?.blockTypeId, parameterMeta);
     const typeLabel = [parameterMeta?.declaredType ?? parameterMeta?.valueType ?? typeof value, restriction, fieldStatus(name),
       parameterMeta && parameterHint(parameterMeta, enumChoices)].filter(Boolean).join(' · ');
 
@@ -336,7 +340,7 @@ function RuntimeSettingsSection({
           <p className="text-xs text-slate-400 [overflow-wrap:anywhere]">{typeLabel}</p>
           <input data-live-field={name}
             type={typeof value === 'number' && !isWideInteger(parameterMeta) ? 'number' : 'text'}
-            step="any"
+            min={range.min} max={range.max} step={range.step}
             value={inputValue}
             disabled={!editable || mutation.isPending}
             onChange={(event) => {
@@ -383,7 +387,7 @@ function RuntimeSettingsSection({
       {availability.state === 'ready' && (
         <>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs text-slate-400" title="Edits target the linked session. Use Apply to graph to copy editable values to the document. Refresh to check the current values after a change is accepted.">
+            <span className="text-xs text-slate-400" title="Edits target the linked session. Use Apply to graph to copy editable literals to the document. Expressions are preserved. Refresh to check the current values after a change is accepted.">
               Live session settings
             </span>
             <button type="button" className="inspector-button" aria-label="About runtime edits"

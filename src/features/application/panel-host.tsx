@@ -40,7 +40,7 @@ export function PanelHost({ plan, ...props }: PanelProps & { plan: PanelPlan }) 
     const session = graph?.session;
     const key = JSON.stringify([panel.id, panel.nodeId, definition.key, definition.sha256, session && executionKey(session),
       session?.state, Boolean(graph?.draft), Object.entries(targets).map(([name, target]) => [name, target.kind,
-        target.kind === 'measurement' ? target.source : target.kind === 'variable'
+        target.kind === 'measurement' ? [target.nodeId, target.source] : target.kind === 'variable'
           ? [target.variable.id, target.variable.name, typeof target.variable.value, target.variable.writable]
           : [target.node.id, target.node.type, target.field, target.writable]])]);
     return <PanelBoundary key={key}>
@@ -74,7 +74,7 @@ function ExternalPanel(props: PanelProps & { plan: Extract<PanelPlan, { renderer
   if (details.data && external?.module && props.plan.rendererId === 'module') {
     const { module } = external;
     const identity = JSON.stringify([props.entry.panel.id, props.entry.panel.nodeId, props.entry.bindingSessionId,
-      props.entry.source, external.bindingId, module.sha256, module.url]);
+      props.entry.source, props.entry.expressionFields, details.data.parameters, external.bindingId, module.sha256, module.url]);
     return <article className="h-full min-h-0 flex flex-col overflow-hidden bg-panel">
       <h3 className="px-2 py-1 shrink-0 text-sm font-semibold">{props.entry.panel.title ?? external.title}</h3>
       <div className="flex-1 min-h-0">

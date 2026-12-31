@@ -12,6 +12,14 @@ Choose **Add Instrument**. Search by instrument, block or source. Press Enter in
 * Under **Visualizations**, choose a type and compatible signal or measurement. **Add visualization** uses the existing stream. If Studio needs a declaration, select **Review graph change…** and then **Declare stream and add visualization**. Cancel before confirming to discard the proposal. **Advanced settings** shows transports and encodings. To change a saved producer, use **Advanced settings → Transport contracts…** in the picker. These changes edit the graph.
 * A numeric field keeps your draft while you type. Press **Enter** or leave the field to apply it. Press **Escape** to discard the draft and restore the latest value. A different current value appears beside the field while you edit.
 
+## Check instrument connections
+
+Open **Add Instrument** and choose an application panel. Select one block per required role. Instance IDs distinguish repeated blocks, even if their names match. The block type and fields must meet the package requirements. Expand **Inspect and edit** for individual connections. A named measurement can require a specific producer, channel order, units and version. Leave optional sources empty when unavailable. **Unavailable application panels** lists unmet block requirements.
+
+Use **Edit connections…** to review a saved panel. Removing a block retains the instrument, configuration and target IDs. Explicitly rebind or delete the instrument. When a package is missing, restore the approved package and reload. A renamed instance keeps its connections. A missing target never selects the next block in the graph.
+
+Generic sliders use the intersection of your display range and the native limits. Without usable inclusive bounds the control shows a number field. Set the slider limits in widget actions. Hover a label to inspect the target, type, limits and default when available. An increment from an exact matching editor guides interaction only. Enter a numeric literal for a finer step. Use Variables for expression inputs. **Apply to graph** skips authored expressions.
+
 ## Layout and visibility
 
 In **Layout**, **Arrange visible instruments** fits the visible members of the current tab into rows in the current mode. **Populate tab…** also shows available saved instruments and creates missing self-bound editors and default views for configured sinks. Review before confirming. **Hide all on tab** keeps placements for later.

@@ -1,3 +1,4 @@
+import { resolveRoles, selectRole } from '../application/runtime/block-roles';
 import { compatibleChoices, selfBound } from './library-sources';
 import { useState, type ReactNode } from 'react';
 import type { StudioDataPanelSpec, SavedPanelBinding } from '../graph-document/model/studio-workspace';
@@ -31,6 +32,9 @@ export function BindingForm({ edit, graph, owners, onSave, onClose }: {
   const automatic: ReactNode[] = [];
   const required: ReactNode[] = [];
   const optional: ReactNode[] = [];
+  const roles = resolveRoles(graph, view, bindings);
+  const advanced: ReactNode[] = [];
+  if (roles.some(row => !row.optional && row.issue)) complete = false;
   let incompatible = false;
   for (const [name, spec] of Object.entries(view.bindings)) {
     const fixed = spec.kind === 'measurement' && spec.self ? spec.format : spec.kind === 'parameter' && spec.self;
@@ -47,8 +51,18 @@ export function BindingForm({ edit, graph, owners, onSave, onClose }: {
       );
       continue;
     }
-    const options = compatibleChoices(graph, spec);
-    if (spec.optional && !options.length && !target) continue;
+    const role = roles.find(row => row.slots.includes(name));
+    const options = role ? role.candidates.map(node => ({
+      label: node.id + ' · ' + role.role.parameters[name],
+      target: { kind: 'parameter' as const, nodeId: node.id, name: role.role.parameters[name] },
+    })) : compatibleChoices(graph, spec);
+    if (!role && spec.kind === 'measurement' && spec.sources && (!options.length || target && !valid)) {
+      optional.push(<p key={'source-' + name} className="text-xs text-slate-400">
+        {fieldLabel(name)} · {options.length ? 'Compatible sources only' : 'No compatible source'} · {spec.format}
+        {spec.sources.map(source => ' · ' + source.blockType + ' (' +
+          Object.keys(source.settings ?? {}).join(', ') + ')').filter((v, i, a) => a.indexOf(v) === i)}
+      </p>);
+    } else if (spec.optional && !options.length && !target && !role) continue;
     const index = options.findIndex(row => {
       const item = row.target;
       if (!target || item.kind !== target.kind) return false;
@@ -56,7 +70,9 @@ export function BindingForm({ edit, graph, owners, onSave, onClose }: {
       if (target.kind === 'variable' || item.nodeId !== target.nodeId) return false;
       return item.kind !== 'parameter' || target.kind === 'parameter' && item.name === target.name;
     });
-    const group = spec.optional ? optional : required;
+    const group = role ? advanced : spec.optional ? optional : required;
+    const saved = target?.kind === 'variable' ? target.variableId : target?.kind === 'parameter'
+      ? target.nodeId + '.' + target.name : target?.nodeId;
     group.push(
       <label key={name}>
         <span title={description}>{fieldLabel(name)}{spec.optional && <small>Optional</small>}</span>
@@ -67,7 +83,7 @@ export function BindingForm({ edit, graph, owners, onSave, onClose }: {
           else delete next[name];
           setBindings(next);
         }}>
-          {target && index < 0 && <option disabled value="-2">Saved target unavailable</option>}
+          {target && index < 0 && <option disabled value="-2">Unavailable · {saved}</option>}
           <option value="-1">{spec.optional ? 'None' : options.length ? 'Choose source' : 'No compatible source'}</option>
           {options.map(({ label }, id) => <option key={id} value={id}>{label}</option>)}
         </select>
@@ -102,8 +118,33 @@ export function BindingForm({ edit, graph, owners, onSave, onClose }: {
               {owners.map(node => <option key={node.id} value={node.id}>{node.id}</option>)}
             </select>
           </label>}
+        {roles.map(({ key, role, selected, candidates, assigned, issue, optional }) =>
+          <div key={key} className="space-y-1">
+            <label>
+              <span>{role.title}{optional && <small>Optional</small>}</span>
+              <select aria-label={role.title} title={selected?.type ?? role.blockTypes.join(' or ')} value={selected?.id ?? ''}
+                onChange={event => setBindings(selectRole(bindings, role, event.target.value))}>
+                <option value="">{assigned && !selected ? 'Check saved targets' : optional ? 'None' :
+                  candidates.length ? 'Choose block' : 'No compatible block'}</option>
+                {candidates.map(node => <option key={node.id} value={node.id}>{node.id} · {node.type.split('::').pop()}</option>)}
+              </select>
+            </label>
+            {issue && (assigned || !candidates.length) && <p role="status" className="text-xs text-amber-300">{issue}</p>}
+            {selected && roles.some(other => other.key !== key && other.selected === selected) &&
+              <p className="text-xs text-amber-300">Shared block · These roles change the same settings.</p>}
+          </div>)}
         {required}
         {optional}
+        {original && Object.keys(bindings).filter(name => !Object.prototype.hasOwnProperty.call(view.bindings, name)).map(name =>
+          <p key={name} role="status">Saved connection {name} is unused by this extension version and will be retained.</p>)}
+        {roles.some(row => row.selected && row.slots.some(slot =>
+          row.selected?.expressions?.includes(row.role.parameters[slot]))) &&
+          <p role="status">Expression-backed settings are read only. Edit their inputs in Variables.</p>}
+        {advanced.length > 0 && <details open={roles.some(row => row.assigned && row.issue) || undefined}>
+          <summary>Inspect and edit {advanced.length} individual connections</summary>
+          <p className="text-xs text-slate-400">Each role uses one block. All views of a setting share its live value.</p>
+          {advanced}
+        </details>}
         {automatic.length > 0 && <details open={incompatible || undefined}>
           <summary>{incompatible ? 'Check automatic bindings' :
             automatic.length + (automatic.length === 1 ? ' automatic binding' : ' automatic bindings')}</summary>

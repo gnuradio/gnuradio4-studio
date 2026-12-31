@@ -1,13 +1,13 @@
 import { studioPropertyChoices } from '../block-properties/studio-properties';
-import { matchingParameterChoice, parameterChoices } from '../block-properties/parameter-presentation';
+import { getCompatibleControlWidgetInputKinds } from './control-panel-authoring';
+import { matchingParameterChoice } from '../block-properties/parameter-presentation';
 import { runtimeWriteRestriction } from '../inspector/runtime-settings-model';
-import { isCollectionParameter, type BlockDetails, type BlockParameterMeta } from '../../lib/api/block-details';
+import type { BlockDetails, BlockParameterMeta } from '../../lib/api/block-details';
 import { editorNodeIdentity, type EditorGraphNode } from '../graph-editor/model/types';
 import type {
   StudioControlPanelSpec,
   StudioControlWidgetInputKind,
   StudioControlWidgetSliderConfig,
-  StudioControlWidgetSpec,
   StudioControlWidgetBinding,
 } from '../graph-document/model/studio-workspace';
 import type { ExecutionState, GraphDriftState } from '../runtime-session/store/runtimeSessionStore';
@@ -26,6 +26,7 @@ export type ControlWidgetBindingState =
 
 type ControlWidgetRuntimeState = {
   sessionId: string | null;
+  session?: { executionId?: string | null } | null;
   executionState: ExecutionState;
   variableTargetsKnown: boolean;
   submittedNodeIdentities: ReadonlyMap<string, symbol> | null;
@@ -38,6 +39,7 @@ export type ResolvedControlWidget = {
   binding: StudioControlWidgetBinding;
   inputKind: StudioControlWidgetInputKind;
   runtimeSessionId?: string | null;
+  runtimeExecutionId?: string | null;
   currentValue: string;
   enumOptions?: readonly string[];
   enumLabels?: Record<string, string>;
@@ -49,55 +51,6 @@ export type ResolvedControlWidget = {
   parameterMeta?: BlockParameterMeta;
   variableName?: string;
 };
-
-function isNumericTypeName(valueType?: string): boolean {
-  const normalized = (valueType ?? '').trim().toLowerCase();
-  return (
-    normalized.includes('int') ||
-    normalized.includes('float') ||
-    normalized.includes('double') ||
-    normalized.includes('number') ||
-    normalized.includes('real') ||
-    normalized.includes('complex') ||
-    normalized.includes('sample')
-  );
-}
-
-function isBooleanTypeName(valueType?: string): boolean {
-  return (valueType ?? '').trim().toLowerCase().includes('bool');
-}
-
-function isCompatibleWidget(widget: StudioControlWidgetSpec, parameterMeta?: BlockParameterMeta): boolean {
-  if (!parameterMeta) {
-    return true;
-  }
-
-  if (widget.inputKind === 'text') {
-    return true;
-  }
-
-  if (isCollectionParameter(parameterMeta)) {
-    return false;
-  }
-
-  if (widget.inputKind === 'enum') {
-    return parameterMeta.valueKind === 'enum' || Boolean(parameterChoices(parameterMeta)?.length);
-  }
-
-  if (widget.inputKind === 'boolean') {
-    return isBooleanTypeName(parameterMeta.valueType);
-  }
-
-  if (widget.inputKind === 'number') {
-    return isNumericTypeName(parameterMeta.valueType);
-  }
-
-  if (widget.inputKind === 'slider') {
-    return isNumericTypeName(parameterMeta.valueType);
-  }
-
-  return false;
-}
 
 function stringifyResolvedValue(value: unknown): string {
   if (value === null || value === undefined) {
@@ -172,8 +125,10 @@ export function resolveControlPanelWidgetBindings(input: {
         };
       }
 
-      const unknownTargets = input.runtime?.executionState === 'running' &&
-        (!input.runtime.variableTargetsKnown || input.runtime.graphDriftState !== 'in-sync');
+      const expression = variableResolution.binding.kind === 'expression';
+      const unknownTargets = input.runtime?.executionState === 'running'
+        ? !input.runtime.variableTargetsKnown || input.runtime.graphDriftState !== 'in-sync'
+        : !!input.runtime?.sessionId && input.runtime.executionState !== 'stopped';
       return {
         id: widget.id,
         label: widget.label?.trim() || widget.binding.variableName,
@@ -181,10 +136,11 @@ export function resolveControlPanelWidgetBindings(input: {
         inputKind: widget.inputKind,
         slider: widget.slider,
         runtimeSessionId: input.runtime?.executionState === 'running' ? input.runtime.sessionId : null,
+        runtimeExecutionId: input.runtime?.session?.executionId,
         currentValue: stringifyResolvedValue(displayValue),
-        state: unknownTargets ? 'stale' : 'ready',
+        state: expression ? 'restricted' : unknownTargets ? 'stale' : 'ready',
         variableName: widget.binding.variableName,
-        reason: unknownTargets ? 'Run this graph from this tab to enable live variable controls.'
+        reason: expression ? 'Edit the expression or its inputs in Variables.' : unknownTargets ? 'Run this graph from this tab to enable live variable controls.'
           : variableResolution.reason ?? 'Variable is available for editing.',
       };
     }
@@ -208,8 +164,8 @@ export function resolveControlPanelWidgetBindings(input: {
     const blockDetails = input.blockDetailsByType.get(node.blockTypeId);
     const parameterMeta = blockDetails?.parameters.find((parameter) => parameter.name === binding.parameterName);
     const parameterEntry = node.parameters[binding.parameterName];
-    // A live control can read an optional setting omitted from the graph.
-    if (!parameterEntry && (!parameterMeta || parameterMeta.required)) {
+    // Optional settings can be absent from the graph, but a known catalog must still declare the target.
+    if ((blockDetails && !parameterMeta) || (!parameterEntry && (!parameterMeta || parameterMeta.required))) {
       return {
         id: widget.id,
         label,
@@ -230,7 +186,8 @@ export function resolveControlPanelWidgetBindings(input: {
       ? widget.enumOptions.filter(value => matchingParameterChoice(parameterMeta, choices, value) !== undefined)
       : choices ?? widget.enumOptions;
     const enumLabels = widget.enumLabels;
-    if (parameterMeta && !isCompatibleWidget(widget, parameterMeta)) {
+    if (parameterMeta && !(widget.inputKind === 'enum' && enumOptions?.length) &&
+        !getCompatibleControlWidgetInputKinds(parameterMeta).includes(widget.inputKind)) {
       return {
         id: widget.id,
         label,
@@ -255,7 +212,8 @@ export function resolveControlPanelWidgetBindings(input: {
       runtimeState.state = 'stale';
       runtimeState.reason = 'This block was not submitted to the running session.';
     }
-    const restriction = runtimeState.state === 'ready' ? runtimeWriteRestriction(parameterMeta) : undefined;
+    const restriction = parameterEntry?.bindingKind === 'expression'
+      ? 'Expression · Edit its inputs in Variables.' : runtimeWriteRestriction(parameterMeta);
     return {
       id: widget.id,
       label,
@@ -266,7 +224,7 @@ export function resolveControlPanelWidgetBindings(input: {
       currentValue: parameterEntry?.value ?? parameterMeta?.defaultValue ?? '',
       enumOptions,
       enumLabels,
-      state: restriction ? 'restricted' : runtimeState.state,
+      state: restriction && runtimeState.state === 'ready' ? 'restricted' : runtimeState.state,
       nodeDisplayName: node.displayName,
       nodeBlockTypeId: node.blockTypeId,
       parameterMeta,

@@ -456,7 +456,7 @@ export function StudioPage() {
   const updateVariableValueByName = useCallback(
     (variableName: string, binding: StudioVariable['binding']) => {
       const targetVariable = studioVariables.find((variable) => variable.name === variableName);
-      if (!targetVariable) {
+      if (!targetVariable || targetVariable.binding.kind === 'expression') {
         return;
       }
 
@@ -488,6 +488,7 @@ export function StudioPage() {
         return;
       }
 
+      if (activeRuntimeContext?.sessionId && runtimeView?.executionState !== 'stopped') return;
       updateVariable(targetVariable.id, { binding });
     },
     [activeRuntimeContext, activeTabId, executionId, runtimeView?.executionState, studioVariables, updateVariable, variableTargetsKnown],
@@ -545,16 +546,6 @@ export function StudioPage() {
     });
     return names;
   }, [studioPanels]);
-  const handleRemoveVariable = useCallback(
-    (variableId: string) => {
-      const variable = studioVariables.find((entry) => entry.id === variableId);
-      if (variable) {
-        setStudioPanels(removeControlWidgetsBoundToVariable(studioPanels, variable.name));
-      }
-      removeVariable(variableId);
-    },
-    [studioPanels, removeVariable, setStudioPanels, studioVariables],
-  );
   const handleCreateVariableControl = useCallback(
     (variableName: string, inputValue?: string) => {
       const resolvedValue = resolvedGraph.variablesByName[variableName]?.value;
@@ -612,6 +603,7 @@ export function StudioPage() {
         session,
         nodes: nodes.filter(node => (node.executionMode ?? 'active') === 'active').map(node => ({
           id: node.instanceId, type: node.blockTypeId, stream: node.stream,
+          expressions: Object.keys(node.parameters).filter(name => node.parameters[name].bindingKind === 'expression'),
           parameters: blockDetailsByType.get(node.blockTypeId)?.parameters ?? [],
           values: buildResolvedParameterValues(
             buildEffectiveParameterValues(node.parameters, blockDetailsByType.get(node.blockTypeId)),
@@ -620,7 +612,7 @@ export function StudioPage() {
         variables: studioVariables.map(({ id, name }) => {
           const resolved = resolvedGraphForRuntime.variablesByName[name];
           return { id, name, value: resolved?.value,
-            writable: (resolved?.state === 'literal' || resolved?.state === 'resolved') && (session?.state !== 'running' || Boolean(targetsKnown)) };
+            writable: resolved?.state === 'literal' && (session?.state !== 'running' || Boolean(targetsKnown)) };
         }),
       }), [nodes, blockDetailsByType, resolvedGraphForRuntime, studioVariables]);
   const variableLink = useRef<ReturnType<typeof variableReadback>>();
@@ -835,6 +827,7 @@ export function StudioPage() {
           producerStream: sourceNode.stream,
           bindingParameters: resolvedParameterValues,
           source: streamSource(runtime?.session, sourceNode.instanceId, bindingView),
+          expressionFields: graph.nodes.find(node => node.id === sourceNode.instanceId)?.expressions,
           nodeParameters: effectiveParameterValues,
           submittedPlot: ['series', 'series2d', 'histogram', 'waterfall'].includes(panel.kind) &&
             Boolean(sourceNode[editorNodeIdentity]) &&
@@ -1922,7 +1915,7 @@ export function StudioPage() {
               variableControlNames={variableControlNames}
               onCreateVariable={handleCreateVariable}
               onUpdateVariable={handleUpdateVariable}
-              onRemoveVariable={handleRemoveVariable}
+              onRemoveVariable={removeVariable}
               onCreateVariableControl={handleCreateVariableControl}
               onRemoveVariableControl={handleRemoveVariableControl}
             />

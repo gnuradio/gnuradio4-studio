@@ -67,13 +67,24 @@ function panelsAfterInsertion(state: EditorState, added: EditorGraphNode[]) {
   return updatePanelLayout(state, panels, false);
 }
 
-function disconnectPanels(panels: StudioPanelSpec[], deleted: ReadonlySet<string>) {
-  return panels.filter(panel => panel.kind === 'control' || !deleted.has(panel.nodeId)).map(panel => {
-    if (panel.kind === 'control' || !panel.bindings) return panel;
-    let bindings = panel.bindings;
-    for (const id of deleted) bindings = remapTargets(bindings, id);
-    return { ...panel, bindings };
-  });
+// Retain unresolved targets across deletion and reopen. Automatic insertion,
+// paste and rename must not capture an ID still referenced by an instrument.
+function reservedNodeIds(state: EditorState) {
+  const ids = new Set(state.nodes.map(node => node.instanceId));
+  for (const panel of state.studioPanels) {
+    if (panel.nodeId) ids.add(panel.nodeId);
+    if (panel.kind === 'control') {
+      for (const { binding } of panel.widgets) if (binding.kind === 'parameter') ids.add(binding.nodeId);
+    } else {
+      for (const target of Object.values(panel.bindings ?? {})) if (target.kind !== 'variable') ids.add(target.nodeId);
+    }
+  }
+  return ids;
+}
+
+function reservedVariableNames(state: EditorState) {
+  return state.studioPanels.flatMap(panel => panel.kind === 'control'
+    ? panel.widgets.flatMap(({ binding }) => binding.kind === 'variable' ? [binding.variableName] : []) : []);
 }
 
 function updatePanelLayout(state: EditorState, studioPanels: StudioPanelSpec[], placeNew = true) {
@@ -261,7 +272,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   addNodeFromCatalogItem: (block, dropPosition) => {
     set((state) => {
       const position = dropPosition ?? getNextNodePosition(state.nodes.length);
-      const existingIds = new Set(state.nodes.map((node) => node.instanceId));
+      const existingIds = reservedNodeIds(state);
       let sequence = state.nextNodeSequence;
       let node = createEditorNode(block, sequence, position);
       while (existingIds.has(node.instanceId)) {
@@ -363,7 +374,6 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
       return {
         nodes: nextNodes,
-        ...(removedNodeIds.size ? updatePanelLayout(state, disconnectPanels(state.studioPanels, removedNodeIds)) : {}),
         edges: nextEdges,
         selectedNodeId: nextSelectedNodeId,
       };
@@ -401,6 +411,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     if (instanceId === nodeId) return { ok: true, instanceId };
     if (state.nodes.some((node) => node.instanceId === instanceId)) return { ok: false, error: 'Another block already uses this instance ID.' };
 
+    if (reservedNodeIds(state).has(instanceId)) return { ok: false, error: 'An unresolved instrument still references this ID.' };
     const studioPanels = state.studioPanels.map((panel) => ({
       ...panel,
       ...(panel.kind !== 'control' && panel.bindings ? { bindings: remapTargets(panel.bindings, nodeId, instanceId) } : {}),
@@ -470,7 +481,6 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   removeNode: (nodeId) => {
     set((state) => ({
       nodes: state.nodes.filter((node) => node.instanceId !== nodeId),
-      ...updatePanelLayout(state, disconnectPanels(state.studioPanels, new Set([nodeId]))),
       edges: state.edges.filter(
         (edge) => edge.sourceInstanceId !== nodeId && edge.targetInstanceId !== nodeId,
       ),
@@ -618,7 +628,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     let createdId = '';
     set((state) => {
       const variables = state.studioVariables;
-      const existingNames = new Set(variables.map((variable) => variable.name));
+      const existingNames = new Set([...reservedVariableNames(state), ...variables.map(variable => variable.name)]);
       const nextName =
         input?.name !== undefined
           ? createUniqueVariableName(existingNames, input.name)
@@ -649,6 +659,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       const current = variables[index];
       const desiredName = (patch.name ?? current.name).trim() || current.name;
       const namesInUse = new Set(variables.filter((variable) => variable.id !== variableId).map((variable) => variable.name));
+      for (const name of reservedVariableNames(state)) if (name !== current.name) namesInUse.add(name);
       const nextName = createUniqueVariableName(namesInUse, desiredName);
 
       const nextVariables = [...variables];
@@ -671,10 +682,6 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   removeVariable: (variableId) => {
     set((state) => ({
       studioVariables: state.studioVariables.filter((variable) => variable.id !== variableId),
-      studioPanels: state.studioPanels.map(panel => panel.kind === 'control' || !panel.bindings ? panel : {
-        ...panel, bindings: Object.fromEntries(Object.entries(panel.bindings).filter(([, target]) =>
-          target.kind !== 'variable' || target.variableId !== variableId)),
-      }),
     }));
   },
   copyNodesToClipboard: (nodeIds, sourceGraphId) => {
@@ -697,7 +704,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }
 
     const pasted = pasteGraphClipboardPayload(state.clipboard, {
-      existingNodeIds: state.nodes.map((node) => node.instanceId),
+      existingNodeIds: [...reservedNodeIds(state)],
       existingStreamIds: state.nodes.flatMap(node =>
         node.stream && node.parameters.stream_id ? [node.parameters.stream_id.value] : []),
       pasteSequence: state.clipboardPasteSequence,

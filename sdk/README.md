@@ -4,7 +4,7 @@
 
 ## Application panels and custom editors
 
-For schema 3, Studio API 1.5 and SDK 1.5.0-beta.2, start with [Panel bindings and controls](EXTENSIONS.md).
+For schema 3, Studio API 1.6 and SDK 1.6.0-beta.1, start with [Panel bindings and controls](EXTENSIONS.md).
 The existing package name carries plotting, snapshot widgets and the new framework-independent extension API.
 The examples below use the earlier visualization schemas. Schema 2 only has the producer-local context.
 
@@ -18,7 +18,7 @@ and compile each entry as a self-contained `.mjs` file.
 
 Create a standalone SDK tarball with
 `npm ci && npm pack ./sdk` in a Studio checkout. From your independent Node project
-run `npm install --save-dev /path/to/gnuradio-studio-sdk-1.5.0-beta.2.tgz`.
+run `npm install --save-dev /path/to/gnuradio-studio-sdk-1.6.0-beta.1.tgz`.
 For schema 3 use [panel-manifest.schema.json](panel-manifest.schema.json). The tarball includes `index.d.ts`, `manifest.schema.json`, `index.schema.json`,
 a `@gnuradio/studio-sdk/mock-host` entry for local tests and
 the `gr4-approve-visualization` helper.
@@ -47,8 +47,8 @@ The package root is types only. Runtime imports use the named subpaths below.
 ## Distribution
 
 Treat prerelease builds as review artifacts until approved. For a public
-prerelease use a distinct SDK version such as `1.5.0-beta.2` and an explicit
-prerelease distribution tag such as `rc`. Reserve `1.5.0` and `latest` for
+prerelease use a distinct SDK version such as `1.6.0-beta.1` and an explicit
+prerelease distribution tag such as `rc`. Reserve `1.6.0` and `latest` for
 stable publication. This does not change the numeric widget manifest version.
 
 Pack from a clean checkout with the repository lockfile. Record the source
@@ -94,7 +94,7 @@ and reapprove changed bytes and reload Studio to clear cached evaluation.
 
 | Version | Meaning |
 | --- | --- |
-| SDK 1.5.0-beta.2 | Build-time definitions and optional libraries. Studio never imports the author's npm installation. |
+| SDK 1.6.0-beta.1 | Build-time definitions and optional libraries. Studio never imports the author's npm installation. |
 | Enabled index 1 | One installed version per package ID. Save this file with reviewed packages to record exact digests. |
 | Manifest 1 / 2 | Declarative spectrum mappings / executable widgets. Each has a distinct schema. |
 | Schema 3 | Named bindings and explicitly associated editors. Use the validation export. |

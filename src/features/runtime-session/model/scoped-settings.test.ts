@@ -200,3 +200,36 @@ describe('execution-scoped settings', () => {
     expect(post).toHaveBeenCalledTimes(1);
   });
 });
+
+it('rejects a whole patch before enqueue or network on any invalid member', async () => {
+  const post = vi.spyOn(api, 'setBlockSettings');
+  const lookup = vi.spyOn(sessions, 'getSession');
+  const gain = { ...binding.parameters[0], declaredType: 'float32', minimum: -60, maximum: 12 };
+  const q = { ...gain, name: 'q', minimum: Math.fround(.2), maximum: 12 };
+  const access = scopedSettings({ ...binding, parameters: [gain, q] });
+  for (const invalid of [Infinity, NaN, -Infinity, 12.1, -61, '', '0x1', 'nan', null, true, [1]]) {
+    await expect(access.stage({ q: .2, gain: invalid })).rejects.toThrow();
+  }
+  expect(lookup).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
+  expect(access.snapshot('q').pending).toBe(false);
+  validatePatch([q], { q: .2 });
+  expect(() => validatePatch([q], { q: .19 }, 'draft')).toThrow();
+  expect(() => validatePatch([{ ...q, minimumExcluded: true }], { q: .2 })).toThrow();
+});
+
+it('checks native widths, fixed extents, enum restrictions and unknown types on draft and live paths', () => {
+  for (const mode of ['live', 'draft'] as const) {
+    const field = binding.parameters[0];
+    for (const [declaredType, value] of [['uint8', 256], ['std::uint8_t', '256'], ['int16_t', '-32769'],
+      ['uint8', [1]], ['int16', -32769], ['int32', 1.5], ['float32', 1e40],
+      ['float32_vector[2]', [1]], ['uint8_vector', [0, -1]], ['str', 3], ['bool', 2], ['future', 2]] as const) {
+      expect(() => validatePatch([{ ...field, declaredType, isCollectionLike: declaredType.includes('vector') }],
+        { gain: typeof value === 'object' ? [...value] : value }, mode)).toThrow();
+    }
+    expect(() => validatePatch([{ ...field, valueType: undefined }], { gain: 1 }, mode)).toThrow();
+    const choice = { ...field, declaredType: 'str', valueKind: 'enum' as const, enumChoices: ['AM', 'FM'], oneOf: ['AM'] };
+    validatePatch([choice], { gain: 'AM' }, mode);
+    expect(() => validatePatch([choice], { gain: 'FM' }, mode)).toThrow();
+  }
+});

@@ -1,6 +1,6 @@
 # Public Studio SDK
 
-The local release candidate is `@gnuradio/studio-sdk@1.5.0-beta.2`. Use Studio API 1.5 with schema 3 and a matching conditional-settings Control Plane. Keep schema 1 and 2 packages for their existing visualization contracts. The [packaged developer reference](sdk/EXTENSIONS.md) has copyable executable and declarative starters, manifest fields, scope rules and deployment commands.
+The local release candidate is `@gnuradio/studio-sdk@1.6.0-beta.1`. Use Studio API 1.6 with schema 3 and a matching conditional-settings Control Plane. Keep schema 1 and 2 packages for their existing visualization contracts. The [packaged developer reference](sdk/EXTENSIONS.md) has copyable executable and declarative starters, manifest fields, scope rules and deployment commands.
 
 | Capability | Public entry |
 |---|---|

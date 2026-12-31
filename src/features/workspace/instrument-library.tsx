@@ -3,7 +3,8 @@ import type { BindingGraph } from '../application/runtime/named-bindings';
 import type { StudioDataPanelSpec } from '../graph-document/model/studio-workspace';
 import { useEditorStore } from '../graph-editor/store/editorStore';
 import { BindingForm } from './extension-authoring';
-import { panelExtension } from './model/panel-extensions';
+import { resolveRoles } from '../application/runtime/block-roles';
+import { panelExtension, panelExtensions } from './model/panel-extensions';
 import { visualizationLibrary } from './model/visualization-registry';
 import { addControl, availableExtensions, controlFields, matchesInstrument, unsavedSources, editorPanel, visualizationSources, visualizationTitle, type ControlKind, type ProducerProps } from './library-sources';
 import { VisualizationAuthoring, type AddVisualization } from './visualization-authoring';
@@ -77,6 +78,11 @@ export function InstrumentLibrary({ selected, choose, added, query, savedRows, .
   const { graph, nodes } = props;
   const close = () => choose();
   const extensions = availableExtensions(graph, panels);
+  const missing = panelExtensions().filter(view => view.roles && matchesInstrument(query, view.title, view.key))
+    .flatMap(view => resolveRoles(graph, view, {}).filter(row => !row.optional && !row.candidates.length)
+      .map(row => <p key={view.key + '/' + row.key} className="text-xs break-words">
+        {view.title} · {row.role.title} · {row.issue}
+      </p>));
   const extension = extensions.find(item => item.key === selected);
   const views = [...visualizationLibrary()].map(([key, view]) => ({
     key: 'view:' + key, title: visualizationTitle(view), producers: unsavedSources(props, key, panels),
@@ -114,7 +120,8 @@ export function InstrumentLibrary({ selected, choose, added, query, savedRows, .
   ].filter(g => g.items.some(Boolean));
   return <section aria-label="Add Instrument" className="instrument-library">
     {groups.map(g => <section key={g.title}><h2>{g.title}</h2>{g.items}</section>)}
-    {!groups.length && <p>No matches. Try a block name or clear the search.</p>}
+    {missing.length > 0 && <details><summary>Unavailable application panels</summary>{missing}</details>}
+    {!groups.length && !missing.length && <p>No matches. Try a block name or clear the search.</p>}
     {sources.length > 0 && !query && <details><summary>Advanced settings</summary>
       <button className="library-item" onClick={() => choose('contracts')}>Transport contracts…</button>
     </details>}

@@ -25,20 +25,11 @@ function withControlWidgets(panel: StudioControlPanelSpec, widgets: StudioContro
 }
 
 function isNumericTypeName(valueType?: string): boolean {
-  const normalized = (valueType ?? '').trim().toLowerCase();
-  return (
-    normalized.includes('int') ||
-    normalized.includes('float') ||
-    normalized.includes('double') ||
-    normalized.includes('number') ||
-    normalized.includes('real') ||
-    normalized.includes('complex') ||
-    normalized.includes('sample')
-  );
+  return /^(?:std::)?(?:u?int(?:(?:8|16|32|64)(?:_t)?)?|float(?:32|64)?|double|real|number)$/i.test(valueType ?? '');
 }
 
 function isBooleanTypeName(valueType?: string): boolean {
-  return (valueType ?? '').trim().toLowerCase().includes('bool');
+  return /^bool(?:ean)?$/.test(valueType ?? '');
 }
 
 export function isControlWidgetParameterTarget(parameter: BlockParameterMeta): boolean {
@@ -70,11 +61,11 @@ export function inferControlWidgetInputKind(parameter: BlockParameterMeta): Stud
 
   if (isWideInteger(parameter)) return 'text';
 
-  if (isBooleanTypeName(parameter.valueType)) {
+  if (isBooleanTypeName(parameter.declaredType ?? parameter.valueType)) {
     return 'boolean';
   }
 
-  if (isNumericTypeName(parameter.valueType)) {
+  if (isNumericTypeName(parameter.declaredType ?? parameter.valueType)) {
     return 'number';
   }
 
@@ -91,13 +82,14 @@ export function getCompatibleControlWidgetInputKinds(
 
   if (parameter.valueKind === 'enum' || Boolean(parameterChoices(parameter)?.length)) {
     kinds.push('enum');
+    return kinds;
   }
 
-  if (isBooleanTypeName(parameter.valueType)) {
+  if (isBooleanTypeName(parameter.declaredType ?? parameter.valueType)) {
     kinds.push('boolean');
   }
 
-  if (isNumericTypeName(parameter.valueType)) {
+  if (isNumericTypeName(parameter.declaredType ?? parameter.valueType)) {
     kinds.push('number');
     if (!isWideInteger(parameter)) kinds.push('slider');
   }

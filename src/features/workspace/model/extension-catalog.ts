@@ -173,7 +173,7 @@ export async function loadExtensionCatalog(base: URL, fetcher = fetch) {
         if (!parsed.success) {
           if (schema === 3) {
             const issue = parsed.error.issues[0];
-            throw Error('Panel ' + issue.path.join('.') + ' · ' + issue.message + ' · expected Studio API 1.4.');
+            throw Error('Panel ' + issue.path.join('.') + ' · ' + issue.message + ' · expected Studio API 1.4, 1.5 or 1.6.');
           }
           const supported = schema === 1 ? '1.0' : schema === 2 ? '1.1' : schema === 3 ? '1.4 or 1.5' : undefined;
           throw Error(supported ? 'Invalid manifest or incompatible Studio API. Expected ' + supported + '.' : 'Unsupported manifest schema.');

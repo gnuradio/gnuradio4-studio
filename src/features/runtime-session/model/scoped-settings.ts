@@ -22,15 +22,41 @@ export function validatePatch(writable: readonly BlockParameterMeta[], patch: Ru
     const meta = writable.find(field => field.name === name &&
       (mode === 'draft' ? field.mutable && !field.readOnly : !runtimeWriteRestriction(field)));
     if (!meta || !isRuntimeSettingsValue(value)) throw new Error(`Invalid or read-only setting: ${name}`);
-    const type = meta.declaredType ?? meta.valueType ?? '';
-    const options = parameterChoices(meta);
-    if (!isCollectionParameter(meta) && (numericConstraintError(meta, String(value)) ||
-        (options && matchingParameterChoice(meta, options, String(value)) === undefined))) {
-      throw new Error(`Invalid value for ${name}`);
+    const declared = meta.declaredType ?? meta.valueType ?? '';
+    // Use the same exact width and bound checks as the editor for native aliases.
+    const type = declared.replace(/^(?:std::)?(u?int(?:8|16|32|64))(?:_t)?$/i, (_, name: string) => name.toLowerCase());
+    if (isCollectionParameter(meta)) {
+      const vector = /^(.+)_vector(?:\[(\d+)\])?$/.exec(type);
+      if (!Array.isArray(value) || !vector || (vector[2] && value.length !== Number(vector[2]))) {
+        throw Error('Invalid collection for ' + name);
+      }
+      const element = { ...meta, declaredType: vector[1], valueType: vector[1], isCollectionLike: false };
+      patch[name] = Array.from(value, item => {
+        const single = { [name]: item };
+        validatePatch([element], single, mode);
+        return single[name];
+      });
+      continue;
     }
-    const choices = meta.enumChoices;
+    const options = parameterChoices(meta);
+    const error = numericConstraintError(type === declared ? meta : { ...meta, declaredType: type }, String(value));
+    if (error) throw Error(name + ' ' + error);
+    if (options && matchingParameterChoice(meta, options, String(value)) === undefined) {
+      throw Error(name + ' must be one of ' + options.join(', '));
+    }
+    if (meta.valueKind === 'enum') {
+      if (typeof value !== 'string' || !options?.includes(value)) throw Error('Invalid choice for ' + name);
+      continue;
+    }
+    if (/^complex(?:_float)?(32|64)$/.test(type)) {
+      if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== 2 ||
+          ![value.real, value.imag].every(v => typeof v === 'number' && (!type.endsWith('32') || Number.isFinite(Math.fround(v))))) {
+        throw Error('Expected finite real and imaginary parts for ' + name);
+      }
+      continue;
+    }
     // The Control Plane converts decimal strings against the reflected native type.
-    if (!isCollectionParameter(meta) && meta.valueKind !== 'enum' && /^(?:std::)?u?int(?:64(?:_t)?)?$/i.test(type)) {
+    if (/^(?:std::)?u?int$/i.test(type) || /^u?int64$/.test(type)) {
       if (!(typeof value === 'string' && /^-?\d{1,20}$/.test(value)) && !Number.isSafeInteger(value)) {
         throw new Error(`Invalid value for ${name}`);
       }
@@ -39,7 +65,8 @@ export function validatePatch(writable: readonly BlockParameterMeta[], patch: Ru
       // In that case the native converter enforces the exact signedness.
       const unsigned = /uint/i.test(type);
       const widePositive = unsigned || type === 'int';
-      if (integer < (unsigned ? 0n : -(1n << 63n)) || integer >= (1n << (widePositive ? 64n : 63n))) {
+      if (!type.endsWith('64') &&
+          (integer < (unsigned ? 0n : -(1n << 63n)) || integer >= (1n << (widePositive ? 64n : 63n)))) {
         throw new Error(`Out of range: ${name}`);
       }
       // Preserve numeric choices for ordinary integers. Decimal text remains
@@ -48,24 +75,22 @@ export function validatePatch(writable: readonly BlockParameterMeta[], patch: Ru
         ? value : integer.toString();
       continue;
     }
-    // Editor literal drafts use strings even for reflected numeric types.
-    if (typeof value === 'string' && value.trim() && meta.valueKind !== 'enum' &&
-        !isCollectionParameter(meta) && /^(?:u?int|float|double)/i.test(type)) {
-      const numeric = Number(value);
-      if (!Number.isFinite(numeric)) throw new Error(`Invalid value for ${name}`);
-      patch[name] = numeric;
-    }
-    if (typeof value === 'string' && /bool/i.test(type) && /^(true|false)$/i.test(value)) {
-      patch[name] = value.toLowerCase() === 'true';
-    }
-    const typed = patch[name];
-    if (isCollectionParameter(meta) ? !Array.isArray(value)
-      : meta.valueKind === 'enum' ? choices?.length && !choices.includes(String(value))
-      : /bool/i.test(type) ? typeof typed !== 'boolean'
-      : /(?:^|::)u?int/i.test(type) ? !Number.isSafeInteger(typed) || (/uint/i.test(type) && Number(value) < 0)
-      : /float|double/i.test(type) ? typeof typed !== 'number'
-      : /string/i.test(type) ? typeof value !== 'string'
-      : false) throw new Error(`Invalid value for ${name}`);
+    if (/^u?int(8|16|32)$/.test(type)) {
+      if (typeof value !== 'number' && typeof value !== 'string') throw Error('Invalid ' + type + ' for ' + name);
+      patch[name] = Number(value);
+    } else if (/^(?:float(?:32|64)?|double|real|number)$/.test(type)) {
+      if (!(typeof value === 'number' || typeof value === 'string' &&
+          /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value.trim())) ||
+          !Number.isFinite(type === 'float32' ? Math.fround(Number(value)) : Number(value))) {
+        throw Error('Expected a finite ' + type + ' for ' + name);
+      }
+      patch[name] = Number(value);
+    } else if (/^bool(?:ean)?$/.test(type)) {
+      if (typeof value === 'string' && /^(true|false)$/i.test(value)) patch[name] = value.toLowerCase() === 'true';
+      else if (typeof value !== 'boolean') throw Error('Expected a boolean for ' + name);
+    } else if (/^(?:str|(?:std::)?string)$/.test(type)) {
+      if (typeof value !== 'string') throw Error('Expected text for ' + name);
+    } else throw Error('Missing or unsupported setting type for ' + name);
   }
 }
 

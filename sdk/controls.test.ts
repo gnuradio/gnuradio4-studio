@@ -14,6 +14,9 @@ it('checks draft precision, engineering notation and units', () => {
   expect(parseField('9007199254740993', 'int')).toEqual('9007199254740993');
   expect(parseField('18446744073709551615', 'uint64')).toEqual('18446744073709551615');
   expect(parseField('1.5k')).toBe(1500);
+  expect(engineering(.25, '%')).toBe('0.25 %');
+  expect(engineering(1200, 'kHz')).toBe('1,200 kHz');
+  expect(engineering(.25, 'st')).toBe('0.25 st');
   expect(engineering(.00002, 'V')).toBe('20 µV');
   for (const input of ['', '-1.4kV', 'Infinity', '2e999']) expect(() => parseField(input)).toThrow();
 });

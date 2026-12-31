@@ -86,7 +86,8 @@ describe('independent producer declarations and panels', () => {
     store.replaceGraph(editorGraphFromDocument(opened));
     store.removeNode('fft');
     const removed = reopen(graphDocumentFromEditor(store.getGraphSnapshot()));
-    expect(removed.metadata.studio?.panels).toEqual([]);
+    expect(removed.metadata.studio?.panels).toEqual(panels);
+    expect(removed.metadata.studio?.layout?.root).toEqual(root);
     expect(removed.metadata.studio?.layout?.activePanelId).toBeUndefined();
     expect(submit(opened)).toBe(before);
   });
