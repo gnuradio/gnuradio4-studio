@@ -24,7 +24,7 @@ export function editorExecution(sessionId?: string, nodeId?: string, typeId?: st
   const store = useRuntimeSessionStore.getState();
   const ctx = store.contextsByTabId[store.activeTabId ?? ''];
   const node = useEditorStore.getState().nodes.find(candidate => candidate.instanceId === nodeId);
-  if (ctx?.session?.state !== 'running' || !ctx.session.executionId || ctx.disconnected || ctx.busy || ctx.session.id !== sessionId ||
+  if (ctx?.session?.state !== 'running' || !ctx.session.executionId || ctx.disconnected || ctx.busy || ctx.lastActionStatus === 'error' || ctx.session.id !== sessionId ||
       node?.blockTypeId !== typeId || !node[editorNodeIdentity] ||
       ctx.submittedNodeIdentities?.get(nodeId) !== node[editorNodeIdentity]) return;
   return executionKey(ctx.session);

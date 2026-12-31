@@ -10,6 +10,8 @@ vi.mock('../../../lib/api/sessionsApi', () => ({
   stopSession: vi.fn(),
 }));
 
+import { bindingSignature, type Recovery } from '../model/recovery';
+import { executionKey, sessionKey } from '../model/stream-identity';
 import { ApiClientError } from '../../../lib/api/client';
 import type { BlockDetails } from '../../../lib/api/block-details';
 import {
@@ -712,6 +714,40 @@ describe('runtimeSessionStore (sessions-only model)', () => {
         })),
       });
       expect(await run()).toMatchObject({ ok: true, sessionId: 'owned-1' });
+    });
+
+    it('recovers only a still-current acknowledged execution after a fresh lookup', async () => {
+      const original = context();
+      const session = { ...original.session!, serverInstanceId: 'server' };
+      sessions.set(session.id, session);
+      const current = () => ({ nodes: editor().nodes, catalog: new Map(),
+        document: graphDocumentFromEditor(editor().getGraphSnapshot()) });
+      const identities = original.submittedNodeIdentities!;
+      const run: Recovery = { identities, receipt: {
+        nonce: 'one', id: session.id, ids: ['left', 'right'], time: 'now', submission: content(),
+        bindings: bindingSignature(current().document, new Map()), session: sessionKey(session), execution: executionKey(session),
+      } };
+      runtime().removeTabContext('tab-1');
+      runtime().resumeMonitoring('tab-1', run);
+      const observe = () => runtime().observeLinkedSessions(new AbortController().signal);
+      await observe();
+      expect(context().submittedNodeIdentities).toBeNull();
+      await runtime().restoreControl('tab-1', () => ({ ...current(), nodes: [] }));
+      expect(context().submittedNodeIdentities).toBeNull();
+      await runtime().restoreControl('tab-1', current);
+      expect(context().submittedNodeIdentities).toBe(identities);
+      vi.mocked(getSession).mockRejectedValueOnce(Error('offline'));
+      await observe();
+      expect(context().disconnected).toBe(true);
+      await observe();
+      expect(context().submittedNodeIdentities).toBe(identities);
+      sessions.set(session.id, { ...session, executionId: 'replacement' });
+      await observe();
+      expect(context().expired).toBe(true);
+      expect(context().submittedNodeIdentities).toBeNull();
+      await runtime().restoreControl('tab-1', current);
+      expect(context().submittedNodeIdentities).toBeNull();
+      expect(createSession).toHaveBeenCalledTimes(1);
     });
 
     it('keeps authority across presentation edits and rejects a same-name replacement with equal YAML', () => {

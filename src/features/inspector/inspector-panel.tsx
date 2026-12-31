@@ -1,4 +1,6 @@
 import { handleNavigationKey } from '../../components/navigation-scroll';
+import { useContext } from 'react';
+import { OpenDefaults } from './defaults-context';
 import { widgetRange } from '../control-panels/control-range';
 import { isWideInteger, matchingParameterChoice, parameterHint } from '../block-properties/parameter-presentation';
 import { studioPropertyChoices } from '../block-properties/studio-properties';
@@ -15,7 +17,6 @@ import {
   parseRuntimeSettingsArray,
   prepareRuntimeSetting,
   runtimeWriteRestriction,
-  runtimeSettingToGraphLiteral,
   resolveRuntimeSettingsAvailability,
   toRuntimeSettingsErrorMessage,
 } from './runtime-settings-model';
@@ -71,7 +72,7 @@ function RuntimeSettingsSection({
     | undefined;
   blockDetails?: BlockDetails;
 }) {
-  const updateNodeParameterBindings = useEditorStore((state) => state.updateNodeParameterBindings);
+  const openDefaults = useContext(OpenDefaults);
   const selectedNodeRuntimeName = selectedBlock?.instanceId;
   const submitted = selectedBlock?.[editorNodeIdentity] &&
     runtimeContext?.submittedNodeIdentities?.get(selectedBlock.instanceId) === selectedBlock[editorNodeIdentity];
@@ -96,7 +97,6 @@ function RuntimeSettingsSection({
   );
   const [draftValues, setDraftValues] = useState<Record<string, string | boolean>>({});
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [applyMessage, setApplyMessage] = useState<string | null>(null);
   const [showHelp, setShowHelp] = useState(false);
 
   useEffect(() => {
@@ -125,7 +125,6 @@ function RuntimeSettingsSection({
       return nextDraft;
     });
     setSaveError(null);
-    setApplyMessage(null);
   }, [query.data, query.dataUpdatedAt, uniqueName]);
 
   const savePatch = async (name: string, value: RuntimeSettingsValue) => {
@@ -178,42 +177,6 @@ function RuntimeSettingsSection({
 
       runtimeEntries.push([name, value]);
     });
-
-  const applicableGraphPatch = useMemo(() => {
-    if (!selectedBlock || !query.data) {
-      return {};
-    }
-
-    const nextPatch: Record<string, { kind: 'literal'; value: string }> = {};
-    for (const [name, value] of Object.entries(query.data)) {
-      const parameterMeta = parameterMetaByName.get(name);
-      if (selectedBlock.parameters[name]?.bindingKind === 'expression' ||
-          runtimeWriteRestriction(parameterMeta) || isDescriptorBindingHiddenParameter(selectedBlock.blockTypeId, name)) {
-        continue;
-      }
-      const literal = runtimeSettingToGraphLiteral(value);
-      if (literal !== undefined) {
-        nextPatch[name] = { kind: 'literal', value: literal };
-      }
-    }
-
-    return nextPatch;
-  }, [parameterMetaByName, query.data, selectedBlock]);
-
-  const applyRuntimeToGraph = () => {
-    if (!selectedBlock) {
-      return;
-    }
-
-    const entries = Object.entries(applicableGraphPatch);
-    if (entries.length === 0) {
-      setApplyMessage('No editable runtime values can be applied to the graph.');
-      return;
-    }
-
-    updateNodeParameterBindings(selectedBlock.instanceId, applicableGraphPatch);
-    setApplyMessage(`Applied ${entries.length} runtime value${entries.length === 1 ? '' : 's'} to graph properties.`);
-  };
 
   const renderRuntimeValue = (name: string, value: RuntimeSettingsValue) => {
     const parameterMeta = parameterMetaByName.get(name);
@@ -387,21 +350,21 @@ function RuntimeSettingsSection({
       {availability.state === 'ready' && (
         <>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs text-slate-400" title="Edits target the linked session. Use Apply to graph to copy editable literals to the document. Expressions are preserved. Refresh to check the current values after a change is accepted.">
+            <span className="text-xs text-slate-400" title="Edits target the linked session. Use Review defaults to copy editable literals to the document. Expressions are preserved. Refresh to check the current values after a change is accepted.">
               Live session settings
             </span>
             <button type="button" className="inspector-button" aria-label="About runtime edits"
-              title="Edits target the linked session. Apply to graph copies editable values into the document. An accepted change may still be pending. Refresh to check the current values."
+              title="Edits target the linked session. Review defaults lets you copy editable values into the document. An accepted change may still be pending. Refresh to check the current values."
               onClick={() => setShowHelp((current) => !current)} aria-expanded={showHelp}>?</button>
           </div>
           {showHelp && <p className="text-xs text-slate-400">
-            Edits target the linked session. Apply to graph copies editable values into the document.
+            Edits target the linked session. Review defaults lets you copy editable values into the document.
             An accepted change may still be pending. Refresh to check the current values.
           </p>}
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={applyRuntimeToGraph}
-              disabled={query.isFetching || mutation.isPending || Object.keys(applicableGraphPatch).length === 0}
-              className="inspector-button">Apply to graph</button>
+            <button type="button" onClick={() => uniqueName && openDefaults(uniqueName)}
+              disabled={!target || mutation.isPending}
+              className="inspector-button">Review defaults</button>
             <button type="button" onClick={() => { void refresh(); }}
               disabled={query.isFetching || mutation.isPending} className="inspector-button">Refresh</button>
           </div>
@@ -423,9 +386,7 @@ function RuntimeSettingsSection({
         <p className="text-base text-rose-300">{saveError}</p>
       )}
 
-      {availability.state === 'ready' && applyMessage && (
-        <p className="text-base text-emerald-300">{applyMessage}</p>
-      )}
+
 
       {availability.state === 'ready' && query.data && (
         <div className="space-y-3">

@@ -1,3 +1,6 @@
+import { useRuntimeSessionStore } from '../runtime-session/store/runtimeSessionStore';
+import { recoverRun, sameNodes } from '../runtime-session/model/recovery';
+import { editorNodeIdentity } from '../graph-editor/model/types';
 import { z } from 'zod';
 import { useGraphTabsStore, type EditorSnapshot, type GraphTab } from '../graph-tabs/store/graphTabsStore';
 import { detectDocumentPersistenceCapabilities } from './document-persistence-capabilities';
@@ -5,6 +8,7 @@ import { createUntitledDocumentIdentity, upgradedDocumentIdentity } from './docu
 import { deserializeDocumentText, serializeEditorSnapshot } from './document-serialization';
 
 const savedIdentity = z.object({
+  runNonce: z.string().optional().catch(undefined),
   displayName: z.string().min(1),
   isUntitled: z.boolean(),
   isDirty: z.boolean(),
@@ -79,10 +83,12 @@ function checkpoint({ tabs, activeTabId }: WorkspaceTabs, archive: RecoveryArchi
     version: 1,
     archive,
     activeTabIndex: Math.max(0, tabs.findIndex((tab) => tab.id === activeTabId)),
-    tabs: tabs.map((tab) => ({
-      content: serializeEditorSnapshot(tab.snapshot).content,
-      document: savedIdentity.parse(tab.document),
-    })),
+    tabs: tabs.map(tab => {
+      const run = useRuntimeSessionStore.getState().contextsByTabId[tab.id]?.recovery;
+      const document = savedIdentity.parse(tab.document);
+      if (run && sameNodes(run, tab.snapshot.nodes)) document.runNonce = run.receipt.nonce;
+      return { content: serializeEditorSnapshot(tab.snapshot).content, document };
+    }),
   };
 }
 
@@ -131,6 +137,7 @@ export function createWorkspaceRecovery(win: Window, storage: WorkspaceStorage, 
       const capabilities = detectDocumentPersistenceCapabilities(win);
       let upgraded = false;
       const tabs: Array<{ snapshot: EditorSnapshot; document: GraphTab['document'] }> = [];
+      const nonces = new Map<EditorSnapshot, string>();
       const rejected: string[] = [];
       let activeTabIndex = 0;
       function restoreTab(content: string, displayName: string, document?: z.infer<typeof savedIdentity>) {
@@ -142,7 +149,11 @@ export function createWorkspaceRecovery(win: Window, storage: WorkspaceStorage, 
           return true;
         }
         if (!document) return false;
-        const { fileHandle, ...identity } = document;
+        const { fileHandle, runNonce, ...identity } = document;
+        if (runNonce) {
+          nonces.set(snapshot, runNonce);
+          for (const node of snapshot.nodes) node[editorNodeIdentity] = Symbol();
+        }
         const file = fileHandle as FileSystemFileHandle | undefined;
         const handle = typeof file?.getFile === 'function' ? file : null;
         const nativeFileToken = win.gr4StudioShell?.capabilities?.nativeFiles ? identity.nativeFileToken : undefined;
@@ -191,7 +202,7 @@ export function createWorkspaceRecovery(win: Window, storage: WorkspaceStorage, 
       const summary = tabs.length ? 'Some tabs could not be restored.' : 'No saved tabs could be restored.';
       restoreWarning = rejected.length ? [summary, ...rejected].join(' ') : null;
       onWarning(restoreWarning);
-      return { tabs, activeTabIndex, archive, upgraded };
+      return { tabs, activeTabIndex, archive, upgraded, nonces };
     },
     schedule(state: WorkspaceTabs) {
       latest = state;
@@ -217,8 +228,21 @@ export async function initializeWorkspaceRecovery(win: Window) {
   if (restored) {
     useGraphTabsStore.setState({ recoveryArchive: restored.archive });
     useGraphTabsStore.getState().restoreTabs(restored.tabs, restored.activeTabIndex);
+    useGraphTabsStore.getState().tabs.forEach((tab, index) => {
+      const nonce = restored.nonces.get(restored.tabs[index]?.snapshot);
+      if (!nonce) return;
+      const run = recoverRun(win, nonce, tab.snapshot.nodes);
+      if (run) useRuntimeSessionStore.getState().resumeMonitoring(tab.id, run);
+    });
     if (restored.upgraded) recovery.schedule(useGraphTabsStore.getState());
   }
+  useRuntimeSessionStore.subscribe((state, previous) => {
+    if (state.contextsByTabId !== previous.contextsByTabId &&
+        useGraphTabsStore.getState().tabs.some(({ id }) =>
+          state.contextsByTabId[id]?.recovery !== previous.contextsByTabId[id]?.recovery)) {
+      recovery?.schedule(useGraphTabsStore.getState());
+    }
+  });
   useGraphTabsStore.subscribe((state, previous) => {
     if (state.tabs !== previous.tabs || state.activeTabId !== previous.activeTabId) recovery?.schedule(state);
   });

@@ -1,4 +1,5 @@
-import { sessionKey } from '../model/stream-identity';
+import { bindingSignature, forgetRun, matchesRun, rememberRun, sameNodes, type Recovery } from '../model/recovery';
+import { sessionKey, executionKey } from '../model/stream-identity';
 import { create } from 'zustand';
 import { createExpressionHistory } from '../model/propagate-runtime-settings';
 import { editorNodeIdentity, type EditorGraphNode } from '../../graph-editor/model/types';
@@ -54,6 +55,8 @@ export type TabExecutionContext = {
   sessionId: string | null;
   session: SessionRecord | null;
   disconnected?: boolean;
+  recovery?: Recovery;
+  expired?: boolean;
   linkedIdentity?: string;
   lastSubmittedHash: string | null;
   submittedNodeIdentities: ReadonlyMap<string, symbol> | null;
@@ -78,6 +81,10 @@ type RuntimeSessionState = {
   sessionActionError: string | null;
   dismissSessionActionError: () => void;
   getTabRuntimeView: (tabId: string, currentSubmissionContent?: string | null, schedulerId?: string | null, editorNodes?: readonly EditorGraphNode[]) => TabRuntimeView;
+  resumeMonitoring: (tabId: string, recovery: Recovery) => void;
+  restoreControl: (tabId: string, current: () => {
+    document: GraphDocument; nodes: readonly EditorGraphNode[]; catalog: ReadonlyMap<string, BlockDetails>;
+  } | undefined) => Promise<void>;
   ensureTabContext: (tabId: string) => void;
   removeTabContext: (tabId: string) => void;
   setActiveTab: (tabId: string | null) => void;
@@ -278,7 +285,7 @@ function pendingStreamPlan(session: SessionRecord): SessionRecord {
 
 export const useRuntimeSessionStore = create<RuntimeSessionState>((set, get) => {
   // An unlinked session can be reattached to its originating editor tab.
-  const submissions = new Map<string, { tabId: string; baseline: SubmissionBaseline; key: string }>();
+  const submissions = new Map<string, { tabId: string; baseline: SubmissionBaseline; key: string; execution?: string }>();
   const actionVersionByTabId: Record<string, number> = {};
   let sessionListVersion = 0;
 
@@ -314,6 +321,25 @@ export const useRuntimeSessionStore = create<RuntimeSessionState>((set, get) => 
     set((state) => {
       const current = state.contextsByTabId[tabId] ?? createDefaultContext();
       const next = updater(current);
+      const known = next.sessionId && submissions.get(next.sessionId);
+      const expected = known && known.tabId === tabId ? known.execution : next.recovery?.receipt.execution;
+      // A session can survive many runs. An external restart never inherits
+      // the old run's writable handles, even after an observation gap.
+      if (next.session && next.session.state === 'running' && expected &&
+          executionKey(next.session) !== expected && !(next.busy && next.lastAction !== 'refresh')) {
+        submissions.delete(next.session.id);
+        next.submittedNodeIdentities = null;
+        next.lastSubmittedHash = null;
+        next.graphSubmissionUpdatedAt = null;
+        next.expired = true;
+        delete next.recovery;
+      }
+      if (!next.sessionId || next.recovery && next.recovery.receipt.id !== next.sessionId) delete next.recovery;
+      if (current.recovery && current.recovery !== next.recovery) forgetRun(current.recovery.receipt);
+      if (next.disconnected && current.submittedNodeIdentities) {
+        // Forget unsent expression intents with the disconnected controls.
+        get().expressionHistory.delete(current.submittedNodeIdentities);
+      }
       if (!next.sessionId || next.session) delete next.disconnected;
       if (next.session) next.linkedIdentity = sessionKey(next.session);
       else if (!next.sessionId) delete next.linkedIdentity;
@@ -503,6 +529,17 @@ export const useRuntimeSessionStore = create<RuntimeSessionState>((set, get) => 
     return null;
   };
 
+  function pinExecution(tabId: string, session: SessionRecord) {
+    const known = submissions.get(session.id);
+    if (!known || known.tabId !== tabId || known.key !== sessionKey(session)) return;
+    known.execution = executionKey(session);
+    patchContext(tabId, ctx => {
+      const previous = ctx.recovery;
+      return { ...ctx, expired: false, recovery: previous && rememberRun(session, previous.receipt.submission,
+        previous.receipt.bindings, ctx.submittedNodeIdentities, previous.receipt.time) };
+    });
+  }
+
   return {
     activeTabId: null,
     expressionHistory: createExpressionHistory(),
@@ -531,6 +568,38 @@ export const useRuntimeSessionStore = create<RuntimeSessionState>((set, get) => 
       };
     },
 
+    resumeMonitoring(tabId, recovery) {
+      const { receipt } = recovery;
+      if (get().findTabIdBySessionId(receipt.id) || get().contextsByTabId[tabId]?.sessionId) return;
+      patchContext(tabId, ctx => ({ ...ctx, recovery, sessionId: receipt.id, linkedIdentity: receipt.session }));
+    },
+
+    async restoreControl(tabId, current) {
+      const before = get().contextsByTabId[tabId];
+      const recovery = before?.recovery;
+      if (!recovery || before.busy || before.submittedNodeIdentities || before.disconnected || !before.session ||
+          !matchesRun(recovery.receipt, before.session)) return;
+      const { receipt, identities } = recovery;
+      const version = beginAction(tabId, 'refresh');
+      try {
+        const session = await refreshSessionStateWithVersion(tabId, receipt.id, version);
+        if (!isCurrentAction(tabId, version)) return;
+        const editor = current();
+        if (!session || !matchesRun(receipt, session) || !editor || !sameNodes(recovery, editor.nodes) ||
+            get().activeTabId !== tabId || bindingSignature(editor.document, editor.catalog) !== receipt.bindings ||
+            buildCurrentSessionGraphSubmission(editor.document, { blockDetailsByType: editor.catalog }).content !== receipt.submission) {
+          throw Error('Execution, graph or connections changed. Check the linked session and run the intended graph.');
+        }
+        const baseline = { submittedNodeIdentities: identities, graphSubmissionUpdatedAt: receipt.time,
+          lastSubmittedHash: hashSubmissionSignature(receipt.submission, editor.document.metadata.schedulerId) };
+        submissions.set(session.id, { tabId, baseline, key: receipt.session, execution: receipt.execution });
+        patchContext(tabId, ctx => ({ ...ctx, ...baseline, expired: false }));
+        completeAction(tabId, version, 'success', null, 'Control restored for the verified execution.');
+      } catch (error) {
+        completeAction(tabId, version, 'error', toErrorMessage(error));
+      }
+    },
+
     ensureTabContext: (tabId) => {
       set((state) => {
         if (state.contextsByTabId[tabId]) {
@@ -550,7 +619,9 @@ export const useRuntimeSessionStore = create<RuntimeSessionState>((set, get) => 
       for (const [sessionId, submission] of submissions) {
         if (submission.tabId === tabId) submissions.delete(sessionId);
       }
-      delete actionVersionByTabId[tabId];
+      const recovery = get().contextsByTabId[tabId]?.recovery;
+      if (recovery) forgetRun(recovery.receipt);
+      nextActionVersion(tabId);
       set((state) => {
         const next = { ...state.contextsByTabId };
         delete next[tabId];
@@ -656,8 +727,10 @@ export const useRuntimeSessionStore = create<RuntimeSessionState>((set, get) => 
         }
 
         checkRunOwnership();
+        let acknowledged = activeSession;
         if (activeSession.state !== 'running') {
           const started = await startSession(activeSessionId);
+          acknowledged = started;
           if (!isReplacementRun && !patchContextIfCurrent(tabId, actionVersion, (current) => ({
             ...current,
             sessionId: started.id,
@@ -687,6 +760,11 @@ export const useRuntimeSessionStore = create<RuntimeSessionState>((set, get) => 
           return { ok: false, error: converged.lastError ?? 'Session reached error state while starting.' };
         }
 
+        const owner = submissions.get(activeSessionId);
+        if (converged.id !== activeSessionId || owner && owner.key !== sessionKey(converged) ||
+            acknowledged.executionId && executionKey(acknowledged) !== executionKey(converged)) {
+          throw Error('Server or session changed while starting.');
+        }
         if (isReplacementRun) {
           patchContext(tabId, (current) => {
             let next: TabExecutionContext = {
@@ -725,6 +803,13 @@ export const useRuntimeSessionStore = create<RuntimeSessionState>((set, get) => 
         }
 
         await get().refreshSessionList();
+        checkRunOwnership();
+        if (owner?.tabId === tabId) {
+          owner.execution = executionKey(converged);
+          patchContext(tabId, ctx => ({ ...ctx, expired: false,
+            recovery: options?.blockDetailsByType && rememberRun(converged, submission.content,
+              bindingSignature(document, options.blockDetailsByType), ctx.submittedNodeIdentities, nowIsoString()) }));
+        }
         completeAction(tabId, actionVersion, 'success', null, converged.state === 'running' ? 'Session running.' : 'Session completed.');
         return { ok: true, sessionId: converged.id, session: converged };
       } catch (error) {
@@ -821,7 +906,9 @@ export const useRuntimeSessionStore = create<RuntimeSessionState>((set, get) => 
           return;
         }
 
+        if (restarted.executionId && executionKey(restarted) !== executionKey(converged)) throw Error('Execution changed during restart.');
         await get().refreshSessionList();
+        if (isCurrentAction(tabId, actionVersion)) pinExecution(tabId, converged);
         completeAction(tabId, actionVersion, 'success', null, 'Session restarted.');
       } catch (error) {
         completeAction(tabId, actionVersion, 'error', toErrorMessage(error));
@@ -897,6 +984,7 @@ export const useRuntimeSessionStore = create<RuntimeSessionState>((set, get) => 
           if (JSON.stringify(before.session) === JSON.stringify(session)) return;
           patchContext(tabId, ctx => ({
             ...ctx, session, sessionRefreshedAt: nowIsoString(), lastError: session.lastError,
+            lastActionStatus: ctx.disconnected ? 'idle' : ctx.lastActionStatus,
           }));
         } catch (error) {
           if (!current()) return;
@@ -963,7 +1051,9 @@ export const useRuntimeSessionStore = create<RuntimeSessionState>((set, get) => 
             return;
           }
 
+          if (started.executionId && executionKey(started) !== executionKey(converged)) throw Error('Execution changed during start.');
           await get().refreshSessionList();
+          if (isCurrentAction(tabId, actionVersion)) pinExecution(tabId, converged);
           completeAction(tabId, actionVersion, 'success', null, 'Session started.');
         } catch (error) {
           completeAction(tabId, actionVersion, 'error', toErrorMessage(error));
@@ -1025,6 +1115,7 @@ export const useRuntimeSessionStore = create<RuntimeSessionState>((set, get) => 
             nextContexts[candidateTabId] = pushActivity(
               {
                 ...candidate,
+                recovery: undefined,
                 sessionId: null,
                 session: null,
                 submittedNodeIdentities: null,
@@ -1048,7 +1139,7 @@ export const useRuntimeSessionStore = create<RuntimeSessionState>((set, get) => 
         const target = nextContexts[tabId] ?? createDefaultContext();
         nextContexts[tabId] = {
           ...target,
-          linkedIdentity: undefined,
+          recovery: undefined, expired: false, linkedIdentity: undefined,
           sessionId,
           session: null,
           sessionRefreshedAt: null,

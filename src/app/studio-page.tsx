@@ -1,3 +1,6 @@
+import { ReviewDefaults } from '../features/inspector/review-defaults';
+import { OpenDefaults } from '../features/inspector/defaults-context';
+import { editDefaults, type Difference } from '../features/inspector/defaults';
 import { place } from '../features/graph-document/model/placement';
 import { executeStudioCommand, hasDesktopMenus } from '../lib/commands/studio-commands';
 import { useDesktopCommands, useStudioCommands } from '../lib/commands/use-studio-commands';
@@ -412,11 +415,32 @@ export function StudioPage() {
   const executionId = settingsExecutionId(activeRuntimeContext);
   const variableTargetsKnown = Boolean(executionId && currentSubmissionContent && activeRuntimeContext?.submittedNodeIdentities &&
     runtimeView?.graphDriftState === 'in-sync');
-  const runError = activeRuntimeContext?.lastActionStatus === 'error' &&
-    (activeRuntimeContext.lastAction === 'start' || activeRuntimeContext.lastAction === 'create')
-    ? activeRuntimeContext.lastError : null;
+  const [review, setReview] = useState<{ tabId: string; execution: string; block?: string }>();
+  const [undo, setUndo] = useState<{ tabId: string; rows: Difference[] }>();
+  const closeReview = useCallback(() => setReview(undefined), []);
+  const applied = useCallback((rows: Difference[]) => {
+    if (activeTabId) setUndo({ tabId: activeTabId, rows });
+    setLastStatusMessage('Defaults updated in the document. Save to keep them on disk.');
+  }, [activeTabId, setLastStatusMessage]);
+  function undoDefaults() {
+    if (!undo || undo.tabId !== activeTabId) return;
+    try {
+      useEditorStore.setState(state => ({ nodes: editDefaults(state.nodes, undo.rows, true) }));
+      setLastStatusMessage('Undid the defaults update in the document.');
+      setUndo(undefined);
+    } catch (error) { setLastError(String(error)); }
+  }
+  const runError = activeRuntimeContext?.lastActionStatus === 'error' || activeRuntimeContext?.session?.state === 'error' ||
+    (!activeRuntimeContext?.sessionId && activeRuntimeContext?.lastError)
+    ? activeRuntimeContext?.lastError ?? activeRuntimeContext?.session?.lastError : null;
   const activeExecution = activeRuntimeContext?.session?.state === 'running' && runtimeView?.executionState === 'running'
     ? executionKey(activeRuntimeContext.session) : undefined;
+  function openDefaults(block?: string) {
+    if (activeExecution && activeTabId) setReview({ tabId: activeTabId, execution: activeExecution, block });
+  }
+  useEffect(() => {
+    if (review && (review.tabId !== activeTabId || review.execution !== activeExecution)) closeReview();
+  }, [review, activeExecution, activeTabId, closeReview]);
   const resolvedGraph = useMemo(
     () => resolveGraphVariables(serializedSnapshot.document),
     [serializedSnapshot.document],
@@ -1585,10 +1609,11 @@ export function StudioPage() {
 
   const commandsAvailable = !busy && !pendingDestructiveAction && !editingBlockId && !plotStyleEditorPanelId && !isDiagnosticsOpen && !renameDocument && !isRecentDocumentsOpen;
   const runtimeAvailable = commandsAvailable && Boolean(activeTabId) && !activeRuntimeContext?.busy;
-  const canRun = runtimeAvailable && Boolean(runtimeView) && runtimeView?.executionState !== 'running';
+  const verifying = Boolean(activeRuntimeContext?.sessionId && !activeRuntimeContext.session);
+  const canRun = runtimeAvailable && !verifying && !activeRuntimeContext?.busy && Boolean(runtimeView) && runtimeView?.executionState !== 'running';
   const canStop = runtimeAvailable && Boolean(activeRuntimeContext?.sessionId) && runtimeView?.executionState === 'running';
   const canOpenDisplay = runtimeAvailable && Boolean(activeRuntimeContext?.session) && runtimeView?.executionState === 'running' && applicationMode !== 'in_app';
-  const canDeleteSession = runtimeAvailable && Boolean(activeRuntimeContext?.sessionId);
+  const canDeleteSession = runtimeAvailable && !verifying && !activeRuntimeContext?.busy && Boolean(activeRuntimeContext?.sessionId);
   useStudioCommands({
     new: { enabled: commandsAvailable, execute: handleCreateTab },
     open: { enabled: commandsAvailable, execute: () => handleOpenCommand() },
@@ -1780,9 +1805,29 @@ export function StudioPage() {
         <div role="group" aria-label="Execution" className="ml-auto flex max-w-full items-center gap-2">
           {runtimeView && activeTabId && (
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="toolbar-status mr-2 capitalize" data-runtime-status={runtimeView.executionState} aria-live="polite">
+              {activeCenterView !== 'application' && undo?.tabId === activeTabId &&
+                <button className="inspector-button" onClick={undoDefaults}>Undo defaults</button>}
+              {activeCenterView === 'workspace' && activeExecution && submittedNodeIdentities &&
+                <button className="inspector-button" onClick={() => openDefaults()}>Review defaults</button>}
+              {verifying ? <button className="inspector-button" disabled={activeRuntimeContext?.busy}
+                onClick={() => void useRuntimeSessionStore.getState().refreshTab(activeTabId)}>
+                {activeRuntimeContext?.disconnected ? 'Disconnected · Retry' : 'Reconnecting…'}
+              </button> : <span className="toolbar-status mr-2 capitalize" data-runtime-status={runtimeView.executionState} aria-live="polite">
                 {runtimeView.executionState}
-              </span>
+              </span>}
+              {activeExecution && !submittedNodeIdentities && <>
+                <span role="status" className="text-xs text-amber-200">
+                  {activeRuntimeContext?.expired ? 'Control expired · Read only' : 'Read only'}
+                </span>
+                {activeRuntimeContext?.recovery &&
+                  <button className="inspector-button" disabled={activeRuntimeContext.busy || blockDetailsByType.size !== uniqueBlockTypes.length}
+                    title={'Verify the graph and restore control of ' + activeRuntimeContext.sessionId}
+                    onClick={() => void useRuntimeSessionStore.getState().restoreControl(activeTabId, () => {
+                      if (editorBoundTabIdRef.current !== activeTabId || pendingEditorLoadRef.current) return;
+                      const snapshot = useEditorStore.getState().getGraphSnapshot();
+                      return { nodes: snapshot.nodes, document: graphDocumentFromEditor(snapshot), catalog: blockDetailsByType };
+                    })}>Restore control</button>}
+              </>}
               <button
                 type="button"
                 onClick={() => executeStudioCommand('run')}
@@ -1935,7 +1980,8 @@ export function StudioPage() {
                   key={`${activeTabId}:${activeTab?.document.internalDocumentId}:${activeExecution}`}
                   panelEntries={renderedWorkspacePanelEntries}
                   draft={canDraft && activeTabId ? graphDraft(activeTabId) : undefined}
-                  transition={activeRuntimeContext?.disconnected ? 'Disconnected' : activeRuntimeContext?.busy ? 'Connecting…' : undefined}
+                  transition={activeRuntimeContext?.disconnected ? 'Disconnected' : activeRuntimeContext?.busy || verifying ? 'Connecting…' :
+                    activeExecution && !submittedNodeIdentities ? 'Monitoring only' : undefined}
                   layout={workspaceLayout}
                   executionState={runtimeView?.executionState}
                   onSaveConfig={(id, configVersion, config) => {
@@ -2003,7 +2049,9 @@ export function StudioPage() {
 
         <aside hidden={instrumentsOpen} className="min-h-0 overflow-hidden border-l border-border bg-panel">
           <div className={isRightPanelCollapsed ? 'hidden' : 'h-full'}>
-            <InspectorPanel portsByNode={portsByNode} onCollapse={() => setIsRightPanelCollapsed(true)} />
+            <OpenDefaults.Provider value={openDefaults}>
+              <InspectorPanel portsByNode={portsByNode} onCollapse={() => setIsRightPanelCollapsed(true)} />
+            </OpenDefaults.Provider>
           </div>
           {isRightPanelCollapsed ? (
             <div className="flex h-full justify-center pt-2">
@@ -2020,6 +2068,10 @@ export function StudioPage() {
       <BackendConsoleDrawer statusContent={desktopMenus ? (
         <DesktopStatusBarContent message={fileStatus} backendMode={config.backendMode} controlPlaneBaseUrl={config.controlPlaneBaseUrl} connectionStatus={connectionStatus} />
       ) : undefined} />
+      {review && review.tabId === activeTabId && review.execution === activeExecution && runtimeSessionId && (
+        <ReviewDefaults execution={activeExecution} sessionId={runtimeSessionId} catalog={blockDetailsByType}
+          block={review.block} close={closeReview} applied={applied} />
+      )}
       {renameDocument && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70" role="dialog" aria-modal="true" aria-label="Rename document">
           <form className="w-96 rounded border border-slate-700 bg-slate-900 p-4" onSubmit={(event) => { event.preventDefault(); applyRename(); }} onKeyDown={(event) => { if (event.key === 'Escape') setRenameDocument(null); }}>
