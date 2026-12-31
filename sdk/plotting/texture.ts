@@ -8,6 +8,7 @@ export interface Raster {
   range: Range;
   table: Uint32Array;
   changed: number;
+  windowX?: Range;
 }
 
 const vertex = `
@@ -24,12 +25,17 @@ uniform highp sampler2D intensity;
 uniform sampler2D palette;
 uniform vec2 bounds;
 uniform int first;
+uniform vec2 windowX;
 out vec4 color;
 void main() {
   ivec2 size = textureSize(intensity, 0);
   ivec2 pixel = ivec2(gl_FragCoord.xy);
   pixel.y = viewport.y - 1 - pixel.y;
   ivec2 cell = ((pixel * 2 + 1) * size) / (viewport * 2);
+  if (windowX.x != 0.0 || windowX.y != 1.0) {
+    float x = mix(windowX.x, windowX.y, gl_FragCoord.x / float(viewport.x));
+    cell.x = clamp(int(x * float(size.x)), 0, size.x - 1);
+  }
   cell.y = (first + cell.y) % size.y;
   float v = texelFetch(intensity, cell, 0).r;
   float unit = bounds.x == bounds.y ? 0.5 : (v - bounds.x) / (bounds.y - bounds.x);
@@ -40,6 +46,7 @@ void main() {
 export function texturePainter(gl: WebGL2RenderingContext): Painter<Raster> {
   const program = linkProgram(gl, vertex, fragment);
   const viewport = gl.getUniformLocation(program, 'viewport');
+  const crop = gl.getUniformLocation(program, 'windowX');
   const first = gl.getUniformLocation(program, 'first');
   const bounds = gl.getUniformLocation(program, 'bounds');
   const limit = gl.getParameter(gl.MAX_TEXTURE_SIZE);
@@ -66,7 +73,7 @@ export function texturePainter(gl: WebGL2RenderingContext): Painter<Raster> {
   let data: WebGLTexture | null = null;
   let width = 0, height = 0;
   return {
-    draw({ matrix, range, table, changed }, full) {
+    draw({ matrix, range, table, changed, windowX }, full) {
       const { columns, rows, values } = matrix;
       if (columns > limit || rows > limit) throw RangeError('Texture exceeds WebGL limits');
       if (table !== previous) {
@@ -87,6 +94,7 @@ export function texturePainter(gl: WebGL2RenderingContext): Painter<Raster> {
       });
       gl.uniform2i(viewport, gl.drawingBufferWidth, gl.drawingBufferHeight);
       gl.uniform1i(first, matrix.first);
+      gl.uniform2f(crop, windowX?.[0] ?? 0, windowX?.[1] ?? 1);
       gl.uniform2f(bounds, range[0], range[1]);
       gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
       gl.drawArrays(gl.TRIANGLES, 0, 3);

@@ -423,14 +423,14 @@ describe('shared waterfall row history', () => {
     expect(frames[1].waterfall).toBe(late[0].waterfall);
     expect(frames[0].waterfall?.history?.rows[0][0]).toBe(.25);
     await push(batch(12, 3, true, 4));
-    expect(frames[frames.length - 1]?.waterfall?.history).toMatchObject({ lost: 4, end: 12 });
+    expect(frames[frames.length - 1]?.waterfall?.history).toMatchObject({ lost: 4, end: 12, configResets: 0 });
     await push(batch(1, 1, true, 0, 2));
-    expect(frames[frames.length - 1]?.waterfall).toMatchObject({ validRows: 1, history: { epoch: 2 } });
+    expect(frames[frames.length - 1]?.waterfall).toMatchObject({ validRows: 1, history: { epoch: 2, configResets: 1, lost: 4 } });
     await push(batch(3, 1, false, 0, 2));
     expect(sockets[0].close).toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(500);
     expect(sockets).toHaveLength(2);
     await push(batch(7, 3, true, 0, 2));
-    expect(frames[frames.length - 1]?.waterfall?.history).toMatchObject({ reconnects: 1, end: 7 });
+    expect(frames[frames.length - 1]?.waterfall?.history).toMatchObject({ reconnects: 1, end: 7, configResets: 0, lost: 0 });
   });
 });

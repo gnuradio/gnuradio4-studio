@@ -52,7 +52,7 @@ export type WorkspacePanelViewModel = {
   bindingReason?: string;
 };
 
-type Mounted = ReturnType<typeof import('../application/plan-instruments').planInstruments>;
+type Mounted = ReturnType<typeof import('../application/plan-instruments').useInstrumentPlan>;
 
 export type WorkspaceViewProps = {
   design?: boolean;

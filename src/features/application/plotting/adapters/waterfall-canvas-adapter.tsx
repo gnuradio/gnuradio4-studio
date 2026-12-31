@@ -1,5 +1,7 @@
+import { FrequencyView } from '../frequency-view';
+import { constrain, type Span } from '../../coordination';
 import { waterfallHover, waterfallScale } from './waterfall-geometry';
-import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
+import { useContext, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import { createWaterfall, paletteGradient, type Palette } from '../../../../../sdk/plotting/waterfall-entry';
 import type { PlotAdapterProps, PlotImageFrame } from '../model/types';
 
@@ -25,6 +27,15 @@ function formatValue(value: number): string {
 }
 
 export function WaterfallCanvasAdapter({ spec, frame, width, height }: PlotAdapterProps) {
+  const frequency = useContext(FrequencyView);
+  const live = useRef(frequency);
+  live.current = frequency;
+  const { view, grid, cursor } = frequency ?? {};
+  const extent = grid ? grid.max - grid.min : 1;
+  const left = view && grid ? Math.max(0, (view.min - grid.min) / extent) : 0;
+  const right = view && grid ? Math.min(1, (view.max - grid.min) / extent) : 1;
+  const marker = view && cursor !== undefined ? (cursor - view.min) / (view.max - view.min) : -1;
+  const pan = useRef<{ id: number; start: number; view: Span }>();
   const applied = useRef<PlotImageFrame['history']>();
   const host = useRef<HTMLDivElement>(null);
   const plot = useRef<ReturnType<typeof createWaterfall>>();
@@ -83,16 +94,47 @@ export function WaterfallCanvasAdapter({ spec, frame, width, height }: PlotAdapt
     applied.current = history;
   }, [image, palette]);
 
+  useLayoutEffect(() => {
+    plot.current?.setWindowX(left, right);
+  }, [palette, left, right]);
+
+  const navigable = !!view;
+  useLayoutEffect(() => {
+    const element = host.current;
+    if (!element || !navigable) return;
+    const wheel = (event: WheelEvent) => {
+      const frequency = live.current;
+      const view = frequency?.view;
+      if (!view) return;
+      event.preventDefault();
+      const rect = element.getBoundingClientRect();
+      const anchor = view.min + (event.clientX - rect.left) / rect.width * (view.max - view.min);
+      const factor = event.deltaY < 0 ? .82 : 1.22;
+      frequency.zoom({ min: anchor + (view.min - anchor) * factor, max: anchor + (view.max - anchor) * factor });
+    };
+    element.addEventListener('wheel', wheel, { passive: false });
+    return () => element.removeEventListener('wheel', wheel);
+  }, [navigable]);
+
   function onPointerMove(event: PointerEvent<HTMLDivElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
     if (rect.width > 0 && rect.height > 0) {
-      setPointer({ x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height });
+      const x = (event.clientX - rect.left) / rect.width;
+      const drag = pan.current;
+      let active = view;
+      if (grid && drag && drag.id === event.pointerId && event.currentTarget.hasPointerCapture(drag.id)) {
+        const shift = (drag.start - event.clientX) / rect.width * (drag.view.max - drag.view.min);
+        active = constrain({ min: drag.view.min + shift, max: drag.view.max + shift }, grid);
+        frequency?.zoom(active);
+      }
+      if (active) frequency?.point(active.min + x * (active.max - active.min));
+      setPointer({ x, y: (event.clientY - rect.top) / rect.height });
     }
   }
 
   // Read the same immutable snapshot being rendered, including its exact bin centers.
-  const hover = image && pointer ? waterfallHover(image, pointer.x, pointer.y) : null;
-  const ticks = image && waterfallScale(image);
+  const hover = image && pointer ? waterfallHover(image, left + pointer.x * (right - left), pointer.y) : null;
+  const ticks = view && (frequency?.group || left > 0 || right < 1) ? { start: view.min.toFixed(2), end: view.max.toFixed(2), label: 'Hz' } : image && waterfallScale(image);
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col px-2 pb-1 text-xs tabular-nums">
       <div className="flex shrink-0 flex-wrap justify-between gap-1">
@@ -101,15 +143,31 @@ export function WaterfallCanvasAdapter({ spec, frame, width, height }: PlotAdapt
       <div className="relative min-h-0 flex-1">
         <div ref={host} className="h-full w-full bg-slate-800 [&>canvas]:!h-full [&>canvas]:!w-full"
           tabIndex={0} aria-label="Waterfall. Arrow keys inspect bins and rows."
+          data-window-start={left} data-window-end={right}
+          title={view ? 'Wheel to zoom · Shift-drag to pan · Double-click to reset' : undefined}
           onKeyDown={event => {
             if (!image || !event.key.startsWith('Arrow')) return;
             event.preventDefault();
             event.stopPropagation();
-            const column = (hover?.column ?? 0) + Number(event.key === 'ArrowRight') - Number(event.key === 'ArrowLeft');
+            const column = (hover?.column ?? Math.floor(left * image.width)) + Number(event.key === 'ArrowRight') - Number(event.key === 'ArrowLeft');
             const row = (hover?.row ?? image.height - 1) + Number(event.key === 'ArrowDown') - Number(event.key === 'ArrowUp');
-            setPointer({ x: (column + .5) / image.width, y: (row + .5) / image.height });
+            const bin = Math.max(0, Math.min(image.width - 1, column));
+            const x = ((bin + .5) / image.width - left) / (right - left);
+            if (x < 0 || x > 1) return;
+            setPointer({ x, y: (row + .5) / image.height });
+            frequency?.point(image.xAxis?.[bin]);
           }}
-          onPointerMove={onPointerMove} onPointerLeave={() => setPointer(null)} />
+          onDoubleClick={() => frequency?.zoom()}
+          onPointerDown={event => {
+            if (!view || !(event.button === 1 || (event.button === 0 && event.shiftKey))) return;
+            event.preventDefault();
+            event.currentTarget.setPointerCapture(event.pointerId);
+            pan.current = { start: event.clientX, id: event.pointerId, view };
+          }}
+          onLostPointerCapture={() => { pan.current = undefined; }}
+          onPointerMove={onPointerMove} onPointerLeave={() => { setPointer(null); frequency?.point(); }} />
+        {marker >= 0 && marker <= 1 && <div className="pointer-events-none absolute inset-y-0 z-10 border-l border-amber-300"
+          style={{ left: marker * 100 + '%' }} />}
         {image && image.validRows !== undefined && image.validRows < image.height &&
           <div className="pointer-events-none absolute inset-x-0 top-0 grid place-items-center overflow-hidden bg-slate-800 text-slate-200"
             style={{ height: (1 - image.validRows / image.height) * 100 + '%' }}>{image.validRows ? 'Collecting' : 'No observations'} · {image.validRows} / {image.height} rows</div>}

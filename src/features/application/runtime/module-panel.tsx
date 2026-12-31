@@ -1,3 +1,6 @@
+import { createPortal } from 'react-dom';
+import { InstrumentTools } from '../../../components/instrument-pane';
+import { LinkContext, type Coordination } from '../coordination';
 import { parameterChoices } from '../../block-properties/parameter-presentation';
 import { runtimeWriteRestriction } from '../../inspector/runtime-settings-model';
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -15,6 +18,7 @@ import type { ExtensionBinding, ExtensionContext, ExtensionModule } from '../../
 import type { PanelPlan } from '../panel-plan';
 import type { ExpressionBinding } from '../../variables/model/types';
 import { extensionControl } from './extension-controls';
+import { cellReceiver } from './cell-receiver';
 import { snapshots } from './snapshot-hub';
 import { validateModuleConfig } from './module-config';
 import { loadVerifiedModule } from './verified-module';
@@ -35,7 +39,7 @@ type Props = {
   execution?: PanelState['execution'];
   save?: (id: string, version: number, values: Values) => void;
 };
-type Subscription = { source?: StreamSource; wire: Props['wire']; consume: (frame: Frame) => void | Promise<void>; release?: () => void };
+type Subscription = { connected?: boolean; source?: StreamSource; wire: Props['wire']; consume: (frame: Frame) => void | Promise<void>; release?: () => void };
 
 export function ModulePanel(props: Props) {
   const { entry, view, details, wire } = props;
@@ -44,6 +48,10 @@ export function ModulePanel(props: Props) {
   const root = useRef<HTMLDivElement>(null);
   const controller = useRef<{ update(): void }>();
   const latest = useRef(props);
+  const links = useContext(LinkContext);
+  const tools = useContext(InstrumentTools);
+  const [cellPeers, setCellPeers] = useState<number>();
+  const linkRef = useRef(links);
   const theme = useTheme();
   const appearance = { id: theme.id, surface: theme.tokens['app.surface'], text: theme.tokens['app.text'], accent: theme.tokens['app.accent'] };
   const currentTheme = useRef(appearance);
@@ -54,6 +62,7 @@ export function ModulePanel(props: Props) {
   const [error, setError] = useState<string>();
   useLayoutEffect(() => {
     latest.current = props;
+    linkRef.current = links;
     currentTheme.current = appearance;
     detachedRef.current = detached;
     controller.current?.update();
@@ -101,7 +110,11 @@ export function ModulePanel(props: Props) {
 
     const ticker = setInterval(refreshStatus, 1000);
 
+    let selection: ReturnType<Coordination['selection']> | undefined;
+    let syncSelection: (() => void) | undefined;
     function destroy() {
+      selection?.leave();
+      selection = undefined;
       clearInterval(ticker);
       if (lifetime.signal.aborted) return;
       lifetime.abort();
@@ -128,11 +141,17 @@ export function ModulePanel(props: Props) {
       if (!visible || !source) {
         subscription.release?.();
         subscription.release = undefined;
+        subscription.connected = false;
         return;
       }
       if (subscription.release) return;
       subscription.release = snapshots.subscribe(source, {
         status(state, message) {
+          const open = state === 'open';
+          if (subscription.connected !== open) {
+            subscription.connected = open;
+            if (syncSelection) queueMicrotask(update);
+          }
           if (connection === state && connectionReason === message) return;
           connectionReason = message;
           connection = state;
@@ -187,6 +206,7 @@ export function ModulePanel(props: Props) {
         // Graph observations still run on each host commit. Only deliver
         // presentation changes to the renderer, including pixel density.
         const next = readState();
+        syncSelection?.();
         if (previous && previous.size.width === next.size.width && previous.size.height === next.size.height &&
             previous.size.pixelRatio === next.size.pixelRatio && previous.visible === next.visible &&
             previous.execution === next.execution && previous.connection === next.connection &&
@@ -282,7 +302,10 @@ export function ModulePanel(props: Props) {
               subscriptions.add(subscription);
               sync(subscription);
               return () => {
-                if (subscriptions.delete(subscription)) subscription.release?.();
+                if (subscriptions.delete(subscription)) {
+                  subscription.release?.();
+                  if (syncSelection) queueMicrotask(update);
+                }
               };
             },
           };
@@ -327,6 +350,41 @@ export function ModulePanel(props: Props) {
       }
       return {
         signal, panelId: panel.id, extensionId: definition.key,
+        coordinateCells(name, space, columns, rows, receive) {
+          signal.throwIfAborted();
+          const target = targets[name];
+          if (syncSelection || target?.kind !== 'measurement') throw Error('Expected one cell measurement.');
+          const stream = target.source;
+          setCellPeers(0);
+          // Connection in PanelState aggregates all bindings. An open
+          // sibling must never keep this particular selection alive.
+          const active = () => visible && !!stream && !stream.legacy &&
+            Array.from(subscriptions).some(s => s.source === stream && s.connected);
+          const receiver = cellReceiver(receive, fail);
+          let joined: string | undefined;
+          syncSelection = () => {
+            const link = linkRef.current;
+            const group = active() ? link?.group : undefined;
+            if (joined === group) return;
+            selection?.leave();
+            selection = undefined;
+            if (joined) {
+              setCellPeers(0);
+              receiver.deliver(undefined);
+            }
+            joined = group;
+            if (link && group && stream) {
+              selection = link.links.selection(group, stream.execution, JSON.stringify([stream.nodeId, stream.streamId, stream.format]),
+                space, columns, rows, cell => {
+                  if (signal.aborted) return;
+                  receiver.deliver(cell);
+                }, setCellPeers);
+            }
+          };
+          return (column, row) => {
+            if (!signal.aborted && active() && !receiver.delivering()) selection?.select(column, row);
+          };
+        },
         async writePatch(values) {
           signal.throwIfAborted();
           const patch: RuntimeSettingsObject = Object.create(null);
@@ -403,11 +461,15 @@ export function ModulePanel(props: Props) {
     // The common panel host keys this subtree by binding, module and source.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const badge = links?.group && <span className="truncate px-2 text-xs" data-cell-peers={cellPeers}>
+    {cellPeers ? '↔ ' + links.group + ' · Linked cells' : cellPeers === 0 ? '◇ ' + links.group + ' · Waiting for peer' : 'Cell linking unavailable'}
+  </span>;
   return error
     ? <div role="status" className="p-2 break-words">Visualization failed. {error}
         <details><summary>{view.bindingId}</summary>Check the installed module, review changes before approval and reload Studio.</details>
       </div>
     : <div className="flex h-full min-h-0 flex-col">
+        {badge && (tools ? createPortal(badge, tools) : badge)}
         {(status || notice) && <div role="status" className="max-h-16 overflow-auto break-words text-xs">{[status, notice].filter(Boolean).join(' · ')}</div>}
         <div ref={root} className="min-h-0 w-full flex-1 overflow-auto" />
       </div>;

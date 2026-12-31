@@ -139,6 +139,7 @@ export function duplicateInstrument(panel: StudioPanelSpec, all: StudioPanelSpec
   let index = 2;
   while (all.some(p => p.title === copy.title)) copy.title = base + ' ' + index++;
   copy.visible = true;
+  if (copy.kind !== 'control') delete copy.linkGroup;
   copy.previewOnCanvas = false;
   if (copy.kind === 'control') {
     const used = all.flatMap(item => item.kind === 'control' ? item.widgets : []);

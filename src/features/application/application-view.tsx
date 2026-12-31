@@ -9,7 +9,7 @@ import type { StudioLayoutNode } from '../graph-document/model/studio-workspace'
 import { workspaceDockedLayout } from '../workspace/model/layout';
 import { Freeform } from '../workspace/freeform';
 import type { InstrumentWorkspace } from '../graph-document/model/studio-workspace';
-import { planInstruments } from './plan-instruments';
+import { useInstrumentPlan } from './plan-instruments';
 import type { WorkspacePanelViewModel } from '../workspace/workspace-view';
 import type { ExpressionBinding } from '../variables/model/types';
 
@@ -28,7 +28,7 @@ export function ApplicationView({ board, panelEntries, layout: originalLayout, m
 }) {
   const placed = new Set(board?.placements.filter(p => !p.hidden).map(p => p.panelId));
   const visibleEntries = panelEntries.filter(({ panel }) => board ? placed.has(panel.id) : panel.visible);
-  const { slots: instruments, views } = useInstrumentSurfaces(planInstruments(visibleEntries, runtime), () => {});
+  const { slots: instruments, views } = useInstrumentSurfaces(useInstrumentPlan(visibleEntries, runtime), () => {});
   const layout = board?.mode === 'docked' ? workspaceDockedLayout(board, originalLayout) : originalLayout;
   if (board && board.mode !== 'docked') return <>{views}<Freeform fit={fit} key={board.id} board={board} move={move} design={false} instruments={instruments}
     select={() => {}} /></>;

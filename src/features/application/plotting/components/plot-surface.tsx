@@ -1,3 +1,4 @@
+import { FrequencyView, useFrequencyView } from '../frequency-view';
 import { createPortal } from 'react-dom';
 import { InstrumentTools } from '../../../../components/instrument-pane';
 import { useContext, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
@@ -190,7 +191,8 @@ export function PlotSurface({
   });
   const statusText =
     frame.meta?.errorMessage ?? frame.meta?.statusMessage ?? (visibleState === 'loading' ? 'Connecting live source...' : null);
-  const navigation = spec.kind !== 'waterfall' && showAdapter;
+  const frequency = useFrequencyView(spec, frame, binding);
+  const navigation = (spec.kind !== 'waterfall' || !!frequency.grid) && showAdapter;
   const fixedAspect = spec.equalAspect && frame.meta?.xyRenderMode === 'scatter';
   const message = visibleState === 'too-small' ? 'Enlarge panel to plot' :
     statusText || (visibleState === 'loading' ? 'Connecting…' : 'Waiting for measurements…');
@@ -224,6 +226,7 @@ export function PlotSurface({
   };
 
   const resetView = () => {
+    frequency.zoom();
     onViewReset?.();
     setContextMenu(null);
   };
@@ -232,6 +235,13 @@ export function PlotSurface({
   const toolbar = (
     <div className="plot-toolbar flex h-6 shrink-0 items-center gap-1 px-1 text-xs">
       {!tools && <span className="min-w-0 flex-1 truncate font-semibold" title={spec.title}>{spec.title}</span>}
+      {frequency.group && <span className="truncate font-medium tabular-nums"
+        data-frequency-group={frequency.group} data-peers={frequency.peers}
+        data-min={frequency.view?.min} data-max={frequency.view?.max} data-hz={frequency.cursor}
+        title="Matching frequency grids share X only. Wheel to zoom, Shift-drag to pan, double-click to reset.">
+        {frequency.peers ? '↔' : '◇'} {frequency.group} · {frequency.cursor !== undefined
+          ? frequency.cursor.toFixed(2) + ' Hz' : frequency.peers ? 'Linked Hz' : frequency.grid ? 'Waiting for peer' : 'No matching axis'}
+      </span>}
       <span role="status">{isPaused ? 'Paused' : stale ? 'Stale' : ''}</span>
       <button type="button" className="px-1 hover:underline" aria-expanded={!diagnosticsCollapsed}
         aria-label={diagnosticsCollapsed ? 'Expand diagnostics' : 'Collapse diagnostics'}
@@ -250,14 +260,14 @@ export function PlotSurface({
       {tools ? createPortal(toolbar, tools) : toolbar}
       <div ref={hostRef} className="relative min-h-0 flex-1">
       {showAdapter ? (
-        <PlotAdapterSwitch
+        <FrequencyView.Provider value={frequency}><PlotAdapterSwitch
           spec={spec}
           frame={frame}
           width={size.width}
           height={size.height}
           axisMode={axisMode}
           viewResetKey={viewResetKey}
-        />
+        /></FrequencyView.Provider>
       ) : null}
       {!showAdapter && <div role="status" className="absolute inset-0 grid place-items-center overflow-auto break-words p-2 text-center text-sm">
         {message}
@@ -292,7 +302,7 @@ export function PlotSurface({
               <span className="text-xs text-slate-500">Home</span>
             </button>
           ) : null}
-          {navigation && !fixedAspect && onAxisModeChange ? (
+          {navigation && spec.kind !== 'waterfall' && !fixedAspect && onAxisModeChange ? (
             <div className="my-1 border-t border-slate-800 pt-1" role="group" aria-label="Navigation axes">
               {(['x', 'y', 'xy'] as const).map((mode) => (
                 <button
@@ -317,6 +327,8 @@ export function PlotSurface({
           {rateLabel && <p>{rateLabel}</p>}
           {age !== undefined && <p>Last valid receipt {age.toFixed(1)} s ago</p>}
           {frame.meta?.received !== undefined && <p>Received {frame.meta.received} · local replacements {frame.meta.replacements}</p>}
+          {frame.image?.history && <p>Native evictions {frame.image.history.lost} · reconnects {frame.image.history.reconnects}
+            {' · '}configuration resets {frame.image.history.configResets}</p>}
           {frame.meta?.sequenceDelta !== undefined && <p>Producer sequence Δ {frame.meta.sequenceDelta} (includes publication pacing)</p>}
           {spec.phosphor && <p>Persistence · {spec.phosphor.colorMap} · {spec.phosphor.decayMs} ms</p>}
           {endpointLabel && <p title={binding?.endpoint}>{endpointLabel}</p>}

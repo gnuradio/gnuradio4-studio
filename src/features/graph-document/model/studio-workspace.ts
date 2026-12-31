@@ -81,6 +81,7 @@ export type SavedPanelBinding =
   | { kind: 'variable'; variableId: string };
 
 export type StudioDataPanelSpec = {
+  linkGroup?: string;
   bindings?: Record<string, SavedPanelBinding>;
   id: string;
   nodeId: string;

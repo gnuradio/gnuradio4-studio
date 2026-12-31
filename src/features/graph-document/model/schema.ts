@@ -94,6 +94,7 @@ const studioDataPanelSpecSchema = z.object({
     z.object({ kind: z.literal('variable'), variableId: z.string().min(1) }).strict(),
   ])).refine(rows => Object.keys(rows).length <= 32).optional(),
   kind: dataPanelKind,
+  linkGroup: z.string().regex(/^[A-H]$/).optional(),
   title: z.string().optional(),
   visible: z.boolean(),
   previewOnCanvas: z.boolean().default(false),

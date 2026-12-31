@@ -73,6 +73,14 @@ export interface MeasurementBinding {
 export type ExtensionBinding = ControlBinding | MeasurementBinding;
 
 export interface ExtensionContext {
+  /** Private preview. One zero-based cell location per named measurement panel.
+   * Same source, execution, authored group, versioned space and dimensions only.
+   * Apply incoming locations locally. Call the returned function only on user input.
+   * Return any asynchronous work. Publication from this mount is suppressed until
+   * pending callbacks settle. Do not schedule independent echoes.
+   * Undefined clears the shared highlight on disconnection or unlink. */
+  coordinateCells?(binding: string, space: string, columns: number, rows: number,
+    receive: (cell?: Readonly<{ column: number; row: number }>) => void): (column: number, row: number) => void;
   readonly panelId: string;
   readonly extensionId: string;
   readonly signal: AbortSignal;

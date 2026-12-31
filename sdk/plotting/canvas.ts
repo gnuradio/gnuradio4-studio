@@ -30,8 +30,8 @@ export function canvasRaster(canvas: HTMLCanvasElement) {
   let target: Uint32Array;
   let pixels: Uint32Array | undefined;
   let indices: Uint32Array;
-  let previousColumns = 0;
-  return (matrix: Matrix, range: Range, table: Uint32Array, changed: number) => {
+  let previousColumns = 0, left = 0, right = 1;
+  return (matrix: Matrix, range: Range, table: Uint32Array, changed: number, [start, end]: Range = [0, 1]) => {
     const { columns, rows, first, values } = matrix;
     const { width, height } = canvas;
     if (!image || image.width !== width || image.height !== height) {
@@ -40,8 +40,11 @@ export function canvasRaster(canvas: HTMLCanvasElement) {
     }
     // drawImage rounds ties differently across browsers, especially at the
     // ring seam. Map pixel centers to half-open bins like the GPU and hover.
-    if (!indices || indices.length !== width || previousColumns !== columns) {
-      indices = Uint32Array.from({ length: width }, (_, x) => Math.floor((x + .5) * columns / width));
+    if (!indices || indices.length !== width || previousColumns !== columns || left !== start || right !== end) {
+      left = start;
+      right = end;
+      indices = Uint32Array.from({ length: width }, (_, x) =>
+        Math.min(columns - 1, Math.floor(left * columns + (x + .5) * columns * (right - left) / width)));
       previousColumns = columns;
     }
     // Cache small rasters for incremental row uploads. For large inputs only

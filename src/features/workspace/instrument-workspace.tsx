@@ -6,7 +6,7 @@ import { DesignGraph } from '../control-panels/design-graph';
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { useEditorStore } from '../graph-editor/store/editorStore';
 import { allocateWorkspaceId, hasOverlap, type InstrumentWorkspace, type InstrumentWorkspaces, type WorkspaceMode, type StudioLayoutSpec, type Placement, type StudioPanelSpec } from '../graph-document/model/studio-workspace';
-import { planInstruments } from '../application/plan-instruments';
+import { useInstrumentPlan } from '../application/plan-instruments';
 import type { ApplicationViewProps } from '../application/application-view';
 import { EditBindings, InstrumentLibrary, libraryDragType, type LibraryProps } from './instrument-library';
 import { WorkspaceView } from './workspace-view';
@@ -31,7 +31,7 @@ type Props = Omit<ApplicationViewProps, 'board'> & {
   transition?: string;
   library?: LibraryProps;
   editPlot(id: string): void;
-  editControls?: Parameters<typeof planInstruments>[1]['editControls'];
+  editControls?: Parameters<typeof useInstrumentPlan>[1]['editControls'];
   renameControlPanel(id: string, title: string): void;
 };
 
@@ -336,7 +336,7 @@ export function Instruments({ draft, transition, design, presentation, library, 
     choose({ key: 'append-panel' });
   }
   const { editControls } = runtime;
-  const instruments = planInstruments(visible, {
+  const instruments = useInstrumentPlan(visible, {
     ...runtime,
     editControls: editControls && library ? id => ({
       ...editControls(id), onAddControls: () => addControls(id),
@@ -448,6 +448,23 @@ export function Instruments({ draft, transition, design, presentation, library, 
                 <button className="instrument-danger" onClick={() => request('delete-' + active.id)}>Delete from document…</button>
               </>}
             </div>
+            {design && active.kind !== 'control' && (active.linkGroup ||
+              ['builtin.spectrum', 'builtin.waterfall'].includes(active.visualizationId) ||
+              Object.values(active.bindings ?? {}).some(b => b.kind === 'measurement')) &&
+              <label className="block text-xs">
+                {active.bindings ? 'Selection group' : 'Frequency group'}
+                <select className="ml-2 rounded border bg-panel p-1" aria-label="Link group" value={active.linkGroup ?? ''}
+                  onChange={event => setPanels(panels.map(p => p === active ?
+                    { ...p, linkGroup: event.target.value || undefined } : p))}>
+                  <option value="">Independent</option>
+                  {Array.from('ABCDEFGH', group => <option key={group}>{group}</option>)}
+                </select>
+                <span className="block mt-1">{active.bindings
+                  ? 'Shares cells with supporting views of the same source and grid.'
+                  : 'Shares horizontal zoom and cursor on matching frequency grids in Hz.'}</span>
+                {active.linkGroup && <span className="block mt-1">Group {active.linkGroup} · {
+                  panels.filter(p => p.kind !== 'control' && p.linkGroup === active.linkGroup).map(label).join(', ')}</span>}
+              </label>}
             {design && <p className="text-xs break-words">
               {activeTabs > 1 && 'Configuration shared across ' + activeTabs + ' tabs. '}
               Copies share settings, with independent views.

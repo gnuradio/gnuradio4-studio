@@ -1,7 +1,9 @@
-import { applyDataUpdateScales, applyExplicitScales } from './series-extent';
+import { constrain } from '../../coordination';
+import { FrequencyView } from '../frequency-view';
+import { applyDataUpdateScales, applyExplicitScales, seriesExtent } from './series-extent';
 import { useTheme } from '../../../themes/theme-store';
 import { canvasUiFont } from '../../../../styles/typography';
-import { useEffect, useMemo, useRef } from 'react';
+import { useContext, useEffect, useMemo, useRef } from 'react';
 import type uPlot from 'uplot';
 import { createLinePlot, createScatterPlot, createPhosphorPlot, type UPlotSeriesPlot } from '../../../../../sdk/plotting';
 import 'uplot/dist/uPlot.min.css';
@@ -156,6 +158,10 @@ function updateZoomSelectionElement(
 
 export function TimeseriesUplotAdapter({ spec, frame, width, height, axisMode = 'x', viewResetKey = 0 }: PlotAdapterProps) {
   const theme = useTheme();
+  const frequency = useContext(FrequencyView);
+  const link = useRef(frequency);
+  link.current = frequency;
+  const marker = useRef<HTMLDivElement>();
   const minWidth = 180;
   const minHeight = 120;
   const canRender = width >= minWidth && height >= minHeight;
@@ -256,7 +262,9 @@ export function TimeseriesUplotAdapter({ spec, frame, width, height, axisMode = 
         show: showLegend,
       },
       series: [{ label: xMode === 'frequency' ? 'Hz' : xLabel || axisName || 'X' }, ...seriesOptions.slice(1)],
-      scales: buildTimeseriesScaleOptions(xMode),
+      // uPlot otherwise autoscales Y whenever X changes, even with an
+      // authored fixed vertical range. A shared X must respect local Y.
+      scales: { ...buildTimeseriesScaleOptions(xMode), y: { auto: xMode !== 'frequency' || ranges.current.yRange?.auto !== false } },
       axes: [
         {
           font: canvasUiFont(), labelFont: canvasUiFont('medium'),
@@ -282,6 +290,12 @@ export function TimeseriesUplotAdapter({ spec, frame, width, height, axisMode = 
       ],
       hooks: {
         draw: [chart => {
+          if (link.current?.view) {
+            chart.over.dataset.xMin = String(chart.scales.x.min);
+            chart.over.dataset.xMax = String(chart.scales.x.max);
+            chart.over.dataset.yMin = String(chart.scales.y.min);
+            chart.over.dataset.yMax = String(chart.scales.y.max);
+          }
           if (overlayRef.current) renderTagOverlay(chart, overlayRef.current, tagMarkersRef.current, maxLabelsRef.current);
         }],
       },
@@ -305,6 +319,17 @@ export function TimeseriesUplotAdapter({ spec, frame, width, height, axisMode = 
       ? createScatterPlot(mount, options, { color: resolvedPalette[0], size: frame.meta.xyPointSize, alpha: frame.meta.xyPointAlpha })
       : createLinePlot(mount, options);
     const chart = plot.chart;
+    const line = host.ownerDocument.createElement('div');
+    line.className = 'pointer-events-none absolute inset-y-0 z-10 border-l border-amber-300';
+    line.hidden = true;
+    marker.current = line;
+    chart.over.append(line);
+    const point = (event: PointerEvent) => {
+      if (link.current?.view) link.current.point(chart.posToVal(event.clientX - chart.over.getBoundingClientRect().left, 'x'));
+    };
+    const clearPoint = () => link.current?.point();
+    chart.over.addEventListener('pointermove', point);
+    chart.over.addEventListener('pointerleave', clearPoint);
     const legend = chart.root.querySelector<HTMLElement>('.u-legend');
     if (legend) {
       legend.style.height = (legendHeight - 1) + 'px';
@@ -318,6 +343,7 @@ export function TimeseriesUplotAdapter({ spec, frame, width, height, axisMode = 
         event.preventDefault();
         event.stopPropagation();
         cursor = clamp(cursor + (event.key === 'ArrowLeft' ? -1 : 1), 0, x.length - 1);
+        link.current?.point(x[cursor]);
         chart.setCursor({ left: chart.valToPos(x[cursor], 'x'), top: chart.valToPos(y[cursor] ?? 0, 'y') });
       };
     }
@@ -328,11 +354,18 @@ export function TimeseriesUplotAdapter({ spec, frame, width, height, axisMode = 
         renderTagOverlay(chart, overlayRef.current, tagMarkersRef.current, maxLabelsRef.current);
       }
     };
+    const shareX = (ranges: ViewRanges) => {
+      if (ranges.x && link.current?.grid) {
+        link.current.zoom(ranges.x);
+        ranges.x = constrain(ranges.x, link.current.grid);
+      }
+    };
     const applyCustomView = (deriveRanges: () => ViewRanges) => {
       let ranges = deriveRanges();
       if (equal && ranges.x && ranges.y) {
         ranges = equalUnits(ranges.x, ranges.y, chart.bbox.width, chart.bbox.height);
       }
+      shareX(ranges);
       if (hasViewRanges(ranges)) {
         customViewRangesRef.current = {
           ...customViewRangesRef.current,
@@ -392,6 +425,7 @@ export function TimeseriesUplotAdapter({ spec, frame, width, height, axisMode = 
         position.height,
         axisModeRef.current,
       );
+      shareX(ranges);
       if (!hasViewRanges(ranges)) {
         return;
       }
@@ -450,6 +484,7 @@ export function TimeseriesUplotAdapter({ spec, frame, width, height, axisMode = 
       }
       event.preventDefault();
       if (dragGesture.kind === 'pan') {
+        if (dragGesture.ranges.x && includesAxis(axisModeRef.current, 'x')) link.current?.zoom(dragGesture.ranges.x);
         customViewRangesRef.current = dragGesture.previousCustomView;
         applyViewRanges(chart, dragGesture.ranges);
         renderCurrentTags();
@@ -493,9 +528,11 @@ export function TimeseriesUplotAdapter({ spec, frame, width, height, axisMode = 
     chart.over.addEventListener('auxclick', preventMiddleClick);
 
     chart.root.addEventListener('dblclick', () => {
-      customViewRangesRef.current = {};
+      link.current?.zoom();
+      customViewRangesRef.current = link.current?.view ? { x: link.current.view } : {};
       plot.setData(alignedDataRef.current, true);
       applyDataUpdateScales(chart, alignedDataRef.current, ranges.current);
+      applyViewRanges(chart, customViewRangesRef.current);
       if (overlayRef.current) {
         renderTagOverlay(chart, overlayRef.current, tagMarkersRef.current, maxLabelsRef.current);
       }
@@ -508,6 +545,9 @@ export function TimeseriesUplotAdapter({ spec, frame, width, height, axisMode = 
       chart.over.removeEventListener('mousedown', handleMouseDown);
       chart.over.removeEventListener('auxclick', preventMiddleClick);
       removeDragListeners();
+      chart.over.removeEventListener('pointermove', point);
+      chart.over.removeEventListener('pointerleave', clearPoint);
+      marker.current = undefined;
       selectionElement.remove();
       mount.remove();
       plotRef.current?.destroy();
@@ -560,6 +600,10 @@ export function TimeseriesUplotAdapter({ spec, frame, width, height, axisMode = 
     );
     plotRef.current.setData(alignedData, shouldAutoscale);
     if (hasViewRanges(customViewRangesRef.current)) {
+      if (link.current?.view && !customViewRangesRef.current.y && ranges.current.yRange?.auto !== false) {
+        const y = seriesExtent(alignedData.slice(1));
+        if (y) plotRef.current.chart.setScale('y', y);
+      }
       applyViewRanges(plotRef.current.chart, customViewRangesRef.current);
     } else if (!shouldAutoscale) {
       applyDataUpdateScales(plotRef.current.chart, alignedData, ranges.current);
@@ -574,7 +618,7 @@ export function TimeseriesUplotAdapter({ spec, frame, width, height, axisMode = 
     if (!plotRef.current) {
       return;
     }
-    customViewRangesRef.current = {};
+    customViewRangesRef.current = link.current?.view ? { x: link.current.view } : {};
     plotRef.current.setData(alignedDataRef.current, true);
     applyDataUpdateScales(plotRef.current.chart, alignedDataRef.current, ranges.current);
     if (overlayRef.current) {
@@ -593,6 +637,30 @@ export function TimeseriesUplotAdapter({ spec, frame, width, height, axisMode = 
         chart.bbox.width, chart.bbox.height));
     });
   }, [alignedData, equal, width, height, rangeKey, viewResetKey]);
+
+  const sharedView = frequency?.view;
+  const wasLinked = useRef(false);
+  useEffect(() => {
+    const chart = plotRef.current?.chart;
+    if (!chart) return;
+    if (sharedView) {
+      customViewRangesRef.current.x = sharedView;
+      applyViewRanges(chart, customViewRangesRef.current);
+    } else if (wasLinked.current) {
+      delete customViewRangesRef.current.x;
+      applyDataUpdateScales(chart, alignedDataRef.current, ranges.current);
+      applyViewRanges(chart, customViewRangesRef.current);
+    }
+    wasLinked.current = !!sharedView;
+  }, [sharedView, theme, canRender, seriesOptions, rangeKey, viewResetKey, showLegend, xLabel, yLabel, axisName, axisUnit, signalName, signalUnit]);
+
+  useEffect(() => {
+    if (!marker.current) return;
+    const hz = frequency?.cursor;
+    const position = sharedView && hz !== undefined ? (hz - sharedView.min) / (sharedView.max - sharedView.min) : -1;
+    marker.current.hidden = position < 0 || position > 1;
+    marker.current.style.left = position * 100 + '%';
+  });
 
   return (
     <div className="relative h-full min-h-0 w-full overflow-hidden bg-slate-950">

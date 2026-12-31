@@ -49,6 +49,7 @@ export function reduceRows(previous: PlotImageFrame | undefined, data: ArrayBuff
     validRows: rows.length, timeSpan: height * rowSeconds, axisName: 'Frequency', axisUnit: 'Hz', signalUnit,
     xAxis,
     history: { rows, generation: reset ? {} : old!.generation, end, epoch, fft, averages, reconnects,
+      configResets: (old?.configResets ?? 0) + Number(!!old && reset && old.epoch !== epoch),
       lost: (old?.lost ?? 0) + lost },
   };
 }

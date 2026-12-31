@@ -2,9 +2,9 @@ import { useLayoutEffect, useState } from 'react';
 import { InstrumentSlot, type Surface } from './instrument-slot';
 import { createPortal } from 'react-dom';
 import { InstrumentTools } from '../../components/instrument-pane';
-import type { planInstruments } from '../application/plan-instruments';
+import type { useInstrumentPlan } from '../application/plan-instruments';
 
-type Instruments = ReturnType<typeof planInstruments>;
+type Instruments = ReturnType<typeof useInstrumentPlan>;
 // Reparent only DOM containers when a split changes its shape. The portal
 // stays keyed by panel, so views, gestures and subscriptions keep their
 // lifetimes. A detached window deliberately owns a separate mount.
