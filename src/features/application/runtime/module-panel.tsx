@@ -461,8 +461,9 @@ export function ModulePanel(props: Props) {
     // The common panel host keys this subtree by binding, module and source.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const badge = links?.group && <span className="truncate px-2 text-xs" data-cell-peers={cellPeers}>
-    {cellPeers ? '↔ ' + links.group + ' · Linked cells' : cellPeers === 0 ? '◇ ' + links.group + ' · Waiting for peer' : 'Cell linking unavailable'}
+  const badge = links?.group && <span className="truncate px-2 text-xs" data-cell-peers={cellPeers}
+    title="Open a supporting view in this group with the same stream, coordinates and dimensions.">
+    {cellPeers ? '↔ ' + links.group + ' · Linked cells' : cellPeers === 0 ? '◇ ' + links.group + ' · No matching cell peer' : 'Cell linking unavailable'}
   </span>;
   return error
     ? <div role="status" className="p-2 break-words">Visualization failed. {error}

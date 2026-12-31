@@ -61,8 +61,14 @@ try {
   writeFileSync(join(temp, 'package-lock.json'), JSON.stringify(authorLock));
   run('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund']);
   const samples = Array.from(load('EXTENSIONS.md').matchAll(/\x60\x60\x60(json|js)\n([\s\S]*?)\x60\x60\x60/g), match => match[2]);
-  assert.equal(samples.length, 5);
-  const [form, manifest, module, gesture, harness] = samples;
+  assert.equal(samples.length, 7);
+  const [role, form, manifest, module, gesture, harness, sizing] = samples;
+  // The receiver and sizing examples are fragments. Validate them together
+  // with the same packed parser an extension author imports.
+  const receiver = { ...JSON.parse(role), ...JSON.parse('{' + sizing + '}') };
+  const sample = { ...JSON.parse(manifest), studioApi: { major: 1, minMinor: 7 }, panels: [receiver] };
+  probe(`import { extensionManifest } from '${sdk.name}/validation';
+    extensionManifest.parse(${JSON.stringify(sample)});`);
   const id = JSON.parse(form).id;
   writeFileSync(join(temp, 'form.json'), form);
   writeFileSync(join(temp, 'gesture.mjs'), gesture);

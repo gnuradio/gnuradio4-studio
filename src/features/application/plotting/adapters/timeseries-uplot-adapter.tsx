@@ -268,7 +268,7 @@ export function TimeseriesUplotAdapter({ spec, frame, width, height, axisMode = 
       axes: [
         {
           font: canvasUiFont(), labelFont: canvasUiFont('medium'),
-          labelSize: 15, size: 21, gap: 3,
+          labelSize: 16, size: 28, gap: 3,
           ...buildPlotXAxis(axes, metadata),
           stroke: theme.tokens['app.textSecondary'],
           grid: {

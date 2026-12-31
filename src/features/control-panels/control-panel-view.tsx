@@ -5,7 +5,7 @@ import { isWideInteger, matchingParameterChoice, parameterHint } from '../block-
 import { DisplaySession } from './display-session';
 import { createControlWriteQueue } from './control-write-queue';
 import { createPortal } from 'react-dom';
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { RuntimeSettingsValue } from '../../lib/api/block-settings';
 import { useRuntimeBlockSettings } from '../inspector/hooks/use-runtime-block-settings';
 import { isCollectionParameter } from '../../lib/api/block-details';
@@ -165,6 +165,7 @@ function ControlWidgetField({
   const [checked, setChecked] = useState<boolean>(() => runtimeValueToBoolean(committedValue));
   const [validationError, setValidationError] = useState<string | null>(null);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const fieldId = useId();
   const [labelDraft, setLabelDraft] = useState(widget.label);
   const [destinationPanelId, setDestinationPanelId] = useState('');
   const [menuStyle, setMenuStyle] = useState<CSSProperties>({});
@@ -392,7 +393,7 @@ function ControlWidgetField({
           ::
         </button>
       ) : null}
-      <span className={isEditable || isTiled ? 'truncate' : 'break-words min-w-0'}
+      <span id={fieldId + '-name'} className={isEditable || isTiled ? 'truncate' : 'break-words min-w-0'}
         title={[parameter ? parameter.nodeId + '.' + parameter.parameterName : fieldName,
           widget.parameterMeta && parameterHint(widget.parameterMeta, widget.enumOptions),
           widget.parameterMeta?.defaultValue !== undefined && 'Default ' + widget.parameterMeta.defaultValue,
@@ -440,8 +441,8 @@ function ControlWidgetField({
               </div>
               <div className="min-h-0 space-y-3 overflow-y-auto p-3">
                 <div className="space-y-1">
-                  <label className="block text-sm uppercase tracking-wide text-slate-400">Label</label>
-                  <input
+                  <label htmlFor={fieldId + '-label'} className="block text-sm uppercase tracking-wide text-slate-400">Label</label>
+                  <input id={fieldId + '-label'}
                     type="text"
                     value={labelDraft}
                     onChange={(event) => setLabelDraft(event.target.value)}
@@ -481,8 +482,8 @@ function ControlWidgetField({
                   </div>
                 )}
                 <div className="space-y-1">
-                  <label className="block text-sm uppercase tracking-wide text-slate-400">Type</label>
-                  <select
+                  <label htmlFor={fieldId + '-type'} className="block text-sm uppercase tracking-wide text-slate-400">Type</label>
+                  <select id={fieldId + '-type'}
                     value={widget.inputKind}
                     onChange={(event) =>
                       onUpdateWidgetInputKind?.(
@@ -501,9 +502,9 @@ function ControlWidgetField({
                   </select>
                 </div>
                 <div className="space-y-1">
-                  <label className="block text-sm uppercase tracking-wide text-slate-400">Move to panel</label>
+                  <label htmlFor={fieldId + '-target'} className="block text-sm uppercase tracking-wide text-slate-400">Move to panel</label>
                   <div className="flex gap-2">
-                    <select
+                    <select id={fieldId + '-target'}
                       value={destinationPanelId}
                       onChange={(event) => setDestinationPanelId(event.target.value)}
                       disabled={destinationPanelOptions.length === 0}
@@ -578,10 +579,10 @@ function ControlWidgetField({
 
   if (widget.inputKind === 'boolean') {
     return (
-      <label className={rowClass} title={rowTooltip}>
+      <label htmlFor={fieldId} className={rowClass} title={rowTooltip}>
         {widgetLabel}
         <span className="flex items-center justify-center">
-          <input
+          <input id={fieldId} aria-labelledby={fieldId + '-name'}
             type="checkbox"
             checked={checked}
             disabled={isDisabled}
@@ -608,7 +609,7 @@ function ControlWidgetField({
                 event.preventDefault();
                 setIsMenuOpen((current) => !current);
               }}
-              title="Widget actions"
+              title="Widget actions" aria-label={`Widget actions for ${labelText}`}
               className={`inline-flex h-7 w-7 items-center justify-center rounded border border-slate-600 bg-slate-800 text-sm text-slate-100 hover:bg-slate-700 ${
                 isMenuOpen || isPanelSelected
                   ? 'opacity-100'
@@ -631,10 +632,10 @@ function ControlWidgetField({
     const sliderValue =
       Number.isFinite(numericDraftValue) && draftText !== '' ? numericDraftValue : numericCommittedValue;
     return (
-      <label className={rowClass} title={rowTooltip}>
+      <label htmlFor={fieldId} className={rowClass} title={rowTooltip}>
         {widgetLabel}
         {showSlider ? (
-          <input
+          <input id={fieldId} aria-labelledby={fieldId + '-name'}
             type="range"
             min={sliderConfig.min}
             max={sliderConfig.max}
@@ -653,7 +654,7 @@ function ControlWidgetField({
             className="h-4 w-full cursor-pointer accent-emerald-500 disabled:cursor-not-allowed disabled:opacity-60"
           />
         ) : (
-          <input
+          <input id={fieldId} aria-labelledby={fieldId + '-name'}
             type="number"
             min={sliderConfig.min}
             max={sliderConfig.max}
@@ -726,7 +727,7 @@ function ControlWidgetField({
                 event.preventDefault();
                 setIsMenuOpen((current) => !current);
               }}
-              title="Widget actions"
+              title="Widget actions" aria-label={`Widget actions for ${labelText}`}
               className={`inline-flex h-7 w-7 items-center justify-center rounded border border-slate-600 bg-slate-800 text-sm text-slate-100 hover:bg-slate-700 ${
                 isMenuOpen || isPanelSelected
                   ? 'opacity-100'
@@ -746,9 +747,9 @@ function ControlWidgetField({
     const options = widget.enumOptions ?? [];
     const selected = matchingParameterChoice(widget.parameterMeta, options, draftText);
     return (
-      <label className={rowClass} title={rowTooltip}>
+      <label htmlFor={fieldId} className={rowClass} title={rowTooltip}>
         {widgetLabel}
-        <select
+        <select id={fieldId} aria-labelledby={fieldId + '-name'}
           value={selected ?? draftText}
           disabled={isDisabled}
           onChange={(event) => {
@@ -780,7 +781,7 @@ function ControlWidgetField({
                 event.preventDefault();
                 setIsMenuOpen((current) => !current);
               }}
-              title="Widget actions"
+              title="Widget actions" aria-label={`Widget actions for ${labelText}`}
               className={`inline-flex h-7 w-7 items-center justify-center rounded border border-slate-600 bg-slate-800 text-sm text-slate-100 hover:bg-slate-700 ${
                 isMenuOpen || isPanelSelected
                   ? 'opacity-100'
@@ -797,9 +798,9 @@ function ControlWidgetField({
   }
 
   return (
-    <label className={rowClass} title={rowTooltip}>
+    <label htmlFor={fieldId} className={rowClass} title={rowTooltip}>
       {widgetLabel}
-      <input
+      <input id={fieldId} aria-labelledby={fieldId + '-name'}
         type="text"
         onFocus={() => { edit.current = 'focused'; }}
         value={draftText}
@@ -838,7 +839,7 @@ function ControlWidgetField({
               event.preventDefault();
               setIsMenuOpen((current) => !current);
             }}
-            title="Widget actions"
+            title="Widget actions" aria-label={`Widget actions for ${labelText}`}
             className={`inline-flex h-7 w-7 items-center justify-center rounded border border-slate-600 bg-slate-800 text-sm text-slate-100 hover:bg-slate-700 ${
               isMenuOpen || isPanelSelected
                 ? 'opacity-100'

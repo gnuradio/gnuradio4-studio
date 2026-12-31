@@ -238,9 +238,9 @@ export function PlotSurface({
       {frequency.group && <span className="truncate font-medium tabular-nums"
         data-frequency-group={frequency.group} data-peers={frequency.peers}
         data-min={frequency.view?.min} data-max={frequency.view?.max} data-hz={frequency.cursor}
-        title="Matching frequency grids share X only. Wheel to zoom, Shift-drag to pan, double-click to reset.">
+        title="Use the same group, Hz reference, bin count and frequency edges. Only X is shared. Wheel to zoom, Shift-drag to pan, double-click to reset.">
         {frequency.peers ? '↔' : '◇'} {frequency.group} · {frequency.cursor !== undefined
-          ? frequency.cursor.toFixed(2) + ' Hz' : frequency.peers ? 'Linked Hz' : frequency.grid ? 'Waiting for peer' : 'No matching axis'}
+          ? frequency.cursor.toFixed(2) + ' Hz' : frequency.peers ? 'Linked Hz' : frequency.grid ? 'No matching Hz peer' : 'No ready Hz grid'}
       </span>}
       <span role="status">{isPaused ? 'Paused' : stale ? 'Stale' : ''}</span>
       <button type="button" className="px-1 hover:underline" aria-expanded={!diagnosticsCollapsed}

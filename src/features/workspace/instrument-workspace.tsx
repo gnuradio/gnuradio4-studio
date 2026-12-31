@@ -460,16 +460,16 @@ export function Instruments({ draft, transition, design, presentation, library, 
                   {Array.from('ABCDEFGH', group => <option key={group}>{group}</option>)}
                 </select>
                 <span className="block mt-1">{active.bindings
-                  ? 'Shares cells with supporting views of the same source and grid.'
-                  : 'Shares horizontal zoom and cursor on matching frequency grids in Hz.'}</span>
-                {active.linkGroup && <span className="block mt-1">Group {active.linkGroup} · {
+                  ? 'Requires a view that supports cell linking. Run both views on the same stream with matching coordinates and dimensions.'
+                  : 'Shares X zoom and cursor only. Match the Hz reference, bin count and grid edges. Different FFT grids stay independent.'}</span>
+                {active.linkGroup && <span className="block mt-1">Assigned to {active.linkGroup} · {
                   panels.filter(p => p.kind !== 'control' && p.linkGroup === active.linkGroup).map(label).join(', ')}</span>}
               </label>}
             {design && <p className="text-xs break-words">
               {activeTabs > 1 && 'Configuration shared across ' + activeTabs + ' tabs. '}
               Copies share settings, with independent views.
             </p>}
-            {design && <details key={active.id} className="text-xs break-all">
+            {design && <details key={'details-' + active.id} className="text-xs break-all">
               <summary>Instrument ID</summary>{active.id}
             </details>}
             {design && confirm === 'delete-' + active.id && <Confirmation title="Delete from document?"
