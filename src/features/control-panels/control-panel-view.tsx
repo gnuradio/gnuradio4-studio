@@ -1,3 +1,4 @@
+import { DesignGraph } from './design-graph';
 import { displayNumber, widgetRange } from './control-range';
 import { InstrumentTools } from '../../components/instrument-pane';
 import { isWideInteger, matchingParameterChoice, parameterHint } from '../block-properties/parameter-presentation';
@@ -146,10 +147,14 @@ function ControlWidgetField({
     widget.nodeBlockTypeId, widget.parameterMeta ? [widget.parameterMeta] : [],
   );
   const verified = parameter ? Boolean(executionId) : !display || Boolean(display.runningId && display.executionId);
-  const canWrite = verified && !restriction && widget.state === 'ready' && (!parameter || Boolean(target));
+  const graph = useContext(DesignGraph);
+  const author = parameter && graph?.nodes.find(node => node.id === parameter.nodeId);
+  const draft = author && !graph?.draft?.readOnly && !widget.expression && widget.parameterMeta?.mutable &&
+    !widget.parameterMeta.readOnly && (widget.state === 'offline' || widget.state === 'stopped') ? graph?.draft : undefined;
+  const canWrite = Boolean(draft) || !graph?.draft?.readOnly && verified && !restriction && widget.state === 'ready' && (!parameter || Boolean(target));
   const runtimeValue =
     widget.binding.kind === 'parameter' ? query.data?.[widget.binding.parameterName] : undefined;
-  const committedValue = runtimeValue !== undefined ? runtimeValue : widget.currentValue;
+  const committedValue = parameter && canRead ? runtimeValue : widget.currentValue;
   const committedText = typeof committedValue === 'number'
     ? String(displayNumber(committedValue, widget.parameterMeta)) : runtimeValueToString(committedValue);
   const sliderConfig = widgetRange(widget.nodeBlockTypeId, widget.parameterMeta,
@@ -308,13 +313,25 @@ function ControlWidgetField({
       return;
     }
 
-    if (!queue || !widget.parameterMeta) return;
+    if ((!queue && !draft) || !widget.parameterMeta) return;
     const name = widget.binding.parameterName;
     const next = prepareRuntimeSetting(widget.nodeBlockTypeId ?? '', widget.parameterMeta, nextValue, query.data);
     if ('error' in next) {
       setValidationError(next.error);
+      setDraftText(committedText);
+      setChecked(runtimeValueToBoolean(committedValue));
       return;
     }
+    if (draft && author) {
+      try { draft.apply(author, { [name]: next.value }); }
+      catch (error) {
+        setValidationError(String(error));
+        setChecked(runtimeValueToBoolean(committedValue));
+        setDraftText(committedText);
+      }
+      return;
+    }
+    if (!queue) return;
     try {
       await queue.submit(next.value, (value) => mutation.mutateAsync({ target, patch: { [name]: value } }));
     } catch {
@@ -323,13 +340,19 @@ function ControlWidgetField({
     }
   };
 
-  const status = parameter && fieldStatus(parameter.parameterName);
+  const status = parameter && (fieldStatus(parameter.parameterName) ??
+    (widget.state === 'stale' ? 'Stale · authored' : canRead && query.isError ? 'Readback unavailable' :
+      canRead && runtimeValue === undefined ? 'Awaiting readback' : editStatus()));
+  function editStatus() {
+    if (widget.expression) return committedText === '' ? 'Unresolved expression' : 'Expression · read only';
+    if (edit.current === 'changed') return 'Editing';
+  }
   const currentMutation = target && mutation.variables?.target === target ? mutation : undefined;
   const isPending = currentMutation?.isPending;
   const errorMessage = validationError ??
     (currentMutation?.isError ? toRuntimeSettingsErrorMessage(currentMutation.error) : null);
   const isDisabled = !canWrite;
-  const disabledReason = verified || !canRead
+  const disabledReason = graph?.draft?.readOnly ? 'Authored preview · choose Edit graph in Design' : verified || !canRead
     ? restriction ?? widget.reason ?? stateLabel(widget.state)
     : 'Waiting for a verified running session.';
   const rowTooltip =
@@ -340,7 +363,8 @@ function ControlWidgetField({
         ? disabledReason
         : undefined);
   const rowClass = [
-    'group relative grid min-w-0 max-w-2xl items-center gap-2 border-b px-2 py-1.5 transition-colors',
+    !isTiled && isEditable ? 'control-editable' : '',
+    'control-field group relative grid min-w-0 max-w-2xl items-center gap-1 border-b px-1 py-1 transition-colors',
     isTiled
       ? 'grid-cols-[minmax(0,1fr)_auto] [&>span:first-child]:col-span-2 [&>div:last-child]:absolute [&>div:last-child]:right-2 [&>div:last-child]:top-1.5'
       : isEditable
@@ -348,7 +372,7 @@ function ControlWidgetField({
         : 'grid-cols-[minmax(0,1.1fr)_minmax(0,1.4fr)_auto]',
     isTiled && isEditable ? '[&>span:first-child]:pr-8' : '',
     isDisabled
-      ? 'border-slate-700/80 opacity-65'
+      ? 'border-slate-700/80'
       : 'border-slate-700/70 hover:bg-slate-800/40',
   ].join(' ');
   const displayText = draftText;
@@ -356,7 +380,7 @@ function ControlWidgetField({
     widget.label ?? (widget.binding.kind === 'parameter' ? widget.binding.parameterName : widget.binding.variableName);
   const unit = widget.parameterMeta?.unit;
   const widgetLabel = (
-    <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-slate-100">
+    <><span className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-slate-100">
       {dragHandleProps ? (
         <button
           type="button"
@@ -373,14 +397,18 @@ function ControlWidgetField({
           widget.parameterMeta && parameterHint(widget.parameterMeta, widget.enumOptions),
           widget.parameterMeta?.defaultValue !== undefined && 'Default ' + widget.parameterMeta.defaultValue,
           widget.parameterMeta?.declaredType].filter(Boolean).join(' · ')}>
-        {labelText}{unit && !labelText.trimEnd().endsWith(`(${unit})`) && ` (${unit})`}
+        {labelText}{unit && !/\([^()]+\)\s*$/.test(labelText) && ` (${unit})`}
       </span>
+    </span>
+    {(errorMessage || status || widget.inputKind === 'slider' && !showSlider ||
+      ['restricted','missing_parameter','missing_node','missing_variable','incompatible_widget'].includes(widget.state)) &&
+    <span className="field-diagnostic">
       {errorMessage && <small role="alert" className="text-xs text-red-300">{errorMessage}</small>}
       {widget.inputKind === 'slider' && !showSlider &&
         <small className="text-xs">Set valid inclusive limits for a slider.</small>}
-      {['restricted', 'missing_parameter', 'missing_node', 'missing_variable', 'incompatible_widget'].includes(widget.state) && <small className="text-xs">{widget.reason}</small>}
-      {status && <small role="status" className="truncate text-xs text-amber-300">{status}</small>}
-    </span>
+      {!widget.expression && ['restricted', 'missing_parameter', 'missing_node', 'missing_variable', 'incompatible_widget'].includes(widget.state) && <small className="text-xs">{widget.reason}</small>}
+      {!errorMessage && status && <small role="status" className="text-xs text-amber-300">{status}</small>}
+    </span>}</>
   );
   const inputKindOptions = widget.parameterMeta
     ? getCompatibleControlWidgetInputKinds(widget.parameterMeta)
@@ -569,7 +597,7 @@ function ControlWidgetField({
           />
         </span>
         <span className="justify-self-end text-xs tabular-nums text-slate-400">
-          {checked ? 'On' : 'Off'}
+          {committedText === '' ? '—' : checked ? 'On' : 'Off'}
         </span>
         {isEditable && (
           <div className="relative justify-self-end">
@@ -597,7 +625,7 @@ function ControlWidgetField({
   }
 
   if (isNumericWidget(widget) && !isWideInteger(widget.parameterMeta)) {
-    const numericCommittedValue = Number(committedText);
+    const numericCommittedValue = committedText === '' ? NaN : Number(committedText);
     const numericDraftValue = Number(draftText);
 
     const sliderValue =
@@ -621,6 +649,7 @@ function ControlWidgetField({
               setDraftText(nextText);
               void savePatch(Number(nextText));
             }}
+            style={{ visibility: !Number.isFinite(sliderValue) && isDisabled ? 'hidden' : 'visible' }}
             className="h-4 w-full cursor-pointer accent-emerald-500 disabled:cursor-not-allowed disabled:opacity-60"
           />
         ) : (
@@ -679,7 +708,7 @@ function ControlWidgetField({
         {showSlider ? (
           <span className="justify-self-end text-xs tabular-nums text-slate-400" title={errorMessage ?? displayText}>
             {displayText && Number.isFinite(Number(displayText))
-              ? String(displayNumber(Number(displayText), widget.parameterMeta)) : displayText || '—'}
+              ? String(Number(displayNumber(Number(displayText), widget.parameterMeta).toPrecision(6))) : displayText || '—'}
           </span>
         ) : (
           <span className="justify-self-end text-xs tabular-nums text-slate-400"
@@ -884,7 +913,7 @@ export function ControlPanelView({
   };
 
   return (
-    <div className="h-full min-h-0 overflow-y-auto pr-1">
+    <div className="control-fields h-full min-h-0 overflow-y-auto pr-1">
       {tools && isEditable && onAddControls && createPortal(
         <button type="button" className="whitespace-nowrap px-2 py-1 text-xs" onClick={onAddControls}>Add controls…</button>,
         tools,

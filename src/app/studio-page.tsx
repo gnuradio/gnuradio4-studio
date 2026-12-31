@@ -658,30 +658,33 @@ export function StudioPage() {
     setActiveCenterView('workspace');
   }
 
-  function customEditor(editor?: BlockEditor, close?: () => void) {
-    const editorNode = nodes.find(node => node[editorNodeIdentity] === editor?.identity && node.instanceId === editor?.panel.nodeId);
-    if (!editor || !editorNode || editor.tab !== activeTabId) return null;
-    const graph: BindingGraph = extensionGraph(activeExecution ? activeRuntimeContext?.session : undefined, variableTargetsKnown);
-    const tab = editor.tab;
+  // Attach local capabilities only at the renderer boundary. Display launch
+  // snapshots must stay serializable and never receive editor authority.
+  const canDraft = !activeRuntimeContext?.busy && !activeRuntimeContext?.disconnected &&
+    (!activeRuntimeContext?.sessionId || activeRuntimeContext.session?.state === 'stopped');
+  function graphDraft(tab: string): NonNullable<BindingGraph['draft']> {
     const lookup = (id: string) => useEditorStore.getState().nodes.find(node => node.instanceId === id);
     const editable = (id: string) => {
       const ctx = useRuntimeSessionStore.getState().contextsByTabId[tab];
       const target = lookup(id);
       const original = nodes.find(node => node.instanceId === id);
-      return useGraphTabsStore.getState().activeTabId === tab && !ctx?.busy &&
+      return useGraphTabsStore.getState().activeTabId === tab && !ctx?.disconnected && !ctx?.busy &&
         (!ctx?.sessionId || ctx.session?.state === 'stopped') &&
         Boolean(original?.[editorNodeIdentity] && target?.[editorNodeIdentity] === original[editorNodeIdentity]);
     };
-    if (editable(editorNode.instanceId)) graph.draft = {
+    return {
       current: node => editable(node.id),
       read(node, name) {
         const meta = node.parameters.find(field => field.name === name);
         const parameter = lookup(node.id)?.parameters[name];
-        if (parameter?.bindingKind === 'expression') return;
+        if (parameter?.bindingKind === 'expression') {
+          const resolved = resolvedGraph.parametersByNodeId[node.id]?.[name];
+          return resolved?.state === 'resolved' ? resolved.value : undefined;
+        }
         const raw = parameter?.value ?? meta?.defaultValue;
         if (raw === undefined) return;
         if (meta?.valueKind === 'enum') return raw;
-        if (/bool/i.test(meta?.valueType ?? '')) return raw === 'true';
+        if (/bool/i.test(meta?.valueType ?? '')) return /^(true|false|1|0)$/i.test(raw) ? /^(true|1)$/i.test(raw) : undefined;
         if (/float|double/i.test(meta?.valueType ?? '')) return raw.trim() && Number.isFinite(Number(raw)) ? Number(raw) : undefined;
         return raw;
       },
@@ -699,6 +702,13 @@ export function StudioPage() {
         useEditorStore.getState().updateNodeParameterBindings(node.id, Object.fromEntries(bindings));
       },
     };
+  }
+
+  function customEditor(editor?: BlockEditor, close?: () => void) {
+    const editorNode = nodes.find(node => node[editorNodeIdentity] === editor?.identity && node.instanceId === editor?.panel.nodeId);
+    if (!editor || !editorNode || editor.tab !== activeTabId) return null;
+    const graph: BindingGraph = extensionGraph(activeExecution ? activeRuntimeContext?.session : undefined, variableTargetsKnown);
+    if (canDraft) graph.draft = graphDraft(editor.tab);
     const entry = { panel: editor.panel, graph };
     const plan = planPanel(entry, new Set());
     const host = <PanelHost plan={plan} entry={entry} executionState={runtimeView?.executionState}
@@ -1924,6 +1934,8 @@ export function StudioPage() {
                 <Instruments
                   key={`${activeTabId}:${activeTab?.document.internalDocumentId}:${activeExecution}`}
                   panelEntries={renderedWorkspacePanelEntries}
+                  draft={canDraft && activeTabId ? graphDraft(activeTabId) : undefined}
+                  transition={activeRuntimeContext?.disconnected ? 'Disconnected' : activeRuntimeContext?.busy ? 'Connecting…' : undefined}
                   layout={workspaceLayout}
                   executionState={runtimeView?.executionState}
                   onSaveConfig={(id, configVersion, config) => {

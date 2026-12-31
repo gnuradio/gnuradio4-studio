@@ -377,3 +377,16 @@ it('retains expression text and restricts both parameter and derived variable co
       binding: { kind: 'expression', expr: 'rate / 2' } } }, parametersByNodeId: {}, diagnostics: [],
   } })[0]).toMatchObject({ state: 'restricted', currentValue: '10' });
 });
+
+it('previews resolved parameter expressions without granting literal editing', () => {
+  const node = makeNode({ parameters: { gain: { bindingKind: 'expression', value: 'level * 2' } } });
+  const input = { nodeById: new Map([[node.instanceId, node]]), panel: makePanel(),
+    blockDetailsByType: new Map([[node.blockTypeId, makeBlockDetails()]]), resolvedGraph: {
+      variablesByName: {}, parametersByNodeId: { [node.instanceId]: { gain: {
+        state: 'resolved' as const, dependencies: ['level'], value: 12,
+        binding: { kind: 'expression' as const, expr: 'level * 2' },
+      } } }, diagnostics: [],
+    } };
+  expect(resolveControlPanelWidgetBindings(input)[0]).toMatchObject({ expression: true, currentValue: '12' });
+  expect(node.parameters.gain.value).toBe('level * 2');
+});

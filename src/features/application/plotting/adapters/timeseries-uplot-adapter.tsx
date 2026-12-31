@@ -249,7 +249,7 @@ export function TimeseriesUplotAdapter({ spec, frame, width, height, axisMode = 
     const axes = { xMode, xLabel, yLabel };
     const metadata = { axisName, axisUnit, signalName, signalUnit };
     const options: uPlot.Options = {
-      padding: [8, 12, 0, 0],
+      padding: [6, 9, 0, 0],
       width: hostWidth,
       height: hostHeight,
       legend: {
@@ -260,7 +260,7 @@ export function TimeseriesUplotAdapter({ spec, frame, width, height, axisMode = 
       axes: [
         {
           font: canvasUiFont(), labelFont: canvasUiFont('medium'),
-          labelSize: 16, size: 22, gap: 3,
+          labelSize: 15, size: 21, gap: 3,
           ...buildPlotXAxis(axes, metadata),
           stroke: theme.tokens['app.textSecondary'],
           grid: {
@@ -270,7 +270,7 @@ export function TimeseriesUplotAdapter({ spec, frame, width, height, axisMode = 
         },
         {
           font: canvasUiFont(), labelFont: canvasUiFont('medium'),
-          labelSize: 18, size: 48, gap: 4,
+          labelSize: 16, size: 44, gap: 3,
           label: buildPlotYLabel(axes, metadata),
           stroke: theme.tokens['app.textSecondary'],
           grid: {

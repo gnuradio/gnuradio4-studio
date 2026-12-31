@@ -40,6 +40,7 @@ export type ResolvedControlWidget = {
   inputKind: StudioControlWidgetInputKind;
   runtimeSessionId?: string | null;
   runtimeExecutionId?: string | null;
+  expression?: boolean;
   currentValue: string;
   enumOptions?: readonly string[];
   enumLabels?: Record<string, string>;
@@ -221,7 +222,10 @@ export function resolveControlPanelWidgetBindings(input: {
       inputKind: widget.inputKind,
       slider: widget.slider,
       runtimeSessionId: input.runtime?.sessionId ?? null,
-      currentValue: parameterEntry?.value ?? parameterMeta?.defaultValue ?? '',
+      expression: parameterEntry?.bindingKind === 'expression',
+      currentValue: input.resolvedGraph && parameterEntry?.bindingKind === 'expression'
+        ? stringifyResolvedValue(input.resolvedGraph?.parametersByNodeId[node.instanceId]?.[binding.parameterName]?.value)
+        : parameterEntry?.value ?? parameterMeta?.defaultValue ?? '',
       enumOptions,
       enumLabels,
       state: restriction && runtimeState.state === 'ready' ? 'restricted' : runtimeState.state,

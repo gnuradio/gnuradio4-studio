@@ -66,20 +66,16 @@ export function AudioLiveRenderer({ liveContext }: AudioLiveRendererProps) {
     await setOutputDevice(sessionKey, deviceId);
   };
 
+  if (!supportsLivePath) return <p role="status" className="p-2 text-sm text-slate-400">
+    {runtimeActive && liveContext.binding.status !== 'configured'
+      ? 'Configure a playback stream.' : 'Inactive · waiting for playback'}
+  </p>;
   return (
-    <div className="h-full rounded border border-slate-700 bg-slate-950/70 p-3 flex flex-col gap-3">
+    <div className="h-full overflow-auto p-2 flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs font-semibold text-slate-100">{liveContext.panel.title ?? 'Audio'}</p>
         <span className="text-xs text-slate-400">{connectionState}</span>
       </div>
-
-      {!supportsLivePath && (
-        <p className="text-xs text-slate-400">
-          {liveContext.binding.status === 'configured'
-            ? 'Audio playback waits for a running websocket stream.'
-            : 'Configure a StudioAudioSink websocket binding to enable playback.'}
-        </p>
-      )}
 
       <div className="grid grid-cols-[auto_1fr] items-center gap-3">
         <button
@@ -131,7 +127,7 @@ export function AudioLiveRenderer({ liveContext }: AudioLiveRendererProps) {
         </select>
       </label>
 
-      <div className="grid grid-cols-2 gap-2 text-xs text-slate-400">
+      {stats && <div className="grid grid-cols-2 gap-2 text-xs text-slate-400">
         <span>Rate {lastFrame?.sampleRate ?? sampleRate} Hz</span>
         <span>Context {stats?.contextSampleRate ?? 'n/a'} Hz</span>
         <span>Channels {lastFrame?.channels ?? channels}</span>
@@ -144,7 +140,7 @@ export function AudioLiveRenderer({ liveContext }: AudioLiveRendererProps) {
         <span>Overrun frames {stats?.overrunFrames ?? 0}</span>
         <span>Transport gaps {transportGapEvents}</span>
         <span>Missing frames {missingAudioFrames}</span>
-      </div>
+      </div>}
 
       {message && <p className="text-xs text-amber-200 break-words">{message}</p>}
     </div>

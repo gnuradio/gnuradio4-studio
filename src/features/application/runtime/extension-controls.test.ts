@@ -88,3 +88,21 @@ it('exposes native metadata and refuses a widened gesture, an expired release an
     vi.restoreAllMocks();
   }
 });
+
+it('shows unavailable readback while submission is busy without an expired-binding fault or a write', async () => {
+  const lifetime = new AbortController();
+  const post = vi.spyOn(api, 'setBlockSettings');
+  try {
+    const { handle, update } = extensionControl(target, { sessionId: 's', execution: executionKey(session),
+      signal: lifetime.signal, current: () => false, writable: true, variable: () => undefined, updateVariable: vi.fn() });
+    handle.observe(vi.fn());
+    update(true);
+    await Promise.resolve();
+    expect(handle.state()).toMatchObject({ source: 'runtime', stale: true, error: undefined });
+    await expect(handle.write(1)).rejects.toThrow();
+    expect(post).not.toHaveBeenCalled();
+  } finally {
+    lifetime.abort();
+    vi.restoreAllMocks();
+  }
+});

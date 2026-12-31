@@ -2,51 +2,106 @@ import { intersects, allocateWorkspaceId, type InstrumentWorkspace, type StudioL
 import { normalizeStudioLayoutSpec } from '../../graph-document/model/studio-layout';
 import { place, withPlacements, grid } from '../../graph-document/model/placement';
 
-// A named application panel has no block owner. Give it a full row.
-// Use the available width once, never reflow an authored canvas on resize.
-export function initialPlacements(panels: StudioPanelSpec[], viewport: number): Placement[] {
-  const rows: Placement[] = [];
-  const available = Math.max(320, Math.min(8192, Math.floor(viewport / grid) * grid - grid * 2));
-  const columns = Math.max(1, Math.min(3, Math.floor((available + grid) / 416)));
-  let y = grid;
-  let column = 0;
-  let rowHeight = 0;
-  function nextRow() {
-    y += rowHeight + grid;
-    column = rowHeight = 0;
+import { allocate, instrumentSize, roundUp } from './instrument-sizing';
+
+type Tile = ReturnType<typeof instrumentSize> & { id: string };
+
+// Preserve input order. A run of compact instruments can share a column
+// alongside a growing plot. Use the same geometry to seed split panes.
+export function initialPlacements(panels: StudioPanelSpec[], viewport: number, height = 720, docked = false): Placement[] {
+  const space = (pixels: number) => Math.min(8192, grid * (Math.floor(pixels / grid) - 2));
+  const width = Math.max(240, space(viewport));
+  const tiles = panels.filter(p => p.visible).map(panel => {
+    const size = instrumentSize(panel);
+    // Small native plots can share a row when the window has little height.
+    // Keep the larger preference for manual placement and external views.
+    const compact = docked && width < 816 && panel.kind !== 'control' && !panel.bindings &&
+      ['series', 'series2d', 'histogram', 'waterfall'].includes(panel.kind);
+    return { id: panel.id, ...size, minWidth: compact ? 240 : size.minWidth };
+  });
+  const lines: Tile[][][] = [];
+  let line: Tile[][] = [];
+  let occupied = 0;
+  for (const tile of tiles) {
+    const last = line[line.length - 1];
+    const compact = !tile.expandX && !tile.expandY;
+    if (compact && last && !last[0].expandX && !last[0].expandY &&
+        line.some(column => column[0].expandY) &&
+        occupied + tile.minWidth - last[0].minWidth <= width &&
+        last.reduce((n, t) => n + t.height + grid, tile.height) <= space(height)) {
+      occupied += Math.max(0, tile.minWidth - last[0].minWidth);
+      last.push(tile);
+      continue;
+    }
+    // Avoid narrow plot slivers when a second row has room.
+    const target = tile.expandX && tile.minWidth > 240 ? Math.max(width >= 1440 ? 464 : 400, tile.minWidth)
+      : width < 816 ? tile.minWidth : Math.min(tile.width, Math.max(320, tile.minWidth));
+    const cost = Math.min(width, target);
+    if (!line.length || occupied + grid + cost > width) {
+      line = [];
+      lines.push(line);
+      occupied = 0;
+    }
+    occupied += (line.length ? grid : 0) + cost;
+    line.push([tile]);
   }
-  for (const panel of panels) {
-    if (!panel.visible) continue;
-    const wide = panel.kind === 'visualization' && !!panel.bindings && !panel.nodeId;
-    if (wide && column) nextRow();
-    if (y > 32768) break;
-    const cellWidth = wide ? available : Math.floor((available + grid) / columns / grid) * grid - grid;
-    const simple = panel.kind === 'control' && panel.widgets.length <= 1;
-    const width = simple ? Math.min(352, cellWidth) : cellWidth;
-    const height = simple ? 160 : wide ? 480 : 320;
-    rows.push({ panelId: panel.id, x: grid + column * (cellWidth + grid), y, width, height, hidden: false });
-    rowHeight = Math.max(height, rowHeight);
-    column++;
-    if (wide || column === columns) nextRow();
-  }
-  return rows;
+  const rows = lines.map(columns => {
+    const widths = allocate(columns.map(column => ({
+      min: Math.min(width, Math.max(...column.map(t => t.minWidth))),
+      preferred: Math.max(...column.map(t => t.width)), expand: column[0].expandX,
+    })), width);
+    const demand = columns.map((column, i) => ({
+      min: column.reduce((n,t) => n + t.minHeight + grid, -grid),
+      preferred: column.reduce((n,t) => n + grid + (t.aspectRatio
+        ? Math.max(t.minHeight, roundUp((widths[i] - 2) / t.aspectRatio + 28)) : t.height), -grid),
+      expand: column[0].expandY,
+    }));
+    return { columns, widths, demand, min: Math.max(...demand.map(d => d.min)),
+      preferred: Math.max(...demand.map(d => d.preferred)), expand: demand.some(d => d.expand) };
+  });
+  const heights = allocate(rows, space(height));
+  const result: Placement[] = [];
+  let top = grid;
+  rows.forEach(({ columns, widths, demand }, index) => {
+    let x = grid;
+    columns.forEach((column, i) => {
+      let y = top;
+      const sizes = allocate(column.map(t => ({ min: t.minHeight, preferred: column.length === 1
+        ? demand[i].preferred : t.height, expand: t.expandY })), heights[index]);
+      column.forEach((tile, j) => {
+        if (y <= 32768) result.push({ panelId: tile.id, x, y, width: widths[i], height: sizes[j], hidden: false });
+        y += sizes[j] + grid;
+      });
+      x += widths[i] + grid;
+    });
+    top += heights[index] + grid;
+  });
+  return result;
 }
 
-// Both layouts use the same row breaks, including full-width application panels.
+// Each line starts at the left margin. Stacked tiles share an x coordinate.
 export function autoDockedLayout(rows: Placement[], members: string[]): StudioLayoutSpec {
-  const lines = new Map<number, StudioLayoutNode[]>();
-  for (const row of rows) {
-    const line = lines.get(row.y) ?? [];
-    line.push({ kind: 'pane', panelId: row.panelId });
-    lines.set(row.y, line);
+  const lines: Placement[][][] = [];
+  for (const p of rows) {
+    if (!lines.length || p.x === grid && lines[lines.length - 1]![0][0].y !== p.y) lines.push([]);
+    const line = lines[lines.length - 1]!;
+    if (line[line.length - 1]?.[0].x !== p.x) line.push([]);
+    line[line.length - 1]!.push(p);
   }
-  const children = [...lines.values()].map((children): StudioLayoutNode => ({ kind: 'split', direction: 'row', children }));
-  return normalizeStudioLayoutSpec({ version: 2, root: { kind: 'split', direction: 'column', children } }, members);
+  const children = lines.map((line): StudioLayoutNode => ({
+    kind: 'split', direction: 'row', sizes: line.map(c => c[0].width),
+    children: line.map(column => ({
+      kind: 'split', direction: 'column', sizes: column.map(p => p.height),
+      children: column.map(p => ({ kind: 'pane', panelId: p.panelId })),
+    })),
+  }));
+  const sizes = lines.map(line => Math.max(...line.map(c => c.reduce((n,p) => n + p.height + grid, -grid))));
+  return normalizeStudioLayoutSpec({ version: 2, root: { kind: 'split', direction: 'column', children, sizes } }, members);
 }
 
-export function arrangeBoard(board: InstrumentWorkspace, available: StudioPanelSpec[], width: number) {
+export function arrangeBoard(board: InstrumentWorkspace, available: StudioPanelSpec[], width: number, height?: number) {
   const visible = new Set(available.map(panel => panel.id));
-  const rows = initialPlacements(available.map(panel => ({ ...panel, visible: true })), width);
+  const rows = initialPlacements(available.map(panel => ({ ...panel, visible: true })), width, height, board.mode === 'docked');
   if (rows.length !== available.length) return;
   if (board.mode === 'docked') {
     // Preserve authored floating positions when arranging the split panes.
@@ -104,10 +159,10 @@ export function duplicateInstrument(panel: StudioPanelSpec, all: StudioPanelSpec
 
 // Only reflow visible frames. Hidden and inactive members keep their rectangles,
 // including their reserved space on a canvas that disallows overlap.
-export function arrangeVisible(board: InstrumentWorkspace, panels: StudioPanelSpec[], width: number) {
+export function arrangeVisible(board: InstrumentWorkspace, panels: StudioPanelSpec[], width: number, height?: number) {
   const members = new Set(board.placements.filter(row => !row.hidden).map(row => row.panelId));
   const selected = panels.filter(p => members.has(p.id));
-  const rows = initialPlacements(selected.map(panel => ({ ...panel, visible: true })), width);
+  const rows = initialPlacements(selected.map(panel => ({ ...panel, visible: true })), width, height, board.mode === 'docked');
   if (!rows.length || rows.length !== selected.length) return;
   if (board.mode === 'docked') {
     return { ...board, dockedLayout: autoDockedLayout(rows, board.placements.map(row => row.panelId)) };
@@ -124,4 +179,32 @@ export function arrangeVisible(board: InstrumentWorkspace, panels: StudioPanelSp
     }
   }
   return { ...board, placements: board.placements.map(row => arranged.get(row.panelId) ?? row) };
+}
+
+// Search each existing bottom edge for the first gap wide enough. Hidden
+// frames remain reserved, even on boards permitting deliberate overlap.
+export function insertInstrument(board: InstrumentWorkspace, panel: StudioPanelSpec, viewport: number, height: number,
+  point?: { x: number; y: number }) {
+  const size = instrumentSize(panel);
+  const width = Math.max(240, Math.min(size.width, grid * (Math.floor(viewport / grid) - 2)));
+  const rows = board.placements.filter(row => row.panelId !== panel.id);
+  const initial = { panelId: panel.id, x: grid, y: grid, width, hidden: false,
+    height: Math.max(size.minHeight, Math.min(size.height, grid * (Math.floor(height / grid) - 2))) };
+  if (point) return place({ ...board, placements: [...rows, initial] }, panel.id, point);
+  const sorted = [...rows].sort((a,b) => a.x - b.x);
+  const edges = new Set([grid, ...rows.map(row => roundUpPosition(row.y + row.height + grid))]);
+  for (const y of [...edges].sort((a,b) => a - b)) {
+    if (y > 32768) break;
+    const next = { ...initial, y };
+    for (const row of sorted) {
+      if (intersects(row, next)) next.x = roundUpPosition(row.x + row.width + grid);
+    }
+    if (next.x + width <= viewport || next.x === grid)
+      return withPlacements(board, [...rows, next]);
+  }
+  return board;
+}
+
+function roundUpPosition(value: number) {
+  return Math.ceil(value / grid) * grid;
 }

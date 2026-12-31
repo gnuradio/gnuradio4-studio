@@ -52,3 +52,16 @@ it('version gates role and measurement requirements and validates role membershi
     expect(extensionManifest.safeParse({ ...current, panels: [{ ...panel, roles }] }).success).toBe(false);
   }
 });
+
+it('accepts optional content preferences only in 1.7, with bounded dimensions', () => {
+  const sizing = { minWidth: 80, minHeight: 48, preferredWidth: 320, preferredHeight: 200, expandX: true, aspectRatio: 1.6 };
+  const input = (patch = {}, minMinor = 7) => ({ ...valid, studioApi: { major: 1, minMinor },
+    panels: [{ ...valid.panels[0], sizing: { ...sizing, ...patch } }] });
+  for (const check of [new Ajv({ strict: false }).compile(schema), (v: unknown) => extensionManifest.safeParse(v).success]) {
+    expect(check(input())).toBe(true);
+    expect(check(input({}, 6))).toBe(false);
+    for (const patch of [{ minWidth: 0 }, { preferredWidth: 8193 }, { aspectRatio: -1 }, { expandY: 1 }, { extra: true }])
+      expect(check(input(patch))).toBe(false);
+  }
+  expect(extensionManifest.safeParse(input({ preferredHeight: 40 })).success).toBe(false);
+});

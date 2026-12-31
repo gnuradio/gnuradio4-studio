@@ -6,6 +6,7 @@ import { constrain, grid } from '../graph-document/model/placement';
 
 type Props = {
   board: InstrumentWorkspace;
+  fit?: boolean;
   design: boolean;
   selected?: string;
   select(id: string): void;
@@ -16,15 +17,49 @@ type Props = {
 
 type Gesture = { original: Placement; resize: boolean; x: number; y: number; pointer: number };
 
-export function Freeform({ board, design, selected, select, move, detach, instruments }: Props) {
+export function Freeform({ board, fit, design, selected, select, move, detach, instruments }: Props) {
   const viewport = useRef<HTMLDivElement>(null);
+  const [bounds, setBounds] = useState({ width: 0, height: 0 });
+  useEffect(() => {
+    const element = viewport.current;
+    if (!element || !fit) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      setBounds({ width, height });
+    });
+    observer.observe(element);
+    element.scrollTo(0, 0);
+    return () => observer.disconnect();
+  }, [fit]);
   const gesture = useRef<Gesture>();
   const [preview, setPreview] = useState<Placement>();
   const blocked = (p: Placement) => !board.overlap && board.placements.some(other => intersects(other, p));
   function update(p: Placement, resize: boolean, dx: number, dy: number, snap: boolean) {
     if (!dx && !dy) return p;
-    const next = constrain(resize ? { ...p, width: p.width + dx, height: p.height + dy }
-      : { ...p, x: p.x + dx, y: p.y + dy }, snap);
+    const raw = resize ? { ...p, width: p.width + dx, height: p.height + dy }
+      : { ...p, x: p.x + dx, y: p.y + dy };
+    const next = constrain(raw, snap);
+    if (snap) {
+      // Give nearby aligned edges priority over the coarse grid. Alt
+      // bypasses both. Don't alter the axis the user didn't move.
+      for (const axis of ['x', 'y'] as const) {
+        const dimension = axis === 'x' ? 'width' : 'height';
+        let closest = 6;
+        for (const other of rows) {
+          if (other.panelId === p.panelId) continue;
+          for (const edge of [other[axis], other[axis] + other[dimension]]) {
+            for (const offset of resize ? [raw[dimension]] : [0, p[dimension]]) {
+              const delta = edge - (raw[axis] + offset);
+              if (Math.abs(delta) >= closest) continue;
+              closest = Math.abs(delta);
+              if (resize) next[dimension] = raw[dimension] + delta;
+              else next[axis] = raw[axis] + delta;
+            }
+          }
+        }
+      }
+      Object.assign(next, constrain(next, false));
+    }
     return resize ? { ...p, width: dx ? next.width : p.width, height: dy ? next.height : p.height }
       : { ...p, x: dx ? next.x : p.x, y: dy ? next.y : p.y };
   }
@@ -37,8 +72,8 @@ export function Freeform({ board, design, selected, select, move, detach, instru
     const drag = gesture.current;
     const view = viewport.current;
     if (!move || !drag || !view || e.pointerId !== drag.pointer) return;
-    const p = update(drag.original, drag.resize, e.clientX + view.scrollLeft - drag.x,
-      e.clientY + view.scrollTop - drag.y, board.snap && !e.altKey);
+    const p = update(drag.original, drag.resize, (e.clientX + view.scrollLeft - drag.x) / scale,
+      (e.clientY + view.scrollTop - drag.y) / scale, board.snap && !e.altKey);
     if (!finish) return setPreview(p);
     cancel();
     if (p !== drag.original && !blocked(p)) move(p);
@@ -69,11 +104,20 @@ export function Freeform({ board, design, selected, select, move, detach, instru
     };
   }
   const rows = board.placements.filter(p => !p.hidden && instruments.has(p.panelId));
+  const left = fit && rows.length ? Math.min(...rows.map(p => p.x)) - grid : 0;
+  const top = fit && rows.length ? Math.min(...rows.map(p => p.y)) - grid : 0;
+  const width = Math.max(0, ...rows.map(p => p.x + p.width + grid - left));
+  const height = Math.max(0, ...rows.map(p => p.y + p.height + grid - top));
+  const scale = fit && bounds.width && bounds.height ? Math.min(1, bounds.width / width, bounds.height / height) : 1;
   const guides = rows.filter(row => preview && row.panelId !== preview.panelId);
+  const aligned = (axis: 'x' | 'y', dimension: 'width' | 'height') => {
+    if (!preview) return [];
+    return [preview[axis], preview[axis] + preview[dimension]].filter(edge =>
+      guides.some(p => p[axis] === edge || p[axis] + p[dimension] === edge));
+  };
   return <div ref={viewport} className="instrument-viewport" data-design={design}>
     <div className="relative min-h-full min-w-full" style={{
-      width: Math.max(0, ...rows.map(p => p.x + p.width + grid)),
-      height: Math.max(0, ...rows.map(p => p.y + p.height + grid)),
+      width, height, zoom: scale,
     }}>
       {!rows.length && !design && <p className="p-8 text-sm text-slate-400">No instruments on this canvas.</p>}
       {rows.map((row, zIndex) => {
@@ -82,7 +126,7 @@ export function Freeform({ board, design, selected, select, move, detach, instru
         return <section key={p.panelId} tabIndex={-1} data-instrument={p.panelId} aria-label={title}
           className="instrument-frame" data-selected={design && selected === p.panelId}
           data-invalid={p === preview && blocked(p)}
-          style={{ left: p.x, top: p.y, width: p.width, height: p.height, zIndex: p === preview ? rows.length + 1 : selected === p.panelId ? rows.length : zIndex }}
+          style={{ left: p.x - left, top: p.y - top, width: p.width, height: p.height, zIndex: p === preview ? rows.length + 1 : selected === p.panelId ? rows.length : zIndex }}
           onFocusCapture={() => select(p.panelId)} onPointerDownCapture={() => select(p.panelId)}>
           {move || detach ? <InstrumentPane title={move ? <button type="button" className="instrument-grip" {...handle(row, false)}
               aria-label={'Move ' + title} title="Drag or use arrows · Shift resizes · Alt for fine positioning">
@@ -95,8 +139,8 @@ export function Freeform({ board, design, selected, select, move, detach, instru
           {move && <button type="button" className="instrument-resize" aria-label={'Resize ' + title} {...handle(row, true)} />}
         </section>;
       })}
-      {preview && guides.some(p => p.x === preview.x) && <i className="instrument-guide h-full border-l" style={{ left: preview.x }} />}
-      {preview && guides.some(p => p.y === preview.y) && <i className="instrument-guide w-full border-t" style={{ top: preview.y }} />}
+      {aligned('x', 'width').map(x => <i key={x} className="instrument-guide h-full border-l" style={{ left: x - left }} />)}
+      {aligned('y', 'height').map(y => <i key={y} className="instrument-guide w-full border-t" style={{ top: y - top }} />)}
     </div>
   </div>;
 }

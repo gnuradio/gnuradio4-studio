@@ -175,6 +175,7 @@ export function ModulePanel(props: Props) {
       };
     }
 
+    let previous: PanelState | undefined;
     function update() {
       if (!ready || lifetime.signal.aborted) return;
       try {
@@ -183,7 +184,19 @@ export function ModulePanel(props: Props) {
           configRecord = panelNow.config;
           config = validateModuleConfig(configRecord === undefined ? {} : configRecord);
         }
-        instance?.update(readState());
+        // Graph observations still run on each host commit. Only deliver
+        // presentation changes to the renderer, including pixel density.
+        const next = readState();
+        if (previous && previous.size.width === next.size.width && previous.size.height === next.size.height &&
+            previous.size.pixelRatio === next.size.pixelRatio && previous.visible === next.visible &&
+            previous.execution === next.execution && previous.connection === next.connection &&
+            previous.connectionReason === next.connectionReason && previous.config.values === next.config.values &&
+            previous.config.persistent === next.config.persistent && previous.canReadSettings === next.canReadSettings &&
+            previous.canWriteSettings === next.canWriteSettings && previous.theme.id === next.theme.id &&
+            previous.theme.text === next.theme.text && previous.theme.surface === next.theme.surface &&
+            previous.theme.accent === next.theme.accent) return;
+        previous = next;
+        instance?.update(next);
       } catch (error) { fail(error); }
     }
 
@@ -304,7 +317,7 @@ export function ModulePanel(props: Props) {
           constraints: spec.kind === 'measurement' ? undefined : {
             unit: spec.unit, minimum: spec.minimum, maximum: spec.maximum, step: spec.step,
           },
-          writable: (target.kind !== 'parameter' || Boolean(draft) || !runtimeWriteRestriction(target.field)) &&
+          writable: !graph.draft?.readOnly && (target.kind !== 'parameter' || Boolean(draft) || !runtimeWriteRestriction(target.field)) &&
             (target.kind !== 'variable' || Boolean(latest.current.variableWrite)) &&
             spec.kind !== 'measurement' && spec.access === 'write',
         });
@@ -332,7 +345,7 @@ export function ModulePanel(props: Props) {
           }
           if (!owner) throw Error('Empty settings patch.');
           if (!session || session.state !== 'running') {
-            if (!graph.draft) throw Error('No editable graph.');
+            if (!graph.draft || graph.draft.readOnly) throw Error('No editable graph.');
             graph.draft.apply(owner, patch);
             return;
           }

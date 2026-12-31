@@ -180,16 +180,16 @@ describe('timeseries live runtime retention', () => {
 
   it('treats stopped-session managed binding failures as inactive lifecycle state instead of hard errors', () => {
     expect(inactiveExecutionStateMessage('stopped')).toBe(
-      'Linked session is stopped. Start or rerun the session to resume this plot.',
+      'Stopped · no measurements',
     );
     expect(inactiveExecutionStateMessage('ready')).toBe(
-      'Linked session is ready but not running. Start the session to resume this plot.',
+      'Ready · waiting for start',
     );
     expect(inactiveExecutionStateMessage('error')).toBe(
       'Linked session is in an error state. Clear the session error or rerun to resume this plot.',
     );
     expect(inactiveExecutionStateMessage('idle')).toBe(
-      'No linked session is running. Run the graph to resume this plot.',
+      'Inactive · run to measure',
     );
   });
 });

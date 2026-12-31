@@ -61,15 +61,15 @@ export function inactiveExecutionStateMessage(
   executionState?: 'idle' | 'ready' | 'running' | 'stopped' | 'error',
 ): string {
   if (executionState === 'stopped') {
-    return 'Linked session is stopped. Start or rerun the session to resume this plot.';
+    return 'Stopped · no measurements';
   }
   if (executionState === 'ready') {
-    return 'Linked session is ready but not running. Start the session to resume this plot.';
+    return 'Ready · waiting for start';
   }
   if (executionState === 'error') {
     return 'Linked session is in an error state. Clear the session error or rerun to resume this plot.';
   }
-  return 'No linked session is running. Run the graph to resume this plot.';
+  return 'Inactive · run to measure';
 }
 
 export function resolveLiveTransportMode(binding: PlotRuntimeBinding): LiveTransportMode {

@@ -54,7 +54,20 @@ export function ControlPanelBuilder({ graph, nodes, panel, close, saved }: {
   }
   return <dialog aria-label={panel ? 'Add controls' : 'New control panel'} className="instrument-dialog panel-builder"
     ref={el => { if (el && !el.open) el.showModal(); }} onCancel={close}>
-    <form onSubmit={event => {
+    <form onKeyDown={event => {
+      const search = event.currentTarget.querySelector<HTMLInputElement>('input[type=search]');
+      const fromSearch = search === event.target;
+      if (fromSearch && event.key === 'Enter') event.preventDefault();
+      if (!fromSearch && !event.altKey) return;
+      if (!['ArrowDown','ArrowUp','Home','End'].includes(event.key) || fromSearch && event.key !== 'ArrowDown') return;
+      const rows = [...event.currentTarget.querySelectorAll('li')];
+      const index = rows.indexOf((event.target as HTMLElement).closest('li')!);
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1 :
+        index + (event.key === 'ArrowUp' ? -1 : 1);
+      event.preventDefault();
+      if (next < 0) search?.focus();
+      else rows[next]?.querySelector('input')?.focus();
+    }} onSubmit={event => {
       event.preventDefault();
       if (!valid || (panel && !chosen.size)) return;
       const { studioPanels, setStudioPanels } = useEditorStore.getState();

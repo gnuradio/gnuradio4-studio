@@ -1,10 +1,10 @@
-# Studio panels and block editors · API 1.6 preview
+# Studio panels and block editors · API 1.7 preview
 
-Use the MIT package with Node 22. The browser receives a self-contained ES module. No framework or Studio installation is needed to develop, validate, compose or mock it. For executable schema 3 use this SDK prerelease, a host implementing Studio API 1.6 and the conditional staging Control Plane. Desktop distributions must bundle the matching runtime. Use the installed Studio's reflected type IDs and parameter names.
+Use the MIT package with Node 22. The browser receives a self-contained ES module. No framework or Studio installation is needed to develop, validate, compose or mock it. For executable schema 3 use this SDK prerelease, a host implementing Studio API 1.7 and the conditional staging Control Plane. Desktop distributions must bundle the matching runtime. Use the installed Studio's reflected type IDs and parameter names.
 
 ## Schema 3 reference
 
-For this package use `studioApi: { "major": 1, "minMinor": 6 }`. Hosts also load existing 1.4 and 1.5 manifests. Mark optional external meters explicitly in Layout Editor if the block does not publish a matching stream. A panel using block-owned measurements or grouped writes requires 1.5. Start with [the schema](panel-manifest.schema.json) and [the typed example](examples/channel.mts). Run the packed validation entry as well. It checks dependent bounds, uniqueness of panel IDs and the minor version gate. The schema checks structure. The reflection and execution checks run at binding time.
+For this package use `studioApi: { "major": 1, "minMinor": 7 }`. Hosts also load existing 1.4, 1.5 and 1.6 manifests. Mark optional external meters explicitly in Layout Editor if the block does not publish a matching stream. A panel using block-owned measurements or grouped writes requires 1.5. Start with [the schema](panel-manifest.schema.json) and [the typed example](examples/channel.mts). Run the packed validation entry as well. It checks dependent bounds, uniqueness of panel IDs and the minor version gate. The schema checks structure. The reflection and execution checks run at binding time.
 
 | Field | Contract |
 | --- | --- |
@@ -86,7 +86,7 @@ Save this as `tone.json`. A control widget declares its presentation. The bindin
 Install the SDK tarball and esbuild 0.25 locally. Choose an empty staging directory. The form compiler validates the panel and emits an ordinary executable manifest and module. Review these bytes before approval. Copy the directory containing the manifest and module to distribute it. Include the license with your source and distributions.
 
 ```sh
-npm install ./gnuradio-studio-sdk-1.6.0-beta.1.tgz esbuild@0.25
+npm install ./gnuradio-studio-sdk-1.7.0-beta.1.tgz esbuild@0.25
 npx --no-install gr4-build-panel tone.json staging
 npx --no-install gr4-approve-panel --check staging org.example.tone 1.0.0
 npx --no-install gr4-install-panel staging/org.example.tone/1.0.0 extensions
@@ -141,7 +141,7 @@ export function mount(root, ctx, initial) {
 }
 ```
 
-Bundle with `npx --no-install esbuild instrument.js --bundle --format=esm --platform=browser --outfile=staging/org.example.instrument/1.0.0/instrument.mjs`. Preserve notices for bundled libraries. For pure validation import `extensionManifest` from `@gnuradio/studio-sdk/validation` and call `safeParse`. The runtime and packed tools use this same schema. API 1.6 uses the exported TypeScript `ExtensionManifest` and bundled parser. The historical visualization JSON schema covers schemas 1 and 2.
+Bundle with `npx --no-install esbuild instrument.js --bundle --format=esm --platform=browser --outfile=staging/org.example.instrument/1.0.0/instrument.mjs`. Preserve notices for bundled libraries. For pure validation import `extensionManifest` from `@gnuradio/studio-sdk/validation` and call `safeParse`. The runtime and packed tools use this same schema. API 1.7 uses the exported TypeScript `ExtensionManifest` and bundled parser. The historical visualization JSON schema covers schemas 1 and 2.
 
 ### Bindings and identity
 
@@ -197,3 +197,19 @@ A successful runtime write acknowledges staging on one block in the selected exe
 A discrete command consumes one ordered slot. A block admits one active command plus eleven ordinary waiting commands. Two extra waiting slots are available to gesture finishes. The optional saturated flag signals that ordinary capacity is occupied. Await each discrete action or handle its rejection. Capacity refusal rejects with QuotaExceededError. A failed finish ends that gesture. Keep its error visible, refresh the field and offer a new deliberate action. A disconnected or obsolete handle cannot be reused for another execution. A refused or interrupted write can be ambiguous after network delivery. Read before deciding whether to retry.
 
 Use a grouped patch when the fields together describe one operation. Each member must be a distinct mutable setting on the same node. Acceptance covers staging of that patch. It gives neither a DSP application timestamp nor a cross-client lock. Readonly, graph, variable and measurement handles have their own lifetimes. Self-contained controls use /controls and the package types. Scientific chart authors can install uPlot for /plotting. The npm package name is independent of saved module IDs, graph bindings and manufacturer approval.
+
+### Content size and Design previews (API 1.7)
+
+An optional panel-level `sizing` record requires minMinor 7. Here is a wide, vertically expandable display.
+
+```json
+"sizing": {
+  "minWidth": 280, "minHeight": 160,
+  "preferredWidth": 760, "preferredHeight": 380,
+  "expandX": true, "expandY": true, "aspectRatio": 2
+}
+```
+
+Use CSS pixels for content alone. Dimensions are integers from 1 through 8192. Preferred dimensions must cover minima. Expansion defaults to false when a record is present. The optional width/height ratio (0.01 through 100) guides initial allocation. Supply compact dimensions for a readout and omit expansion. The host can shrink or enlarge any tile. Use container queries or the existing size update to reflow. Avoid resize-triggered config saves, writes and subscriptions. Without hints Studio uses the legacy fallback.
+
+In local Design, observe control state. Graph source means authored literals or resolved expressions. A graph write edits a literal only if the descriptor permits it. A runtime write targets the current verified execution. Check stale and pending separately, and never display a requested value as effective. An unavailable measurement is not zero. Keep calculation and acquisition separate. Do not stage settings on mount, resize or update.

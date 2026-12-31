@@ -41,7 +41,7 @@ export function useInstrumentWindows<T>(valid: (target: T) => boolean) {
     }
   });
 
-  function open(id: string, title: string, target: T) {
+  function open(id: string, title: string, target: T, size = { width: 680, height: 580 }) {
     const existing = owned.current.get(id);
     if (existing && !existing.child.closed) {
       existing.child.focus();
@@ -51,7 +51,7 @@ export function useInstrumentWindows<T>(valid: (target: T) => boolean) {
     const name = 'studio-instrument-' + Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
     let child: Window | null;
     try {
-      child = window.open('about:blank', name, 'popup,width=680,height=580,resizable=yes');
+      child = window.open('about:blank', name, `popup,width=${Math.max(320, size.width)},height=${Math.max(240, size.height)},resizable=yes`);
       if (child?.closed) child = null;
     } catch {
       child = null;

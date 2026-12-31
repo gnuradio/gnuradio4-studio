@@ -1,6 +1,9 @@
+import { useInstrumentSurfaces } from './instrument-surfaces';
+import { instrumentSize } from './model/instrument-sizing';
 import { ControlPanelBuilder } from './control-panel-builder';
 import { InstrumentPane } from '../../components/instrument-pane';
-import { useRef, useState, type DragEvent } from 'react';
+import { DesignGraph } from '../control-panels/design-graph';
+import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { useEditorStore } from '../graph-editor/store/editorStore';
 import { allocateWorkspaceId, hasOverlap, type InstrumentWorkspace, type InstrumentWorkspaces, type WorkspaceMode, type StudioLayoutSpec, type Placement, type StudioPanelSpec } from '../graph-document/model/studio-workspace';
 import { planInstruments } from '../application/plan-instruments';
@@ -12,7 +15,7 @@ import { workspaceDockedLayout } from './model/layout';
 import { applySplitDropToLayout, applySplitSizesToLayout, normalizeStudioLayoutSpec, type SplitDropPosition } from '../graph-document/model/studio-layout';
 import { useInstrumentWindows } from './instrument-windows';
 import { place, withPlacements } from '../graph-document/model/placement';
-import { arrangeBoard, arrangeVisible, autoDockedLayout, duplicateInstrument, initialPlacements } from './model/placements';
+import { arrangeBoard, arrangeVisible, autoDockedLayout, duplicateInstrument, initialPlacements, insertInstrument } from './model/placements';
 import { Freeform } from './freeform';
 import { Confirmation, LayoutMenu, TabTools } from './workspace-tools';
 import { WorkspaceTabs } from './workspace-tabs';
@@ -23,6 +26,8 @@ import './instruments.css';
 
 type Props = Omit<ApplicationViewProps, 'board'> & {
   design: boolean;
+  draft?: import('../application/runtime/named-bindings').BindingGraph['draft'];
+  transition?: string;
   library?: LibraryProps;
   editPlot(id: string): void;
   editControls?: Parameters<typeof planInstruments>[1]['editControls'];
@@ -46,8 +51,10 @@ function dockTarget(event: DragEvent<HTMLDivElement>) {
   return { target: pane.dataset.instrument, side };
 }
 
-export function Instruments({ design, library, renameControlPanel, editPlot, panelEntries, layout, ...runtime }: Props) {
+export function Instruments({ draft, transition, design, library, renameControlPanel, editPlot, panelEntries, layout, ...runtime }: Props) {
   const host = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState(false);
+  const dimensions = () => [host.current?.clientWidth || 1024, host.current?.clientHeight || 720] as const;
   const saved = useEditorStore(state => state.workspaces);
   const panels = useEditorStore(state => state.studioPanels);
   const nodes = useEditorStore(state => state.nodes);
@@ -82,7 +89,13 @@ export function Instruments({ design, library, renameControlPanel, editPlot, pan
   const shown = (p: StudioPanelSpec) => board ? placements.get(p.id)?.hidden === false : p.visible;
   const editors = library ? graphEditors(library.graph, panels, shown) : [];
   const [layoutError, setLayoutError] = useState<string>();
-  const visible = panelEntries.filter(entry => shown(entry.panel));
+  const [editing, setEditing] = useState(false);
+  const idle = Boolean(draft);
+  useEffect(() => { if (!design || !idle) setEditing(false); }, [design, idle]);
+  const preview = draft && { ...draft, readOnly: !design || !editing };
+  const graph = preview && { nodes: library?.graph.nodes ?? [], draft: preview };
+  const visible = panelEntries.filter(entry => shown(entry.panel)).map(entry =>
+    preview && entry.graph && !entry.graph.session ? { ...entry, graph: { ...entry.graph, draft: preview } } : entry);
   const windows = useInstrumentWindows<string>(id => visible.some(entry => entry.panel.id === id));
   const collapsed = design ? designCollapsed : operateCollapsed;
   const detached = new Map(windows.active.map(row => [row.id, row.child]));
@@ -91,6 +104,7 @@ export function Instruments({ design, library, renameControlPanel, editPlot, pan
     if (board) save({ ...saved, boards: boards.map(row => row === board ? { ...board, ...patch } : row) });
   }
   function switchWorkspace(active?: string) {
+    setFit(false);
     save({ ...saved, active, boards });
     setAdding(false);
     search('');
@@ -101,7 +115,7 @@ export function Instruments({ design, library, renameControlPanel, editPlot, pan
   }
   function initialBoard(name: string, mode: WorkspaceMode, includeHidden = false): InstrumentWorkspace {
     const source = includeHidden ? panels.map(p => ({ ...p, visible: true })) : [];
-    const rows = initialPlacements(source, host.current?.clientWidth ?? 1024);
+    const rows = initialPlacements(source, ...dimensions());
     const hidden = new Set(panels.filter(p => !p.visible).map(p => p.id));
     const initial = {
       id: allocateWorkspaceId('workspace', boards), name, mode, snap: true, overlap: true,
@@ -153,7 +167,7 @@ export function Instruments({ design, library, renameControlPanel, editPlot, pan
     const instrument = instruments.get(id);
     if (!instrument) return;
     select(id);
-    if (!windows.open(id, instrument.title, id)) collapse(false);
+    if (!windows.open(id, instrument.title, id, instrumentSize(panels.find(p => p.id === id)!))) collapse(false);
   }
   function move(p: Placement) {
     if (board) change({ placements: [...board.placements.filter(row => row.panelId !== p.panelId), p] });
@@ -169,7 +183,8 @@ export function Instruments({ design, library, renameControlPanel, editPlot, pan
   function drop(id: string) {
     if (!board || !panels.some(p => p.id === id)) return;
     windows.close(id);
-    change(place(board, id));
+    setFit(false);
+    change(insertInstrument(board, panels.find(p => p.id === id)!, ...dimensions()));
     select(id);
     requestAnimationFrame(() => focus(id));
   }
@@ -188,7 +203,7 @@ export function Instruments({ design, library, renameControlPanel, editPlot, pan
   function duplicate(p: StudioPanelSpec) {
     const copy = duplicateInstrument(p, panels, label(p));
     setPanels([...panels, copy]);
-    select(copy.id);
+    added(copy.id);
     requestAnimationFrame(() => focus(copy.id));
   }
   function removeFromTab(id: string) {
@@ -200,15 +215,16 @@ export function Instruments({ design, library, renameControlPanel, editPlot, pan
     select(undefined);
   }
   function arrange() {
-    const width = host.current?.clientWidth || 1024;
+    setFit(false);
+    const [width, height] = dimensions();
     const list = visible.map(entry => entry.panel);
     const error = 'Too many instruments to fit. Hide some instruments first.';
     if (board) {
-      const next = arrangeVisible(board, list, width);
+      const next = arrangeVisible(board, list, width, height);
       if (!next) return setLayoutError(error);
       change(next);
     } else {
-      const rows = initialPlacements(list, width);
+      const rows = initialPlacements(list, width, height, true);
       if (rows.length !== list.length) return setLayoutError(error);
       saveLayout(autoDockedLayout(rows, panels.map(p => p.id)));
     }
@@ -235,16 +251,17 @@ export function Instruments({ design, library, renameControlPanel, editPlot, pan
     }
     available.push(...all.slice(panels.length));
     if (!available.length) return;
-    const width = host.current?.clientWidth || 1024;
+    setFit(false);
+    const [width, height] = dimensions();
     const error = 'Too many instruments to fit. Place individual instruments instead.';
     if (board) {
-      const next = arrangeBoard(board, available, width);
+      const next = arrangeBoard(board, available, width, height);
       if (!next) return setLayoutError(error);
       if (all.length !== panels.length) setPanels(all);
       change(next);
     } else {
       const ids = new Set(available.map(p => p.id));
-      const rows = initialPlacements(available.map(p => ({ ...p, visible: true })), width);
+      const rows = initialPlacements(available.map(p => ({ ...p, visible: true })), width, height, true);
       if (rows.length !== available.length) return setLayoutError(error);
       setPanels(all.map(p => ({ ...p, visible: ids.has(p.id) })));
       saveLayout(autoDockedLayout(rows, all.map(p => p.id)));
@@ -269,7 +286,7 @@ export function Instruments({ design, library, renameControlPanel, editPlot, pan
     setHighlight(undefined);
     const viewport = host.current?.querySelector('.instrument-viewport');
     const target: LibraryChoice = { key };
-    if (floating && viewport) {
+    if (floating && viewport && !fit) {
       const rect = viewport.getBoundingClientRect();
       target.point = {
         x: event.clientX - rect.left + viewport.scrollLeft,
@@ -282,14 +299,19 @@ export function Instruments({ design, library, renameControlPanel, editPlot, pan
     // Read the new membership after adding or restoring a saved instrument.
     const state = useEditorStore.getState();
     const latest = state.workspaces?.boards.find(row => row.id === state.workspaces?.active);
+    const inserted = state.studioPanels.find(p => p.id === id);
+    const fresh = latest && inserted && !placements.has(id);
+    const positioned = fresh ? insertInstrument(latest, inserted, ...dimensions(), target?.point) : latest;
+    if (fresh) setFit(false);
     const dock = target?.dock;
     if (dock) {
       const ids = latest ? latest.placements.map(p => p.panelId) : [...new Set([...members, id])];
       const tree = normalizeStudioLayoutSpec(latest?.dockedLayout ?? split, ids);
       const next = applySplitDropToLayout(tree, id, dock.target, dock.side, ids);
-      if (latest) change({ ...latest, dockedLayout: next });
+      if (positioned) change({ ...positioned, dockedLayout: next });
       else state.setStudioLayout(next);
-    } else if (latest && target?.point) change(place(latest, id, target.point));
+    } else if (positioned && fresh) change(positioned);
+    else if (latest && target?.point) change(place(latest, id, target.point));
     choose(undefined);
     setAdding(false);
     search('');
@@ -314,7 +336,8 @@ export function Instruments({ design, library, renameControlPanel, editPlot, pan
   });
   const split = board && !floating ? workspaceDockedLayout(board, layout) : layout;
   const members = board ? board.placements.map(p => p.panelId) : panelEntries.map(entry => entry.panel.id);
-  const canvas = new Map([...instruments].filter(([id]) => !detached.has(id)));
+  const { slots: canvas, views } = useInstrumentSurfaces(
+    new Map([...instruments].filter(([id]) => !detached.has(id))), select);
   const here = (p: StudioPanelSpec) => !board || placements.has(p.id);
   const matches = !query.trim() ? panels : panels.filter(p => {
     const type = byId.get(p.nodeId ?? '')?.blockTypeId;
@@ -360,7 +383,7 @@ export function Instruments({ design, library, renameControlPanel, editPlot, pan
   const activeTabs = active ? boards.filter(b => b.placements.some(p => p.panelId === active.id)).length +
     (saved?.version ? 0 : 1) : 0;
   const openPicker = () => browse(true);
-  return <div className="flex h-full min-w-0" onDragEnd={() => setHighlight(undefined)}>
+  return <DesignGraph.Provider value={graph}><div className="flex h-full min-w-0" onDragEnd={() => setHighlight(undefined)}>
     <aside aria-label="Instruments" className="instrument-nav" hidden={collapsed}
       onKeyDown={event => {
         if ((event.target as Element).closest('dialog')) return;
@@ -418,9 +441,12 @@ export function Instruments({ design, library, renameControlPanel, editPlot, pan
               </>}
             </div>
             {design && <p className="text-xs break-words">
-              {active.id} · {activeTabs > 1 && 'Configuration shared across ' + activeTabs + ' tabs. '}
-              Copies have separate configurations. Views of the same setting share live changes.
+              {activeTabs > 1 && 'Configuration shared across ' + activeTabs + ' tabs. '}
+              Copies share settings, with independent views.
             </p>}
+            {design && <details key={active.id} className="text-xs break-all">
+              <summary>Instrument ID</summary>{active.id}
+            </details>}
             {design && confirm === 'delete-' + active.id && <Confirmation title="Delete from document?"
               action="Delete instrument" destructive close={() => request(undefined)}
               accept={() => {
@@ -448,6 +474,16 @@ export function Instruments({ design, library, renameControlPanel, editPlot, pan
         <WorkspaceTabs workspaces={saved} active={saved?.active} onChange={switchWorkspace} />
         {design && <TabTools name={board?.name ?? 'Default'} create={create} rename={rename}
           remove={board && (!saved?.version || boards.length > 1) ? removeBoard : undefined} />}
+        <span className="instrument-source" role="status">
+          {transition ?? (draft ? editing && design ? 'Editing graph' : 'Authored' :
+            runtime.executionState === 'running' ? 'Live settings' : 'Offline')}
+        </span>
+        {draft && design && <button className="instrument-edit" aria-pressed={editing}
+          title="Edit graph literals. Expressions stay read only." onClick={() => setEditing(!editing)}>
+          {editing ? 'Done' : 'Edit graph'}</button>}
+        {floating && canvas.size > 0 && <button className="instrument-edit" aria-pressed={fit}
+          title="Fit all visible frames without changing saved positions" onClick={() => setFit(!fit)}>
+          {fit ? '100%' : 'Fit'}</button>}
         <LayoutMenu>
           <div className="instrument-modes" role="group" aria-label="Tab layout">
             <button aria-pressed={!floating} onClick={() => switchMode('docked')}>Docked</button>
@@ -502,18 +538,19 @@ export function Instruments({ design, library, renameControlPanel, editPlot, pan
           <span>{detached.size ? "Select a window in Instruments to reattach it." : hidden ? "Choose Show in Instruments to restore a hidden item." : "Drag a saved instrument here or choose one to add."}</span>
           {!picker && <button disabled={!library} onClick={openPicker}>Add Instrument</button>}
         </div>}
-        {floating ? <Freeform key={board.id} board={board} instruments={canvas} selected={selected} select={select}
+        {floating ? <Freeform key={board.id} board={board} fit={fit} instruments={canvas} selected={selected} select={select}
           design={design} move={move} detach={detach} /> :
           <WorkspaceView design={design} layout={split} onDetach={detach} mounted={canvas} highlight={highlight}
             onSplitDrop={(from, to, side) => saveLayout(applySplitDropToLayout(split, from, to, side, members))}
             onSplitSizesChange={(path, sizes) => saveLayout(applySplitSizesToLayout(split, path, sizes, members))} />}
       </div>
     </div>
+    {views}
     {windows.render((id, close) => <div className="flex h-full flex-col">
-      <InstrumentPane title={<span className="truncate">{instruments.get(id)?.title} · {runtime.executionState === 'running' ? 'Live settings' : 'Instrument'}</span>}
+      <InstrumentPane title={<span className="truncate">{instruments.get(id)?.title} · {transition ?? (draft ? editing && design ? 'Editing graph' : 'Authored' : runtime.executionState === 'running' ? 'Live settings' : 'Offline')}</span>}
         action={<button onClick={close}>Reattach</button>}>
         {instruments.get(id)?.content}
       </InstrumentPane>
     </div>)}
-  </div>;
+  </div></DesignGraph.Provider>;
 }

@@ -1,6 +1,6 @@
 {
   "name": "@gnuradio/studio-sdk",
-  "version": "1.6.0-beta.1",
+  "version": "1.7.0-beta.1",
   "license": "MIT",
   "type": "module",
   "types": "./index.d.ts",

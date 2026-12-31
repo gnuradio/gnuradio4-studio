@@ -10,7 +10,7 @@ if (!source || !destination || extra) throw Error('Usage: gr4-build-panel panel.
 const original = JSON.parse(await readFile(source, 'utf8'));
 const { groups, ...view } = original.panel;
 const slots = Object.values(view.bindings ?? {});
-const minMinor = view.roles || slots.some(spec => spec?.declaredType || spec?.sources) ? 6
+const minMinor = view.sizing ? 7 : view.roles || slots.some(spec => spec?.declaredType || spec?.sources) ? 6
   : slots.some(spec => spec?.kind === 'measurement' && spec.self) ? 5 : 4;
 const manifest = extensionManifest.parse({
   schemaVersion: 3, studioApi: { major: 1, minMinor },

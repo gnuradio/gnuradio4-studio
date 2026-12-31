@@ -1,6 +1,7 @@
 import { resolveRoles, selectRole } from '../application/runtime/block-roles';
 import { compatibleChoices, selfBound } from './library-sources';
-import { useState, type ReactNode } from 'react';
+import { sinkInstanceLabel } from './model/panel-titles';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { StudioDataPanelSpec, SavedPanelBinding } from '../graph-document/model/studio-workspace';
 import { resolveBinding, type BindingGraph } from '../application/runtime/named-bindings';
 import { panelExtensions, type ExtensionDefinition } from './model/panel-extensions';
@@ -25,6 +26,11 @@ export function BindingForm({ edit, graph, owners, onSave, onClose }: {
   onClose(): void;
 }) {
   const { definition: view, original } = edit;
+  const opener = useRef(document.activeElement);
+  useEffect(() => {
+    const button = opener.current;
+    return () => { if (button instanceof HTMLElement && button.isConnected) button.focus(); };
+  }, []);
   const [chosen, choose] = useState(edit.nodeId);
   const nodeId = owners ? chosen : edit.nodeId;
   const [bindings, setBindings] = useState(original?.bindings ?? {});
@@ -110,7 +116,18 @@ export function BindingForm({ edit, graph, owners, onSave, onClose }: {
         </svg>
         <h3 title={view.key}>{view.title}</h3>
       </header>
-      <div className="binding-fields">
+      <div className="binding-fields" onKeyDown={event => {
+        if (!event.altKey || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+        const fields = [...event.currentTarget.querySelectorAll<HTMLElement>('select, summary')].filter(el => el.offsetWidth);
+        const index = fields.indexOf(event.target as HTMLElement);
+        if (index < 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? fields.length - 1 :
+          (index + (event.key === 'ArrowUp' ? -1 : 1) + fields.length) % fields.length;
+        fields[next].focus();
+        fields[next].scrollIntoView({ block: 'nearest' });
+      }}>
         {single ? nodeId && <div className="binding-owner"><span>Block</span><strong>{nodeId}</strong></div> :
           <label>Block
             <select aria-label="Graph block" value={nodeId} onChange={event => choose(event.target.value)}>
@@ -126,7 +143,7 @@ export function BindingForm({ edit, graph, owners, onSave, onClose }: {
                 onChange={event => setBindings(selectRole(bindings, role, event.target.value))}>
                 <option value="">{assigned && !selected ? 'Check saved targets' : optional ? 'None' :
                   candidates.length ? 'Choose block' : 'No compatible block'}</option>
-                {candidates.map(node => <option key={node.id} value={node.id}>{node.id} · {node.type.split('::').pop()}</option>)}
+                {candidates.map(node => <option key={node.id} value={node.id}>{sinkInstanceLabel(node.id, node.type)} · {node.type.split('::').pop()}</option>)}
               </select>
             </label>
             {issue && (assigned || !candidates.length) && <p role="status" className="text-xs text-amber-300">{issue}</p>}
@@ -152,6 +169,7 @@ export function BindingForm({ edit, graph, owners, onSave, onClose }: {
         </details>}
       </div>
       <footer>
+        <small className="mr-auto">Alt + ↑ ↓ · Move between connections</small>
         <button type="button" onClick={onClose}>Cancel</button>
         <button type="submit" disabled={!complete}>{action}</button>
       </footer>
@@ -183,7 +201,7 @@ export function ExtensionAuthoring({ graph, selectedId, onSave }: {
       if (definition) open(definition);
     }}>
       <option value="">{caption}…</option>
-      {views.map(view => <option key={view.key} value={view.key}>{view.title} · {view.key}</option>)}
+      {views.map(view => <option key={view.key} value={view.key}>{view.title}</option>)}
     </select>}
     {edit && <BindingForm graph={graph} edit={edit} onClose={() => setEdit(undefined)} onSave={bindings => {
       onSave(edit, bindings);

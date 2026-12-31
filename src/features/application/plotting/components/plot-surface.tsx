@@ -106,11 +106,13 @@ export function PlotSurface({
 }: PlotSurfaceProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
+  const aging = frame.meta?.receivedAt !== undefined;
   const [, refreshAge] = useState(0);
   useEffect(() => {
+    if (!aging) return;
     const timer = window.setInterval(() => refreshAge(v => v + 1), 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [aging]);
   const [diagnosticsCollapsed, setDiagnosticsCollapsed] = useState(true);
   const [contextMenu, setContextMenu] = useState<ContextMenuState>(null);
 

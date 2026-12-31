@@ -109,3 +109,38 @@ it('keeps copies independently configurable and gives repeated copies distinct n
   expect(second.title).toBe('Display copy 2');
   expect(new Set([panel.id, first.id, second.id]).size).toBe(3);
 });
+
+it('shares weighted geometry across modes and keeps a compact column beside a growing plot', async () => {
+  const { autoDockedLayout, insertInstrument } = await import('./placements');
+  const plot = { id: 'display', kind: 'waterfall' as const, nodeId: 'source', visible: true, previewOnCanvas: false,
+    visualizationId: 'builtin.waterfall' };
+  const scalar = { ...plot, kind: 'scalar' as const, id: 'level', visualizationId: 'builtin.scalar' };
+  const controls = { kind: 'control' as const, id: 'inputs', visible: true, widgets: [] };
+  const panels = [plot, scalar, controls];
+  const rows = initialPlacements(panels, 1600, 960);
+  expect(rows[0].width).toBeGreaterThan(rows[1].width * 2);
+  expect(rows[1].x).toBe(rows[2].x);
+  expect(rows[1].height).toBe(160);
+  expect(autoDockedLayout(rows, panels.map(p => p.id)).root).toMatchObject({
+    direction: 'row', sizes: [rows[0].width, rows[1].width], children: [{ panelId: plot.id }, { direction: 'column' }],
+  });
+  const inserted = insertInstrument(board, scalar, 1200, 700);
+  expect(inserted.placements[0]).toBe(p);
+  expect(inserted.placements[1]).toMatchObject({ x: 512, y: 16, width: 256 });
+  for (const w of [280, 556, 740, 1096, 1360, 1920]) {
+    const many = initialPlacements([...panels, ...panels.map(panel => ({ ...panel, id: panel.id + '-2' }))], w, 660);
+    expect(many).toHaveLength(6);
+    expect(many.every(a => a.x + a.width <= w && !many.some(b => intersects(a,b)))).toBe(true);
+  }
+});
+
+it('does not change manually specified split weights when sizing content', async () => {
+  const { dockMetrics, instrumentSize } = await import('./instrument-sizing');
+  const row = { kind: 'split' as const, direction: 'row' as const,
+    children: ['a','b'].map(panelId => ({ kind: 'pane' as const, panelId })) };
+  const size = instrumentSize({ kind: 'control', id: 'a', visible: true, widgets: [] });
+  const mounted = new Map([['a', { size }], ['b', { size: { ...size, width: 640 } }]]);
+  expect(dockMetrics(row, mounted).node).toMatchObject({ sizes: [352,640] });
+  expect(dockMetrics({ ...row, sizes: [5,4] }, mounted).node).toMatchObject({ sizes: [5,4] });
+  expect(row).not.toHaveProperty('sizes');
+});

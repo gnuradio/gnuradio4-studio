@@ -22,8 +22,9 @@ export type BindingGraph = {
   nodes: readonly BindingNode[];
   variables: readonly BindingVariable[];
   session?: SessionRecord | null;
-  // Present only in a local, transient block editor while the graph is idle.
+  // Local only. Read-only previews never grant graph write authority.
   draft?: {
+    readOnly?: boolean;
     current(node: BindingNode): boolean;
     read(node: BindingNode, name: string): import('../../../../sdk/index').Json | undefined;
     apply(node: BindingNode, values: Record<string, import('../../../../sdk/index').Json>): void;

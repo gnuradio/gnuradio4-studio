@@ -1,3 +1,4 @@
+import { dockMetrics } from '../workspace/model/instrument-sizing';
 import type { Values } from '../../../sdk/index';
 import { LayoutSplitGroup } from '../workspace/layout-split-group';
 import { type ReactNode } from 'react';
@@ -19,30 +20,6 @@ export type ApplicationViewProps = {
   onSaveConfig?: (id: string, version: number, values: Values) => void;
   onUpdateVariableValue?: (variableName: string, binding: ExpressionBinding) => void;
 };
-
-const MIN_APPLICATION_PANEL_HEIGHT_PX = 208;
-const MIN_APPLICATION_LAYOUT_HEIGHT_PX = 240;
-
-function countVisibleLayoutRows(
-  node: StudioLayoutNode,
-  visibleEntryByPanelId: ReadonlyMap<string, WorkspacePanelViewModel>,
-): number {
-  if (node.kind === 'pane') {
-    return visibleEntryByPanelId.has(node.panelId) ? 1 : 0;
-  }
-
-  const childRows = node.children
-    .map((child) => countVisibleLayoutRows(child, visibleEntryByPanelId))
-    .filter((rowCount) => rowCount > 0);
-
-  if (childRows.length === 0) {
-    return 0;
-  }
-
-  return node.direction === 'column'
-    ? childRows.reduce((sum, rowCount) => sum + rowCount, 0)
-    : Math.max(...childRows);
-}
 
 export function ApplicationView({ board, panelEntries, layout: originalLayout, move, ...runtime }: ApplicationViewProps & {
   move?: import('react').ComponentProps<typeof Freeform>['move'];
@@ -132,12 +109,8 @@ export function ApplicationView({ board, panelEntries, layout: originalLayout, m
     );
   };
 
-  const renderedLayout = renderLayoutNode(layout.root);
-  const minimumLayoutHeightPx = Math.max(
-    MIN_APPLICATION_LAYOUT_HEIGHT_PX,
-    countVisibleLayoutRows(layout.root, visibleEntryByPanelId) * MIN_APPLICATION_PANEL_HEIGHT_PX,
-  );
-
+  const metrics = dockMetrics(layout.root, instruments);
+  const renderedLayout = renderLayoutNode(metrics.node);
   if (!renderedLayout) {
     return (
       <div className="h-full w-full p-6 text-sm text-slate-400">
@@ -148,7 +121,7 @@ export function ApplicationView({ board, panelEntries, layout: originalLayout, m
 
   return (
     <div className="h-full w-full p-1 overflow-auto">
-      <div className="min-h-full" style={{ height: `${minimumLayoutHeightPx}px` }}>
+      <div className="min-h-full" style={{ height: metrics.minimum, minWidth: metrics.minWidth }}>
         {renderedLayout}
       </div>
     </div>

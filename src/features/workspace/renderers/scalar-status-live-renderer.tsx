@@ -50,7 +50,7 @@ export function ScalarStatusLiveRenderer({ liveContext, presentation }: ScalarSt
     return () => { clearInterval(timer); release(); };
   }, [source, running]);
 
-  const status = !running ? 'Session is not running.' : !source ? liveContext.binding.reason ?? 'No active stream.'
+  const status = !running ? 'Inactive · no samples' : !source ? liveContext.binding.reason ?? 'No active stream.'
     : error ?? (!rows.length ? 'Waiting for scalar values…' : undefined);
   return (
     <div className="h-full min-h-0 overflow-auto px-1">
@@ -58,7 +58,7 @@ export function ScalarStatusLiveRenderer({ liveContext, presentation }: ScalarSt
         const label = row.label ?? `Channel ${index + 1}`;
         return <div key={index} className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-700 px-2 py-1">
           <span className="truncate text-sm" title={label}>{label}</span>
-          <span className={presentation === 'scalar' ? 'font-mono text-2xl' : 'font-mono text-base'} title={String(row.value)}>
+          <span className={presentation === 'scalar' ? 'font-mono text-lg' : 'font-mono text-base'} title={String(row.value)}>
             {formatValue(row.value, row.unit ?? '')}
           </span>
         </div>;

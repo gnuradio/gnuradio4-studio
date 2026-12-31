@@ -1,3 +1,4 @@
+import { dockMetrics } from '../workspace/model/instrument-sizing';
 import { InstrumentPane } from '../../components/instrument-pane';
 import { LayoutDropTarget as DropTarget } from './layout-drag-drop';
 import { edgeDropCollisionDetection } from './layout-drop-collision';
@@ -62,30 +63,6 @@ export type WorkspaceViewProps = {
   onSplitSizesChange?: (splitPath: SplitNodePath, sizes: number[]) => void;
   onDetach?: (id: string) => void;
 };
-
-const MIN_WORKSPACE_LAYOUT_HEIGHT_PX = 240;
-
-function countVisibleLayoutRows(
-  node: StudioLayoutNode,
-  mounted: Mounted,
-): number {
-  if (node.kind === 'pane') {
-    return mounted.has(node.panelId) ? 1 : 0;
-  }
-
-  const childRows = node.children
-    .map((child) => countVisibleLayoutRows(child, mounted))
-    .filter((rowCount) => rowCount > 0);
-
-  if (childRows.length === 0) {
-    return 0;
-  }
-
-  return node.direction === 'column'
-    ? childRows.reduce((sum, rowCount) => sum + rowCount, 0)
-    : Math.max(...childRows);
-}
-
 
 function LayoutTreePaneNode({ id, live, activeDragPanelId, onDetach, edge }: {
   edge?: SplitDropPosition;
@@ -260,12 +237,9 @@ export function WorkspaceView({
       },
     }),
   );
-  const minimumLayoutHeightPx = Math.max(
-    MIN_WORKSPACE_LAYOUT_HEIGHT_PX,
-    countVisibleLayoutRows(layout.root, mounted) * 208,
-  );
+  const metrics = dockMetrics(layout.root, mounted);
   const tree = renderLayoutTreeNode({
-    node: layout.root,
+    node: metrics.node,
     mounted,
     highlight,
     nodePath: [],
@@ -311,7 +285,7 @@ export function WorkspaceView({
     <div className="h-full w-full p-1 overflow-auto">
       <div
         className="min-h-full flex flex-col"
-        style={{ height: `${minimumLayoutHeightPx}px` }}
+        style={{ height: metrics.minimum, minWidth: metrics.minWidth }}
       >
         <DndContext
           sensors={sensors}
@@ -324,7 +298,7 @@ export function WorkspaceView({
           <DragOverlay>
             {activeDragPanelId ? (
               <div className="rounded border border-emerald-500/70 bg-slate-900/90 px-2 py-1 text-xs text-slate-100 shadow-lg">
-                {activeDragPanelId}
+                {mounted.get(activeDragPanelId)?.title}
               </div>
             ) : null}
           </DragOverlay>

@@ -93,10 +93,10 @@ export function extensionControl(target: ControlTarget, scope: Scope) {
     reading = true;
     try { await refresh(); }
     catch (cause) {
-      if (!(cause instanceof DOMException && cause.name === 'AbortError' && current())) {
-        fault = String(cause);
-        notify();
-      }
+      // A session may already report running while submission is busy.
+      // Cancellation revokes access immediately, but isn't a rejected edit.
+      if (!(cause instanceof DOMException && cause.name === 'AbortError')) fault = String(cause);
+      notify();
     }
     finally {
       reading = false;

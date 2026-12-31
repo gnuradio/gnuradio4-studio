@@ -37,7 +37,7 @@ export interface ControlDescriptor {
 }
 
 export interface ControlState {
-  /** Source of effective values. Stopped transient editors edit graph literals. */
+  /** Source of effective values. Graph values include resolved expressions. Check descriptor.writable before offering edits. */
   readonly source?: 'graph' | 'runtime' | 'variable';
   readonly requested?: Json;
   /** Last staged value for this execution. Scheduler application is observed separately. */
@@ -84,15 +84,27 @@ export interface ExtensionContext {
   report(level: 'warning' | 'error', message: string): void;
 }
 
+/** Content box in CSS pixels. No host chrome, device pixels or persisted geometry. */
+export interface InstrumentSizing {
+  minWidth: number;
+  minHeight: number;
+  preferredWidth: number;
+  preferredHeight: number;
+  expandX?: boolean;
+  expandY?: boolean;
+  aspectRatio?: number;
+}
+
 export interface ExtensionManifest {
   schemaVersion: 3;
-  studioApi: { major: 1; minMinor: 4 | 5 | 6 };
+  studioApi: { major: 1; minMinor: 4 | 5 | 6 | 7 };
   id: string;
   version: string;
   panels: readonly {
     id: string;
     title: string;
     blockTypes?: readonly string[];
+    sizing?: InstrumentSizing;
     roles?: Readonly<Record<string, BlockRole>>;
     bindings: Readonly<Record<string, BindingDeclaration>>;
     configVersion: number;
