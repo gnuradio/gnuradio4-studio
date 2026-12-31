@@ -9,7 +9,7 @@ const roots = [];
 afterEach(() => roots.splice(0).forEach((root) => fs.rmSync(root, { recursive: true, force: true })));
 
 function fixture() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'studio sandbox '));
+  const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'studio sandbox '));
   roots.push(root);
   const electron = path.join(root, 'libexec/gr4-studio/electron/electron');
   const profile = sandboxProfile(electron);
