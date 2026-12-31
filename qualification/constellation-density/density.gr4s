@@ -1,0 +1,148 @@
+{
+  "format": "gr4-studio.graph",
+  "version": 2,
+  "metadata": {
+    "name": "density-qualification.gr4s",
+    "schedulerId": "gr::scheduler::SimpleMulti",
+    "application": {
+      "mode": "in_app",
+      "renderer": "react"
+    },
+    "studio": {
+      "panels": [
+        {
+          "id": "density-a",
+          "nodeId": "density",
+          "kind": "visualization",
+          "visualizationId": "org.gnuradio.density/density",
+          "bindingId": "org.gnuradio.density/density",
+          "title": "Constellation density",
+          "visible": true,
+          "previewOnCanvas": false,
+          "configVersion": 1,
+          "config": {
+            "colorMap": "amber",
+            "log": false
+          }
+        },
+        {
+          "id": "peak",
+          "nodeId": "density",
+          "kind": "visualization",
+          "visualizationId": "org.gnuradio.density/peak",
+          "bindingId": "org.gnuradio.density/peak",
+          "title": "Peak cells",
+          "visible": true,
+          "previewOnCanvas": false
+        },
+        {
+          "id": "density-b",
+          "nodeId": "density",
+          "kind": "visualization",
+          "visualizationId": "org.gnuradio.density/density",
+          "bindingId": "org.gnuradio.density/density",
+          "title": "Constellation density",
+          "visible": true,
+          "previewOnCanvas": false,
+          "configVersion": 1,
+          "config": {
+            "colorMap": "cyan",
+            "log": true
+          }
+        }
+      ],
+      "variables": [],
+      "layout": {
+        "version": 2,
+        "root": {
+          "kind": "split",
+          "direction": "column",
+          "children": [
+            {
+              "kind": "split",
+              "direction": "column",
+              "children": [
+                {
+                  "kind": "pane",
+                  "panelId": "density-a"
+                },
+                {
+                  "kind": "pane",
+                  "panelId": "peak"
+                }
+              ],
+              "sizes": [
+                1.1,
+                0.9
+              ]
+            },
+            {
+              "kind": "pane",
+              "panelId": "density-b"
+            }
+          ],
+          "sizes": [
+            2,
+            1
+          ]
+        },
+        "activePanelId": "density-a"
+      }
+    }
+  },
+  "graph": {
+    "nodes": [
+      {
+        "id": "signal",
+        "blockType": "gr::density::QpskSource<complex<float32>>",
+        "title": "gr::density::QpskSource<complex<float32>>",
+        "executionMode": "active",
+        "rotation": 0,
+        "position": {
+          "x": 40,
+          "y": 180
+        },
+        "parameters": {}
+      },
+      {
+        "id": "density",
+        "blockType": "gr::density::DensitySink<complex<float32>>",
+        "stream": {
+          "contracts": [
+            {
+              "transport": "websocket",
+              "payloadFormat": "org.gnuradio.density.grid.v1",
+              "wire": "binary"
+            }
+          ]
+        },
+        "title": "Densitysink<complex<float32>>",
+        "executionMode": "active",
+        "rotation": 0,
+        "position": {
+          "x": 304,
+          "y": 94
+        },
+        "parameters": {
+          "transport": {
+            "kind": "literal",
+            "value": "websocket"
+          }
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "signal-to-density",
+        "source": {
+          "nodeId": "signal",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "density",
+          "portId": "in"
+        }
+      }
+    ]
+  }
+}

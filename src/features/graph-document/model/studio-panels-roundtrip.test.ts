@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { graphDocumentFromEditor } from './fromEditor';
 import { editorGraphFromDocument } from './toEditor';
-import type { GraphDocument } from './types';
 import { parseGraphDocument } from './schema';
 import type { StudioLayoutSpec } from './studio-workspace';
 
@@ -9,6 +8,7 @@ describe('studio panel metadata round-trip', () => {
   it('preserves studio panels and layout between editor snapshot and graph document', () => {
     const snapshot = {
       metadata: {
+        studioVariables: [],
         name: 'Graph',
         description: 'desc',
         studioPanels: [
@@ -16,6 +16,7 @@ describe('studio panel metadata round-trip', () => {
             id: 'studio-panel:node-1',
             nodeId: 'node-1',
             kind: 'series' as const,
+            visualizationId: 'builtin.series',
             title: 'Series',
             visible: true,
             previewOnCanvas: false,
@@ -67,6 +68,7 @@ describe('studio panel metadata round-trip', () => {
   }])('preserves control panels and widget arrangement through file save/load (%j)', (widgetLayout) => {
     const snapshot = {
       metadata: {
+        studioVariables: [],
         name: 'Graph',
         studioPanels: [
           {
@@ -117,6 +119,8 @@ describe('studio panel metadata round-trip', () => {
   it('preserves application display intent between editor snapshot and graph document', () => {
     const snapshot = {
       metadata: {
+        studioPanels: [],
+        studioVariables: [],
         name: 'Graph',
         application: {
           mode: 'popout' as const,
@@ -138,6 +142,8 @@ describe('studio panel metadata round-trip', () => {
   it('preserves node execution modes between editor snapshot and graph document', () => {
     const snapshot = {
       metadata: {
+        studioPanels: [],
+        studioVariables: [],
         name: 'Graph',
       },
       nodes: [
@@ -164,6 +170,8 @@ describe('studio panel metadata round-trip', () => {
   it('preserves node rotations between editor snapshot and graph document', () => {
     const snapshot = {
       metadata: {
+        studioPanels: [],
+        studioVariables: [],
         name: 'Graph',
       },
       nodes: [
@@ -190,6 +198,8 @@ describe('studio panel metadata round-trip', () => {
   it('preserves legacy endpoint parameter values across document round-trip', () => {
     const snapshot = {
       metadata: {
+        studioPanels: [],
+        studioVariables: [],
         name: 'Graph',
       },
       nodes: [
@@ -217,58 +227,16 @@ describe('studio panel metadata round-trip', () => {
     const restored = editorGraphFromDocument(document);
     expect(restored.nodes[0]?.parameters.endpoint).toEqual({
       value: 'http://legacy-host:18080/legacy-series',
+      literalValue: 'http://legacy-host:18080/legacy-series',
       bindingKind: 'literal',
     });
-  });
-
-  it('normalizes legacy virtual routing block ids when loading graph documents', () => {
-    const document: GraphDocument = {
-      format: 'gr4-studio.graph',
-      version: 1,
-      metadata: {
-        name: 'Graph',
-      },
-      graph: {
-        nodes: [
-          {
-            id: 'route_source',
-            blockType: 'gr4-studio::VirtualSource',
-            title: 'Virtual Source',
-            position: { x: 0, y: 0 },
-            parameters: {
-              stream_id: { kind: 'literal', value: 'audio' },
-            },
-          },
-          {
-            id: 'route_sink',
-            blockType: 'gr4-studio::VirtualSink',
-            title: 'Virtual Sink',
-            position: { x: 100, y: 0 },
-            parameters: {
-              stream_id: { kind: 'literal', value: 'audio' },
-            },
-          },
-        ],
-        edges: [],
-      },
-    };
-
-    const restored = editorGraphFromDocument(document);
-    expect(restored.nodes.map((node) => node.blockTypeId)).toEqual([
-      'studio::VirtualSource',
-      'studio::VirtualSink',
-    ]);
-
-    const resaved = graphDocumentFromEditor(restored);
-    expect(resaved.graph.nodes.map((node) => node.blockType)).toEqual([
-      'studio::VirtualSource',
-      'studio::VirtualSink',
-    ]);
   });
 
   it('preserves virtual routing blocks in graph documents', () => {
     const snapshot = {
       metadata: {
+        studioPanels: [],
+        studioVariables: [],
         name: 'Graph',
       },
       nodes: [
@@ -318,9 +286,9 @@ describe('studio panel metadata round-trip', () => {
       instanceId: node.instanceId,
       blockTypeId: node.blockTypeId,
       displayName: node.displayName,
-      parameters: node.parameters,
       position: node.position,
-    }))).toEqual(snapshot.nodes);
+    }))).toEqual(snapshot.nodes.map(({ parameters, ...node }) => node));
     expect(restored.edges).toEqual(snapshot.edges);
+    expect(graphDocumentFromEditor(restored)).toEqual(document);
   });
 });

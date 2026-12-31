@@ -7,8 +7,8 @@ import { resolveGraphPorts } from '../../ports/model/resolveGraphPorts';
 import { resolveGraphVariables, type ResolvedGraphVariables } from '../../variables/model/resolveGraphVariables';
 import type { JsonPrimitive } from '../../variables/model/types';
 import { createEdgeId } from '../../graph-editor/model/nodeFactory';
-import { lookupStudioKnownBlockBinding } from '../../graph-editor/runtime/known-block-bindings';
-import { isDescriptorBindingHiddenParameter } from '../../graph-editor/runtime/studio-managed-runtime-authoring';
+import { hidesProducerParameter, producerKind, supportedContracts, waterfallColumns } from '../../graph-editor/runtime/producer-contracts';
+import { MAX_FRAME_BYTES, MAX_FRAME_MIB } from '../../runtime-session/model/snapshot-limits';
 import {
   isVirtualRoutingBlockType,
   isVirtualSinkBlockType,
@@ -406,13 +406,13 @@ function buildRuntimeGraph(
 
 function shouldOmitParameterForBlock(blockTypeId: string, name: string, rawValue: JsonPrimitive | undefined,
   parameterMeta?: BlockParameterMeta): boolean {
-  if (isDescriptorBindingHiddenParameter(blockTypeId, name)) {
+  if (hidesProducerParameter(blockTypeId, name)) {
     return true;
   }
 
   if (
-    (blockTypeId.startsWith('gr::studio::StudioSeriesSink<') ||
-      blockTypeId.startsWith('gr::studio::StudioPowerSpectrumSink<')) &&
+    (producerKind(blockTypeId) === 'series' ||
+      producerKind(blockTypeId) === 'spectrum') &&
     (name === 'x_min' || name === 'x_max')
   ) {
     return true;
@@ -426,6 +426,32 @@ function shouldOmitParameterForBlock(blockTypeId: string, name: string, rawValue
 function indent(lines: string[], spaces = 2): string[] {
   const prefix = ' '.repeat(spaces);
   return lines.map((line) => `${prefix}${line}`);
+}
+
+function validateBinaryWaterfall(node: GraphDocumentNode, value: (name: string) => JsonPrimitive | undefined) {
+  // Defaults from StudioWaterfallSink when neither the graph nor reflection supplies a value.
+  const setting = (name: string, fallback: number) => {
+    const raw = value(name);
+    return raw == null || (typeof raw === 'string' && !raw.trim()) ? fallback : Number(raw);
+  };
+  const fftSize = Math.max(1, setting('fft_size', 1024));
+  const duration = Math.max(0, Math.fround(setting('time_span', 5)));
+  const rate = Math.fround(setting('sample_rate', 48000));
+  if (!Number.isSafeInteger(fftSize) || !Number.isFinite(rate) || !Number.isFinite(duration)) {
+    throw Error(`Binary waterfall ${node.id} requires a whole fft_size and finite sample_rate and time_span values.`);
+  }
+  // The block multiplies two float32 settings before rounding up to whole FFT frames.
+  const samples = Math.fround(duration * (rate > 0 ? rate : 1));
+  const rows = Math.max(1, Math.ceil(samples / fftSize));
+  const columns = waterfallColumns(node.blockType, fftSize);
+  const maxCells = (MAX_FRAME_BYTES - 48) / Float32Array.BYTES_PER_ELEMENT;
+  const maxRows = Math.floor(maxCells / columns);
+  if (rows > maxRows) {
+    const advice = maxRows === 0 ? 'One row is too wide. Reduce fft_size.' :
+      `At most ${maxRows} rows fit. Shorten time_span or decimate the input upstream.`;
+    throw Error(`Binary waterfall ${node.id} exceeds the ${MAX_FRAME_MIB} MiB limit (${rows} rows × ${columns} bins plus a 48-byte header). ` +
+      advice);
+  }
 }
 
 function serializeGraphDocumentToInlineGrc(
@@ -479,41 +505,78 @@ function serializeGraphDocumentToInlineGrc(
         });
       }
 
-      const studioBinding = lookupStudioKnownBlockBinding(node.blockType);
-      if (studioBinding && !parameterEntries.has('payload_format')) {
-        // The control plane now requires authored stream metadata on Studio blocks.
-        // Export the compatibility payload format explicitly so legacy graphs and
-        // graph documents without block-details hydration still prepare cleanly.
-        parameterEntries.set('payload_format', {
-          kind: 'literal',
-          value: studioBinding.payloadFormat,
-        });
+      const parameterValue = (name: string) => {
+        const resolvedParameter = resolved.parametersByNodeId[node.id]?.[name];
+        const parameter = parameterEntries.get(name);
+        if (resolvedParameter?.state === 'resolved') return resolvedParameter.value;
+        return parameter?.kind === 'literal' ? parameter.value : undefined;
+      };
+      const { stream } = node;
+      const studioProducer = producerKind(node.blockType);
+      if (!stream && studioProducer) {
+        throw new Error(`No saved stream declaration for ${node.id}. Select a stream contract in Layout Editor.`);
+      }
+      if (stream) {
+        const explicitFormat = node.parameters.payload_format;
+        const draft = parameterEntries.get('transport');
+        const transport = resolved.parametersByNodeId[node.id]?.transport?.value ??
+          (draft?.kind === 'literal' ? draft.value : undefined);
+        const selected = stream.contracts.find(contract => contract.transport === transport);
+        if (!selected) {
+          throw new Error(`No saved stream contract for ${node.id} with transport ${transport ?? 'unset'}.`);
+        }
+        const format = selected.payloadFormat;
+        if (studioProducer && !supportedContracts(studioProducer).some(contract =>
+          contract.transport === selected.transport && contract.wire === selected.wire && contract.payloadFormat === format)) {
+          throw new Error(`Saved stream contract for ${node.id} does not match ${node.blockType} on ${selected.transport}.`);
+        }
+        if (explicitFormat) {
+          const authored = resolved.parametersByNodeId[node.id]?.payload_format?.value ??
+            (explicitFormat.kind === 'literal' ? explicitFormat.value : undefined);
+          if (authored !== format) {
+            throw new Error(`Explicit payload_format conflicts with the saved stream contract for ${node.id}.`);
+          }
+        }
+        if (studioProducer === 'waterfall') {
+          if (selected.wire === 'binary') {
+            if (blockDetails && !blockDetails.parameters.some(p => p.name === 'binary_snapshot'))
+              throw Error('Binary waterfall requires updated Studio blocks. Select JSON in Layout Editor.');
+            validateBinaryWaterfall(node, (name) => {
+              const meta = blockDetails?.parameters.find(p => p.name === name);
+              return meta && (meta.readOnly || !meta.mutable) ? meta.defaultValue : parameterValue(name);
+            });
+            parameterEntries.set('binary_snapshot', { kind: 'literal', value: true });
+          } else {
+            parameterEntries.delete('binary_snapshot');
+          }
+        }
+        parameterEntries.set('payload_format', { kind: 'literal', value: format });
       }
 
       const sortedParameterEntries = [...parameterEntries.entries()].sort(([left], [right]) => left.localeCompare(right));
       if (sortedParameterEntries.length > 0) {
-        sortedParameterEntries.forEach(([name, parameter]) => {
+        sortedParameterEntries.forEach(([name]) => {
           if (name === 'name') {
             return;
           }
 
-          const resolvedParameter = resolved.parametersByNodeId[node.id]?.[name];
-          const fallbackValue = parameter.kind === 'literal' ? parameter.value : undefined;
-          const parameterValue = resolvedParameter?.state === 'resolved' ? resolvedParameter.value : fallbackValue;
-          const parameterMeta = blockDetails?.parameters.find((candidate) => candidate.name === name);
-          // A catalog can confirm that the old layout key is undeclared.
-          // Without details, keep authored settings for Core to resolve.
-          if (name === 'ui_constraints' && blockDetails && !parameterMeta) {
+          // Only the saved tuple selects the WebSocket encoding.
+          if (studioProducer === 'waterfall' && name === 'binary_snapshot') {
+            lines.push(...indent(['    binary_snapshot: true']));
             return;
           }
-          if (shouldOmitParameterForBlock(node.blockType, name, parameterValue, parameterMeta)) {
+          const value = parameterValue(name);
+          const parameterMeta = blockDetails?.parameters.find((candidate) => candidate.name === name);
+          // Legacy layout keys are only identifiable once the block is known.
+          if (name === 'ui_constraints' && blockDetails && !parameterMeta) return;
+          if (shouldOmitParameterForBlock(node.blockType, name, value, parameterMeta)) {
             return;
           }
           // Saved documents can still carry fields that reflection now marks read-only.
           if (parameterMeta && (parameterMeta.readOnly || !parameterMeta.mutable)) {
             return;
           }
-          const rendered = renderParameterValue(parameterValue, parameterMeta);
+          const rendered = renderParameterValue(value, parameterMeta);
           lines.push(...indent(`${name}: ${rendered}`.split('\n'), 6));
         });
       }

@@ -29,7 +29,7 @@ function input() {
     name, { kind: 'expression' as const, expr: name === 'unresolved' ? 'missing' : '5 * 2' },
   ]));
   const { parametersByNodeId } = resolveGraphVariables({
-    format: 'gr4-studio.graph', version: 1, metadata: { name: 'live' },
+    format: 'gr4-studio.graph', version: 2, metadata: { name: 'live' },
     graph: { nodes: [{ id: 'src', blockType: node.blockTypeId, position: node.position,
       parameters: { ...parameters, autoscale: { kind: 'literal', value: false } } }], edges: [] },
   });

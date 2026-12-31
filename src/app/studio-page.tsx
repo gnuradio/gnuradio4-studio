@@ -12,12 +12,14 @@ import { BackendConsoleDrawer } from '../components/backend-console-drawer';
 import { isControlPlaneWasmEnabled } from '../lib/wasm/control-plane-wasm';
 import { editorNodeIdentity } from '../features/graph-editor/model/types';
 import { useRuntimePlotSettings } from '../features/application/plotting/use-runtime-plot-settings';
+import { OwnedDisplay } from '../features/application/runtime/owned-display';
 import { ApplicationView } from '../features/application/application-view';
 import { useAudioSessionStore } from '../features/application/audio/audio-session-store';
 import { VariablesView } from '../features/variables/variables-view';
 import {
   createDocumentPersistenceService,
   createUntitledDocumentIdentity,
+  triggerDownload,
   type PersistenceResult,
   type SourceKind,
 } from '../features/document-file/document-persistence-service';
@@ -56,20 +58,21 @@ import { getVirtualRoutingBlockDetails } from '../features/graph-editor/model/vi
 import { InspectorPanel } from '../features/inspector/inspector-panel';
 import { GlobalSessionsDrawer } from '../features/runtime-session/components/global-sessions-drawer';
 import { propagateRuntimeSettings, supersedeExpressions, type VariableEdit } from '../features/runtime-session/model/propagate-runtime-settings';
+import { executionKey, sessionKey, streamSource } from '../features/runtime-session/model/stream-identity';
 import { resolveCurrentSessionStudioBindingView } from '../features/runtime-session/model/runtime-binding-resolution';
 import { settingsExecutionId, useRuntimeSessionStore } from '../features/runtime-session/store/runtimeSessionStore';
 import { buildCurrentGraphSubmissionFromEditorSnapshot } from '../features/runtime-submission/model/current-graph-submission';
+import { appendTransportContract } from '../features/workspace/model/declarative-authoring';
+import { VisualizationAuthoring } from '../features/workspace/visualization-authoring';
 import { WorkspaceView, type WorkspacePanelViewModel } from '../features/workspace/workspace-view';
 import { resolveGraphPorts } from '../features/ports/model/resolveGraphPorts';
 import { resolveGraphVariables } from '../features/variables/model/resolveGraphVariables';
-import { deriveDefaultStudioPanelsFromNodes } from '../features/workspace/model/panel-derivation';
 import { buildEffectiveRenderedStudioLayout, shouldShowPanelInRenderedLayout } from '../features/workspace/model/layout';
-import { mergeSavedAndDerivedStudioPanels } from '../features/workspace/model/panel-merge';
 import { buildDisambiguatedPanelTitles } from '../features/workspace/model/panel-titles';
 import {
   addEmptyControlPanelToPanels,
   addControlWidgetToPanels,
-  buildControlWidgetSpec,
+  buildControlWidgetDraft,
   renameControlPanelTitle,
   moveControlWidgetInPanel,
   removeControlWidgetFromPanel,
@@ -81,12 +84,13 @@ import {
   updateControlPanelWidgetLayout,
 } from '../features/control-panels/control-panel-authoring';
 import { PlotStyleModal } from '../features/workspace/plot-style-modal';
-import type {
-  ApplicationMode,
-  StudioLayoutSpec,
-  StudioControlWidgetSliderConfig,
-  StudioPlotStyleConfig,
-  StudioVariable,
+import {
+  allocateWorkspaceId,
+  type ApplicationMode,
+  type StudioLayoutSpec,
+  type StudioControlWidgetSliderConfig,
+  type StudioPlotStyleConfig,
+  type StudioVariable,
 } from '../features/graph-document/model/studio-workspace';
 import { getBlockDetails, type BlockDetails } from '../lib/api/block-details';
 import { getSession, type SessionRecord } from '../lib/api/sessionsApi';
@@ -95,6 +99,7 @@ import { config } from '../lib/config';
 import { isDescriptorBasedBindingFamily } from '../features/graph-editor/runtime/studio-managed-runtime-authoring';
 import {
   buildDisplayApplicationUrl,
+  clearDisplayLaunch,
   subscribeToDisplayApplicationCommands,
   writeDisplayApplicationLaunchSnapshot,
 } from '../features/application/runtime/display-application-launch';
@@ -199,23 +204,6 @@ function buildResolvedParameterValues(
   return resolvedValues;
 }
 
-function buildNewUntitledSnapshot(): EditorSnapshot {
-  return {
-    metadata: {
-      name: STUDIO_UNTITLED_NAME,
-      description: undefined,
-      schedulerId: undefined,
-      studioPanels: [],
-      studioVariables: [],
-      studioLayout: undefined,
-      studioPlotPalettes: undefined,
-      application: undefined,
-    },
-    nodes: [],
-    edges: [],
-  };
-}
-
 function isPristineUntitledTab(tab: ReturnType<typeof useGraphTabsStore.getState>['tabs'][number]): boolean {
   return tab.document.isUntitled && !tab.document.isDirty && tab.snapshot.nodes.length === 0 && tab.snapshot.edges.length === 0;
 }
@@ -233,26 +221,19 @@ export function StudioPage() {
   const [editingBlockId, setEditingBlockId] = useState<string | null>(null);
   const [centerViewByTabId, setCenterViewByTabId] = useState<Record<string, CenterViewMode>>({});
   const [isSessionsDrawerOpen, setIsSessionsDrawerOpen] = useState(false);
-  const [isLeftPanelCollapsed, setIsLeftPanelCollapsed] = useState(false);
   const [catalogSearchFocusToken, setCatalogSearchFocusToken] = useState(0);
-
+  const [leftCollapsed, setLeftCollapsed] = useState(false);
+  const [rightCollapsed, setRightCollapsed] = useState(false);
+  const [compact, setCompact] = useState(false);
+  const [compactLeft, setCompactLeft] = useState(true);
+  const [compactRight, setCompactRight] = useState(true);
   useEffect(() => {
-    function handleFindShortcut(event: KeyboardEvent) {
-      if (
-        (event.ctrlKey || event.metaKey) &&
-        !event.shiftKey &&
-        !event.altKey &&
-        event.key.toLowerCase() === 'f'
-      ) {
-        event.preventDefault();
-        setIsLeftPanelCollapsed(false);
-        setCatalogSearchFocusToken((value) => value + 1);
-      }
-    }
-    window.addEventListener('keydown', handleFindShortcut);
-    return () => window.removeEventListener('keydown', handleFindShortcut);
+    const narrow = window.matchMedia('(max-width: 1200px)');
+    const resize = () => setCompact(narrow.matches);
+    resize();
+    narrow.addEventListener('change', resize);
+    return () => narrow.removeEventListener('change', resize);
   }, []);
-  const [isRightPanelCollapsed, setIsRightPanelCollapsed] = useState(false);
   const [plotStyleEditorPanelId, setPlotStyleEditorPanelId] = useState<string | null>(null);
   const [pendingDestructiveAction, setPendingDestructiveAction] = useState<PendingDestructiveAction>(null);
   const [runtimeVariableOverridesByTabId, setRuntimeVariableOverridesByTabId] = useState<
@@ -290,9 +271,9 @@ export function StudioPage() {
   const activeTabId = useGraphTabsStore((state) => state.activeTabId);
   const initializedTabs = useGraphTabsStore((state) => state.initialized);
   const recoveryWarning = useGraphTabsStore((state) => state.recoveryWarning);
+  const recoveryArchive = useGraphTabsStore((state) => state.recoveryArchive);
   const initializeFromSnapshot = useGraphTabsStore((state) => state.initializeFromSnapshot);
   const createTab = useGraphTabsStore((state) => state.createTab);
-  const updateActiveSnapshot = useGraphTabsStore((state) => state.updateActiveSnapshot);
   const updateTabSnapshot = useGraphTabsStore((state) => state.updateTabSnapshot);
   const setTabDocument = useGraphTabsStore((state) => state.setTabDocument);
   const patchTabDocument = useGraphTabsStore((state) => state.patchTabDocument);
@@ -307,6 +288,19 @@ export function StudioPage() {
   const stopSessionForTab = useRuntimeSessionStore((state) => state.stopSessionForTab);
   const deleteSessionForTab = useRuntimeSessionStore((state) => state.deleteSessionForTab);
   const getTabRuntimeView = useRuntimeSessionStore((state) => state.getTabRuntimeView);
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function observe() {
+      await useRuntimeSessionStore.getState().observeLinkedSessions(controller.signal);
+      if (!controller.signal.aborted) timer = setTimeout(observe, 1000);
+    }
+    void observe();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, []);
   const runtimeContextsByTabId = useRuntimeSessionStore((state) => state.contextsByTabId);
 
   const capabilities = useDocumentStore((state) => state.capabilities);
@@ -377,19 +371,6 @@ export function StudioPage() {
     [runtimeContextsByTabId],
   );
 
-  const derivedWorkspacePanels = useMemo(
-    () =>
-      deriveDefaultStudioPanelsFromNodes(
-        nodes
-          .filter((node) => (node.executionMode ?? 'active') === 'active')
-          .map((node) => ({
-            instanceId: node.instanceId,
-            blockTypeId: node.blockTypeId,
-            displayName: node.displayName,
-          })),
-      ),
-    [nodes],
-  );
   const uniqueBlockTypes = useMemo(
     () => Array.from(new Set(nodes.map((node) => node.blockTypeId))),
     [nodes],
@@ -424,6 +405,11 @@ export function StudioPage() {
   const executionId = settingsExecutionId(activeRuntimeContext);
   const variableTargetsKnown = Boolean(executionId && currentSubmissionContent && activeRuntimeContext?.submittedNodeIdentities &&
     runtimeView?.graphDriftState === 'in-sync');
+  const runError = activeRuntimeContext?.lastActionStatus === 'error' &&
+    (activeRuntimeContext.lastAction === 'start' || activeRuntimeContext.lastAction === 'create')
+    ? activeRuntimeContext.lastError : null;
+  const activeExecution = activeRuntimeContext?.session?.state === 'running' && runtimeView?.executionState === 'running'
+    ? executionKey(activeRuntimeContext.session) : undefined;
   const resolvedGraph = useMemo(
     () => resolveGraphVariables(serializedSnapshot.document),
     [serializedSnapshot.document],
@@ -462,7 +448,7 @@ export function StudioPage() {
   );
   const updateVariableValueByName = useCallback(
     (variableName: string, binding: StudioVariable['binding']) => {
-      const targetVariable = (studioVariables ?? []).find((variable) => variable.name === variableName);
+      const targetVariable = studioVariables.find((variable) => variable.name === variableName);
       if (!targetVariable) {
         return;
       }
@@ -515,12 +501,12 @@ export function StudioPage() {
         });
         return;
       }
-      if (command.sourceTabId !== activeTabId) {
+      if (!activeExecution || command.execution !== activeExecution || command.sourceTabId !== activeTabId) {
         return;
       }
       updateVariableValueByName(command.variableName, command.binding);
     });
-  }, [activeTabId, expressionHistory, queryClient, updateVariableValueByName]);
+  }, [activeExecution, activeTabId, expressionHistory, queryClient, updateVariableValueByName]);
   useEffect(() => {
     setRuntimeVariableOverridesByTabId((current) => {
       let changed = false;
@@ -538,17 +524,9 @@ export function StudioPage() {
       return changed ? next : current;
     });
   }, [runtimeContextsByTabId]);
-  const mergedWorkspacePanels = useMemo(
-    () =>
-      mergeSavedAndDerivedStudioPanels({
-        savedPanels: studioPanels,
-        derivedPanels: derivedWorkspacePanels,
-      }),
-    [derivedWorkspacePanels, studioPanels],
-  );
   const variableControlNames = useMemo(() => {
     const names = new Set<string>();
-    mergedWorkspacePanels.forEach((panel) => {
+    studioPanels.forEach((panel) => {
       if (panel.kind !== 'control') {
         return;
       }
@@ -559,35 +537,35 @@ export function StudioPage() {
       });
     });
     return names;
-  }, [mergedWorkspacePanels]);
+  }, [studioPanels]);
   const handleRemoveVariable = useCallback(
     (variableId: string) => {
-      const variable = (studioVariables ?? []).find((entry) => entry.id === variableId);
+      const variable = studioVariables.find((entry) => entry.id === variableId);
       if (variable) {
-        setStudioPanels(removeControlWidgetsBoundToVariable(mergedWorkspacePanels, variable.name));
+        setStudioPanels(removeControlWidgetsBoundToVariable(studioPanels, variable.name));
       }
       removeVariable(variableId);
     },
-    [mergedWorkspacePanels, removeVariable, setStudioPanels, studioVariables],
+    [studioPanels, removeVariable, setStudioPanels, studioVariables],
   );
   const handleCreateVariableControl = useCallback(
     (variableName: string, inputValue?: string) => {
       const resolvedValue = resolvedGraph.variablesByName[variableName]?.value;
-      const widget = buildControlWidgetSpec({
+      const widget = buildControlWidgetDraft({
         variableName,
         label: variableName,
         initialValue: resolvedValue ?? inputValue ?? '',
       });
-      const nextPanels = addControlWidgetToPanels(mergedWorkspacePanels, { widget });
+      const nextPanels = addControlWidgetToPanels(studioPanels, { widget });
       setStudioPanels(nextPanels);
     },
-    [mergedWorkspacePanels, resolvedGraph.variablesByName, setStudioPanels],
+    [studioPanels, resolvedGraph.variablesByName, setStudioPanels],
   );
   const handleRemoveVariableControl = useCallback(
     (variableName: string) => {
-      setStudioPanels(removeControlWidgetsBoundToVariable(mergedWorkspacePanels, variableName));
+      setStudioPanels(removeControlWidgetsBoundToVariable(studioPanels, variableName));
     },
-    [mergedWorkspacePanels, setStudioPanels],
+    [studioPanels, setStudioPanels],
   );
   const effectiveStudioPlotPalettes = useMemo(
     () => (studioPlotPalettes && studioPlotPalettes.length > 0 ? studioPlotPalettes : buildDefaultStudioPlotPalettes()),
@@ -596,9 +574,32 @@ export function StudioPage() {
   const applicationMode = effectiveApplicationMode(application?.mode ?? 'in_app', {
     inProcessControlPlane: isControlPlaneWasmEnabled(),
   });
+  const displayOwner = activeRuntimeContext?.linkedIdentity;
   const applicationTitle = application?.title?.trim() || activeTab?.document.displayName || documentName || 'Application';
   const activeCenterView: CenterViewMode = activeTabId ? centerViewByTabId[activeTabId] ?? 'graph' : 'graph';
   const workspaceNav = useRevealCurrent<HTMLButtonElement>(activeCenterView);
+  const compactDisplay = compact && activeCenterView === 'application';
+  const isLeftPanelCollapsed = compactDisplay ? compactLeft : leftCollapsed;
+  const isRightPanelCollapsed = compactDisplay ? compactRight : rightCollapsed;
+  const setIsLeftPanelCollapsed = compactDisplay ? setCompactLeft : setLeftCollapsed;
+  const setIsRightPanelCollapsed = compactDisplay ? setCompactRight : setRightCollapsed;
+
+  useEffect(() => {
+    function handleFindShortcut(event: KeyboardEvent) {
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.shiftKey &&
+        !event.altKey &&
+        event.key.toLowerCase() === 'f'
+      ) {
+        event.preventDefault();
+        setIsLeftPanelCollapsed(false);
+        setCatalogSearchFocusToken((value) => value + 1);
+      }
+    }
+    window.addEventListener('keydown', handleFindShortcut);
+    return () => window.removeEventListener('keydown', handleFindShortcut);
+  }, [setIsLeftPanelCollapsed]);
   const buildWorkspacePanelEntriesForRuntime = useCallback(
     (runtime: {
       sessionId: string | null;
@@ -616,7 +617,9 @@ export function StudioPage() {
           displayName: node.displayName,
         })),
       );
-      return mergedWorkspacePanels.map((panel) => {
+      return studioPanels.filter(panel =>
+        panel.kind === 'control' || (nodeById.get(panel.nodeId)?.executionMode ?? 'active') === 'active',
+      ).map((panel) => {
         if (!panel.nodeId) {
           if (panel.kind === 'control') {
             return {
@@ -662,6 +665,7 @@ export function StudioPage() {
           blockTypeId: sourceNode.blockTypeId,
           nodeInstanceId: sourceNode.instanceId,
           parameterValues: resolvedParameterValues,
+          stream: sourceNode.stream,
           session: runtime?.session,
         });
 
@@ -682,6 +686,9 @@ export function StudioPage() {
           nodePanelTitle: nodePanelTitlesById.get(sourceNode.instanceId),
           nodeDisplayName: sourceNode.displayName,
           nodeBlockTypeId: sourceNode.blockTypeId,
+          producerStream: sourceNode.stream,
+          bindingParameters: resolvedParameterValues,
+          source: streamSource(runtime?.session, sourceNode.instanceId, bindingView),
           nodeParameters: effectiveParameterValues,
           submittedPlot: ['series', 'series2d', 'histogram', 'waterfall'].includes(panel.kind) &&
             Boolean(sourceNode[editorNodeIdentity]) &&
@@ -700,7 +707,7 @@ export function StudioPage() {
         };
       });
     },
-    [blockDetailsByType, effectiveStudioPlotPalettes, mergedWorkspacePanels, nodes, resolvedGraphForRuntime],
+    [blockDetailsByType, effectiveStudioPlotPalettes, studioPanels, nodes, resolvedGraphForRuntime],
   );
   // Launch snapshots carry authored parameters only. Each window reads its own
   // confirmed display values for the currently running execution.
@@ -708,13 +715,13 @@ export function StudioPage() {
     session: executionId ? activeRuntimeContext?.session : null,
     entries: buildWorkspacePanelEntriesForRuntime(activeRuntimeContext && runtimeView ? {
       sessionId: activeRuntimeContext.sessionId,
-      session: activeRuntimeContext.session,
+      session: activeExecution ? activeRuntimeContext.session : null,
       executionState: runtimeView.executionState,
       graphDriftState: runtimeView.graphDriftState,
       variableTargetsKnown,
       submittedNodeIdentities: activeRuntimeContext.submittedNodeIdentities,
     } : null),
-  }), [activeRuntimeContext, buildWorkspacePanelEntriesForRuntime, executionId, runtimeView, variableTargetsKnown]);
+  }), [activeExecution, activeRuntimeContext, buildWorkspacePanelEntriesForRuntime, executionId, runtimeView, variableTargetsKnown]);
   const workspacePanelEntries = useRuntimePlotSettings(
     workspace.entries, workspace.session, applicationMode === 'new_tab' || applicationMode === 'popout',
   );
@@ -732,7 +739,7 @@ export function StudioPage() {
           entry.bindingTransport === 'websocket' &&
           entry.bindingEndpoint,
       )
-      .map((entry) => `${activeRuntimeContext.sessionId}:${entry.panel.nodeId}`);
+      .map((entry) => `${entry.source?.execution ?? activeRuntimeContext.sessionId}:${entry.panel.nodeId}`);
   }, [activeRuntimeContext?.sessionId, runtimeView?.executionState, workspacePanelEntries]);
 
   useEffect(() => {
@@ -888,14 +895,14 @@ export function StudioPage() {
 
     const persistedHash = activeTab.document.lastPersistedContentHash;
     const nextDirty = persistedHash ? serializedSnapshot.contentHash !== persistedHash : false;
-    updateActiveSnapshot(currentSnapshot, { dirty: nextDirty });
+    updateTabSnapshot(activeTabId, currentSnapshot, { dirty: nextDirty });
   }, [
     activeTab,
     activeTabId,
     activeTabSerializedSnapshot?.contentHash,
     currentSnapshot,
     serializedSnapshot.contentHash,
-    updateActiveSnapshot,
+    updateTabSnapshot,
   ]);
 
   useEffect(() => {
@@ -1114,16 +1121,7 @@ export function StudioPage() {
   };
 
   const handleCreateTab = () => {
-    const snapshot = buildNewUntitledSnapshot();
-    const serialized = serializeEditorSnapshot(snapshot);
-    const tab = createTab({
-      snapshot,
-      document: {
-        ...createUntitledDocumentIdentity(capabilities),
-        documentFormat: serialized.documentFormat,
-        lastPersistedContentHash: serialized.contentHash,
-      },
-    });
+    const tab = createTab();
 
     ensureTabContext(tab.id);
     setRuntimeActiveTab(tab.id);
@@ -1227,7 +1225,12 @@ export function StudioPage() {
       studioLayout,
       params.panelEntries.map((entry) => entry.panel),
     );
+    const context = useRuntimeSessionStore.getState().contextsByTabId[params.tabId];
+    const submitted = Object.fromEntries(nodes.filter(node => node[editorNodeIdentity] &&
+      context?.sessionId === params.session.id && context.submittedNodeIdentities?.get(node.instanceId) === node[editorNodeIdentity])
+      .map(node => [node.instanceId, node.blockTypeId]));
     const snapshot = writeDisplayApplicationLaunchSnapshot({
+      sessionKey: sessionKey(params.session), submitted,
       sourceTabId: params.tabId,
       sessionId: params.session.id,
       title: applicationTitle,
@@ -1240,15 +1243,11 @@ export function StudioPage() {
     const target = params.mode === 'new_tab' ? '_blank' : `gr4-studio-app-${snapshot.launchId}`;
     const features =
       params.mode === 'popout'
-        ? 'popup=yes,width=1280,height=820,noopener,noreferrer'
-        : 'noopener,noreferrer';
+        ? 'popup=yes,width=1280,height=820'
+        : undefined;
     const reservedWindow = displayLaunchWindowRef.current && !displayLaunchWindowRef.current.closed
       ? displayLaunchWindowRef.current
       : null;
-    if (reservedWindow) {
-      reservedWindow.location.href = url;
-      reservedWindow.focus();
-    }
     if (window.gr4StudioShell?.openDisplayApplication) {
       void window.gr4StudioShell.openDisplayApplication({
         launchId: snapshot.launchId,
@@ -1257,12 +1256,20 @@ export function StudioPage() {
         snapshot,
       }).then((openResult) => {
         if (!openResult.ok) {
+          clearDisplayLaunch(snapshot.launchId);
           setLastError(`Could not open display application: ${openResult.error}`);
         }
       });
     } else {
-      const opened = reservedWindow ?? window.open(url, target, features);
-      if (!opened) {
+      // With noopener window.open returns null even on success. Detach
+      // the blank window before navigating it to the same-origin display.
+      const opened = reservedWindow ?? window.open('', target, features);
+      if (opened) {
+        opened.opener = null;
+        opened.location.href = url;
+        opened.focus();
+      } else {
+        clearDisplayLaunch(snapshot.launchId);
         setLastError('Browser blocked the display application window.');
       }
     }
@@ -1305,7 +1312,7 @@ export function StudioPage() {
 
     const persistedHash = activeTab.document.lastPersistedContentHash;
     const nextDirty = persistedHash ? serializedSnapshot.contentHash !== persistedHash : activeTab.document.isDirty;
-    updateActiveSnapshot(currentSnapshot, { dirty: nextDirty });
+    updateTabSnapshot(activeTabId, currentSnapshot, { dirty: nextDirty });
 
     const shouldSaveBeforeRun = nextDirty || activeTab.document.isUntitled || !activeTab.document.hasWritableBacking;
     if (shouldSaveBeforeRun) {
@@ -1327,6 +1334,11 @@ export function StudioPage() {
       return;
     }
 
+    if (result.session.state !== 'running') {
+      displayLaunchWindowRef.current?.close();
+      displayLaunchWindowRef.current = null;
+      return;
+    }
     if (launchMode === 'in_app' || launchMode === 'external') {
       setActiveCenterView('application');
       return;
@@ -1379,21 +1391,21 @@ export function StudioPage() {
   };
 
   const createEmptyControlPanel = () => {
-    const result = addEmptyControlPanelToPanels(mergedWorkspacePanels);
+    const result = addEmptyControlPanelToPanels(studioPanels);
     setStudioPanels(result.panels);
     setStudioLayout(buildEffectiveRenderedStudioLayout(studioLayout, result.panels));
   };
 
   const renameControlPanel = (panelId: string, title: string) => {
-    setStudioPanels(renameControlPanelTitle(mergedWorkspacePanels, panelId, title));
+    setStudioPanels(renameControlPanelTitle(studioPanels, panelId, title));
   };
 
   const updateControlPanelLayout = (panelId: string, layout: StudioLayoutSpec) => {
-    setStudioPanels(updateControlPanelWidgetLayout(mergedWorkspacePanels, panelId, layout));
+    setStudioPanels(updateControlPanelWidgetLayout(studioPanels, panelId, layout));
   };
 
   const updateControlWidgetLabelInWorkspace = (panelId: string, widgetId: string, label: string) => {
-    setStudioPanels(updateControlWidgetLabel(mergedWorkspacePanels, panelId, widgetId, label));
+    setStudioPanels(updateControlWidgetLabel(studioPanels, panelId, widgetId, label));
   };
 
   const updateControlWidgetInputKindInWorkspace = (
@@ -1401,27 +1413,27 @@ export function StudioPage() {
     widgetId: string,
     inputKind: 'text' | 'number' | 'slider' | 'boolean' | 'enum',
   ) => {
-    setStudioPanels(updateControlWidgetInputKind(mergedWorkspacePanels, panelId, widgetId, inputKind));
+    setStudioPanels(updateControlWidgetInputKind(studioPanels, panelId, widgetId, inputKind));
   };
   const updateControlWidgetSliderConfigInWorkspace = (
     panelId: string,
     widgetId: string,
     slider: StudioControlWidgetSliderConfig,
   ) => {
-    setStudioPanels(updateControlWidgetSliderConfig(mergedWorkspacePanels, panelId, widgetId, slider));
+    setStudioPanels(updateControlWidgetSliderConfig(studioPanels, panelId, widgetId, slider));
   };
 
   const moveControlWidgetInWorkspace = (panelId: string, widgetId: string, direction: 'up' | 'down') => {
-    setStudioPanels(moveControlWidgetInPanel(mergedWorkspacePanels, panelId, widgetId, direction));
+    setStudioPanels(moveControlWidgetInPanel(studioPanels, panelId, widgetId, direction));
   };
 
   const removeControlWidgetInWorkspace = (panelId: string, widgetId: string) => {
-    setStudioPanels(removeControlWidgetFromPanel(mergedWorkspacePanels, panelId, widgetId));
+    setStudioPanels(removeControlWidgetFromPanel(studioPanels, panelId, widgetId));
   };
 
   const moveControlWidgetToPanelInWorkspace = (panelId: string, widgetId: string, targetPanelId: string) => {
     setStudioPanels(
-      moveControlWidgetToPanel(mergedWorkspacePanels, {
+      moveControlWidgetToPanel(studioPanels, {
         sourcePanelId: panelId,
         targetPanelId,
         widgetId,
@@ -1430,13 +1442,14 @@ export function StudioPage() {
   };
 
   const updatePanelPlotStyle = (panelId: string, plotStyle: StudioPlotStyleConfig | undefined) => {
-    const nextPanels = mergedWorkspacePanels.map((panel) => {
+    const nextPanels = studioPanels.map((panel) => {
       if (panel.id !== panelId) {
         return panel;
       }
       return {
         ...panel,
         plotStyle,
+        invalidPlotStyle: undefined,
       };
     });
     setStudioPanels(nextPanels);
@@ -1607,17 +1620,32 @@ export function StudioPage() {
         canCreate={commandsAvailable}
       />
 
-      {documentError && (
-        <div className="shrink-0 border-b border-rose-900 bg-rose-950/30 px-4 py-2 text-sm text-rose-200">
-          {documentError}
+      {(documentError || runError) && (
+        <div role="alert" className="max-h-40 shrink-0 overflow-auto break-words border-b border-rose-900 bg-rose-950/30 px-4 py-2 text-sm text-rose-200">
+          {documentError && <p>{documentError}</p>}
+          {runError && <p>{runError}</p>}
         </div>
       )}
-      {recoveryWarning && (
-        <div role="alert" className="shrink-0 border-b border-amber-900 bg-amber-950/30 px-4 py-2 text-sm text-amber-200">
+      {(recoveryWarning || recoveryArchive.length > 0) && (
+        <div role="alert" className="max-h-40 shrink-0 overflow-auto border-b border-amber-900 bg-amber-950/30 px-4 py-2 text-sm text-amber-200">
           {recoveryWarning}
+          {recoveryArchive.length > 0 && (
+            <details>
+              <summary className="cursor-pointer underline">Download unrestored graphs ({recoveryArchive.length})</summary>
+              <p>For each version 1 graph, run <code>npm run migrate:graph -- recovered-1.gr4s converted.gr4s</code> in a Studio source checkout. Use the downloaded filename and a new output name.</p>
+              {recoveryArchive.map(({ displayName, content }, index) => {
+                const filename = `recovered-${index + 1}.gr4s`;
+                return (
+                  <button key={filename} className="block underline" onClick={() => triggerDownload(window, filename, content)}>
+                    Download {displayName} as {filename}
+                  </button>
+                );
+              })}
+            </details>
+          )}
         </div>
       )}
-      {!documentError && documentStatusMessage && (
+      {!documentError && !runError && documentStatusMessage && (
         <div className="shrink-0 border-b border-border bg-panel px-4 py-2 text-sm text-emerald-200">
           {documentStatusMessage}
         </div>
@@ -1697,6 +1725,7 @@ export function StudioPage() {
                   type="button"
                   onClick={() => executeStudioCommand('run')}
                   disabled={!canRun}
+                  data-resolved-block-details={blockDetailsByType.size}
                   aria-label="Run"
                   title={runButtonTitle(runtimeView.runIntent)}
                   className="toolbar-button toolbar-icon text-emerald-200"
@@ -1759,13 +1788,52 @@ export function StudioPage() {
                 commandsDisabled={!commandsAvailable || isSessionsDrawerOpen}
               />
             ) : activeCenterView === 'workspace' ? (
+              <div className="flex h-full min-h-0 flex-col">
+                <VisualizationAuthoring
+                  key={`${activeTabId}:${activeTab?.document.internalDocumentId}`}
+                  nodes={nodes.filter(node => (node.executionMode ?? 'active') === 'active')}
+                  details={blockDetailsByType}
+                  transportFor={node => String(resolvedGraphForRuntime.parametersByNodeId[node.instanceId]?.transport?.value ??
+                    node.parameters.transport?.value ??
+                    blockDetailsByType.get(node.blockTypeId)?.parameters.find(field => field.name === 'transport')?.defaultValue ?? '')}
+                  onAddContract={(node, contract) => useEditorStore.setState(state => ({
+                    nodes: state.nodes.map(current => current.instanceId === node.instanceId ? appendTransportContract(current, contract) : current),
+                  }))}
+                  onAdd={(node, view, stream, transport) => {
+                    const panel = {
+                      id: allocateWorkspaceId('panel', studioPanels), nodeId: node.instanceId, kind: view.kind,
+                      visualizationId: view.visualizationId, bindingId: view.bindingId, title: view.title,
+                      visible: true, previewOnCanvas: false,
+                    };
+                    const panels = [...studioPanels, panel];
+                    useEditorStore.setState(state => ({
+                      nodes: node.stream ? state.nodes : state.nodes.map(current => current.instanceId !== node.instanceId ? current : {
+                        ...current, stream,
+                        parameters: current.parameters.transport?.value === transport ? current.parameters : {
+                          ...current.parameters, transport: { value: transport, bindingKind: 'literal' as const },
+                        },
+                      }),
+                      studioPanels: panels,
+                      studioLayout: buildEffectiveRenderedStudioLayout(studioLayout, panels.filter(shouldShowPanelInRenderedLayout)),
+                    }));
+                  }}
+                />
+                <div className="min-h-0 flex-1">
               <WorkspaceView
-                key={`${activeTabId}:${activeTab?.document.internalDocumentId}`}
+                key={`${activeTabId}:${activeTab?.document.internalDocumentId}:${activeExecution}`}
                 panelEntries={renderedWorkspacePanelEntries}
                 layout={workspaceLayout}
                 onSplitDrop={applyLayoutEditorSplitDrop}
                 onSplitSizesChange={applyLayoutEditorSplitSizes}
                 onOpenPanelPlotStyleEditor={(entry) => setPlotStyleEditorPanelId(entry.panel.id)}
+                onVisualizationAction={(id, action) => {
+                  const original = studioPanels.find(panel => panel.id === id);
+                  if (!original || original.kind === 'control') return;
+                  const panels = action === 'remove' ? studioPanels.filter(panel => panel.id !== id)
+                    : [...studioPanels, { ...structuredClone(original), id: allocateWorkspaceId('panel', studioPanels), previewOnCanvas: false }];
+                  setStudioPanels(panels);
+                  setStudioLayout(buildEffectiveRenderedStudioLayout(studioLayout, panels.filter(shouldShowPanelInRenderedLayout)));
+                }}
                 onCreateControlPanel={createEmptyControlPanel}
                 onRenameControlPanel={renameControlPanel}
                 onUpdateControlPanelLayout={updateControlPanelLayout}
@@ -1777,6 +1845,8 @@ export function StudioPage() {
                 onMoveControlWidgetToPanel={moveControlWidgetToPanelInWorkspace}
                 onUpdateVariableValue={updateVariableValueByName}
               />
+                </div>
+              </div>
             ) : activeCenterView === 'variables' ? (
               <VariablesView
               variables={studioVariables}
@@ -1789,13 +1859,21 @@ export function StudioPage() {
               onRemoveVariableControl={handleRemoveVariableControl}
             />
             ) : (
-              <ApplicationView
-                key={`${activeTabId}:${activeTab?.document.internalDocumentId}`}
-                panelEntries={renderedWorkspacePanelEntries}
-                layout={workspaceLayout}
-                executionState={runtimeView?.executionState}
-                onUpdateVariableValue={updateVariableValueByName}
-              />
+              <OwnedDisplay key={displayOwner} ownerKey={displayOwner}>
+                <ApplicationView
+                  key={`${activeTabId}:${activeTab?.document.internalDocumentId}:${activeExecution}`}
+                  panelEntries={renderedWorkspacePanelEntries}
+                  layout={workspaceLayout}
+                  executionState={runtimeView?.executionState}
+                  onSaveConfig={(id, configVersion, config) => {
+                    useEditorStore.setState(state => ({
+                      studioPanels: state.studioPanels.map(panel =>
+                        panel.kind !== 'control' && panel.id === id ? { ...panel, configVersion, config } : panel),
+                    }));
+                  }}
+                  onUpdateVariableValue={updateVariableValueByName}
+                />
+              </OwnedDisplay>
             )}
             <PlotStyleModal
               open={Boolean(activePlotStyleEditorEntry)}

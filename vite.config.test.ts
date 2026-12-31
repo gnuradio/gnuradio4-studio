@@ -8,8 +8,8 @@ describe('desktop CSP', () => {
     const config = await viteConfig({ mode: 'desktop', command: 'serve' });
     const developmentPolicy = config.server?.headers?.['Content-Security-Policy'];
     const previewPolicy = config.preview?.headers?.['Content-Security-Policy'];
-    expect(developmentPolicy).toContain("script-src 'self' 'unsafe-inline';");
-    expect(previewPolicy).toContain("script-src 'self';");
+    expect(developmentPolicy).toContain("script-src 'self' blob: 'unsafe-inline';");
+    expect(previewPolicy).toContain("script-src 'self' blob:;");
     expect(developmentPolicy).not.toContain("'unsafe-eval'");
     expect(previewPolicy).not.toContain("'unsafe-eval'");
   });
@@ -17,7 +17,7 @@ describe('desktop CSP', () => {
   it('protects desktop development while retaining Vite development mode', async () => {
     vi.stubEnv('GR4_STUDIO_DEV_SERVER_URL', 'http://127.0.0.1:5173');
     const config = await viteConfig({ mode: 'development', command: 'serve' });
-    expect(config.server?.headers?.['Content-Security-Policy']).toContain("script-src 'self' 'unsafe-inline';");
+    expect(config.server?.headers?.['Content-Security-Policy']).toContain("script-src 'self' blob: 'unsafe-inline';");
     expect(config.base).toBe('/');
   });
 

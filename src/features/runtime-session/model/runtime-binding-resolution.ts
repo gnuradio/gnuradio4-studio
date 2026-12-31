@@ -1,3 +1,5 @@
+import { validStreamRoute } from './stream-identity';
+import type { ProducerStream } from '../../graph-editor/runtime/producer-contracts';
 import { buildApiUrl } from '../../../lib/api/client';
 import type { SessionRecord, SessionStreamRecord } from '../../../lib/api/sessionsApi';
 import {
@@ -14,6 +16,7 @@ type ResolveCurrentSessionStudioBindingArgs = {
   blockTypeId: string;
   nodeInstanceId: string;
   parameterValues: Record<string, string>;
+  stream?: ProducerStream;
   session?: SessionRecord | null;
 };
 
@@ -115,13 +118,13 @@ function resolveSessionStreamDescriptor(params: {
 }
 
 function validateStudioDescriptorPolicy(params: {
-  knownBinding: StudioKnownBlockBinding;
+  knownBinding: Pick<StudioKnownBlockBinding, 'supportedTransports' | 'payloadFormat'> & Partial<Pick<StudioKnownBlockBinding, 'family'>>;
   blockTypeId: string;
   nodeInstanceId: string;
   authoredBinding: StudioBindingView;
   descriptor: SessionStreamRecord;
 }): StudioBindingView | null {
-  if (!params.knownBinding.supportedTransports.includes(params.descriptor.transport as never)) {
+  if (!params.knownBinding.supportedTransports.some(mode => mode === params.descriptor.transport)) {
     return invalidDescriptorBinding({
       blockTypeId: params.blockTypeId,
       family: params.knownBinding.family,
@@ -158,17 +161,30 @@ export function resolveCurrentSessionStudioBindingView(
   args: ResolveCurrentSessionStudioBindingArgs,
 ): StudioBindingView {
   const fallback = buildStudioBindingView(args.blockTypeId, args.parameterValues);
-  const knownBinding = lookupStudioKnownBlockBinding(args.blockTypeId);
+  const adapter = lookupStudioKnownBlockBinding(args.blockTypeId);
 
-  if (!knownBinding) {
-    return fallback;
-  }
+  if (!adapter && !args.stream) return fallback;
 
-  const authoredBinding = buildStudioDescriptorAuthoringView(args.blockTypeId, args.parameterValues);
+  const authoredBinding: StudioBindingView = adapter
+    ? buildStudioDescriptorAuthoringView(args.blockTypeId, args.parameterValues)
+    : { status: 'configured', blockTypeId: args.blockTypeId, transport: args.parameterValues.transport };
   if (authoredBinding.status !== 'configured') {
     return authoredBinding;
   }
 
+  const contract = args.stream?.contracts.find(row => row.transport === authoredBinding.transport);
+  if (args.stream && !contract) {
+    return invalidDescriptorBinding({
+      blockTypeId: args.blockTypeId,
+      transport: authoredBinding.transport,
+      reason: 'The saved stream has no contract for this transport.',
+    });
+  }
+  const knownBinding = {
+    supportedTransports: args.stream?.contracts.map(row => row.transport) ?? adapter!.supportedTransports,
+    family: adapter?.family,
+    payloadFormat: contract?.payloadFormat ?? adapter!.payloadFormat,
+  };
   const descriptorLookup = resolveSessionStreamDescriptor({
     session: args.session,
     nodeInstanceId: args.nodeInstanceId,
@@ -188,6 +204,16 @@ export function resolveCurrentSessionStudioBindingView(
     });
   }
 
+  const { descriptor, path } = descriptorLookup;
+  const declaredId = args.parameterValues.stream_id?.trim();
+  if (!args.session || !validStreamRoute(args.session.id, descriptor.id, descriptor.transport, path) ||
+      (declaredId && declaredId !== descriptor.id) ||
+      args.session.streams?.some(row => row !== descriptor &&
+        (row.id === descriptor.id || row.blockInstanceName === args.nodeInstanceId))) {
+    return invalidDescriptorBinding({
+      blockTypeId: args.blockTypeId, reason: 'Invalid or ambiguous runtime stream identity or route.',
+    });
+  }
   const policyFailure = validateStudioDescriptorPolicy({
     knownBinding,
     blockTypeId: args.blockTypeId,
@@ -205,7 +231,8 @@ export function resolveCurrentSessionStudioBindingView(
     family: knownBinding.family,
     payloadFormat: descriptorLookup.descriptor.payloadFormat,
     transport: authoredBinding.transport,
-    endpoint: buildApiUrl(descriptorLookup.path),
+    streamId: descriptor.id,
+    endpoint: buildApiUrl(path),
     updateMs: authoredBinding.updateMs,
     sampleRate: authoredBinding.sampleRate,
     channels: authoredBinding.channels,

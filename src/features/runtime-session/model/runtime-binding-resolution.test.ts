@@ -22,6 +22,24 @@ const stoppedSession = (): SessionRecord => ({
 });
 
 describe('descriptor-based runtime binding resolution', () => {
+  it('checks the runtime payload against the saved transport contract before rendering', () => {
+    const binding = resolveCurrentSessionStudioBindingView({
+      blockTypeId: 'gr::studio::StudioSeriesSink<float32>',
+      nodeInstanceId: 'series0',
+      parameterValues: { transport: 'websocket' },
+      stream: { contracts: [
+        { transport: 'http_poll', wire: 'json', payloadFormat: 'series-window-json-v1' },
+        { transport: 'websocket', wire: 'binary', payloadFormat: 'other-binary-v2' },
+      ] },
+      session: runningSession([{
+        id: 'series0', blockInstanceName: 'series0', transport: 'websocket',
+        payloadFormat: 'series-window-json-v1', path: '/sessions/sess-1/streams/series0/ws', ready: true,
+      }]),
+    });
+    expect(binding.status).toBe('invalid');
+    expect(binding.reason).toContain('other-binary-v2');
+  });
+
   it('resolves a series descriptor when the stream descriptor is present', () => {
     expect(
       resolveCurrentSessionStudioBindingView({

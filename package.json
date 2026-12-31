@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite",
     "dev:wasm": "vite --mode wasm",
+    "migrate:graph": "esbuild scripts/migrate-graph.ts --bundle --platform=node --outfile=build/migrate-graph.cjs && node build/migrate-graph.cjs",
     "sync:wasm": "node scripts/sync-control-plane-wasm.mjs",
     "build": "node scripts/build.mjs",
     "build:web": "tsc -b && vite build",

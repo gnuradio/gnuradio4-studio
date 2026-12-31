@@ -3,7 +3,8 @@ import { getSession } from '../../../lib/api/sessionsApi';
 import { executionKey } from '../../runtime-session/model/stream-identity';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StreamSource } from '../../runtime-session/model/stream-identity';
-import { MAX_FRAME_BYTES, SnapshotHub, type SnapshotFrame } from './snapshot-hub';
+import { MAX_FRAME_BYTES, snapshotByteLimit } from '../../runtime-session/model/snapshot-limits';
+import { SnapshotHub, type SnapshotFrame } from './snapshot-hub';
 
 const base: StreamSource = {
   execution: 'server/session/run', sessionId: 's', nodeId: 'fft', streamId: 'fft', transport: 'websocket',
@@ -28,6 +29,7 @@ beforeEach(() => {
 afterEach(() => {
   hub.dispose();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.useRealTimers();
 });
 
@@ -189,6 +191,133 @@ describe('snapshot delivery', () => {
       } else {
         expect(data).toBe(new TextDecoder().decode(bytes));
       }
+    });
+  });
+
+  describe('waterfall JSON snapshots', () => {
+    const format = 'waterfall-spectrum-json-v1';
+    const setting = 'VITE_STUDIO_WATERFALL_JSON_MAX_MIB';
+
+    it.each([undefined, '16', '24', '64', '32MiB', '32.0'])('keeps the default for %s', value => {
+      vi.stubEnv(setting, value);
+      expect(snapshotByteLimit(format, true)).toBe(16 * 1024 * 1024);
+    });
+
+    const actionable = (value?: string) => expect.stringMatching(new RegExp(`${value ?? '16'} MiB.*time_span.*binary WebSocket`));
+
+    it.each([base, http])('keeps the terminal size error after pending and in-flight $transport frames', async source => {
+      vi.stubEnv(setting, '16');
+      const binding = { ...source, format };
+      const oversized = ' '.repeat(MAX_FRAME_BYTES + 1);
+      const fetch = vi.fn(async () => new Response(fetch.mock.calls.length === 3 ? oversized : '{}',
+        { headers: { 'Content-Type': 'application/json' } }));
+      vi.stubGlobal('fetch', fetch);
+      let resume!: () => void;
+      const gate = new Promise<void>(resolve => { resume = resolve; });
+      const trace: string[] = [];
+      const release = hub.subscribe(binding, {
+        async frame({ signal }) {
+          await gate;
+          if (!signal.aborted) trace.push('ready');
+        },
+        status(state) { trace.push(state); },
+      });
+      const status = vi.fn();
+      const releaseSecond = hub.subscribe(binding, { frame: vi.fn(), status });
+      const send = async (data: string) => {
+        if (source.transport === 'websocket') sockets[0].onmessage!({ data });
+        else await vi.advanceTimersByTimeAsync(100);
+        await drain();
+      };
+      await drain();
+      if (source.transport === 'websocket') await send('{}');
+      await send('{}');
+      expect(hub.diagnostics()[0].consumers[0]).toMatchObject({ busy: true, pending: 1 });
+      await send(oversized);
+      expect(hub.diagnostics()[0].consumers[0].pending).toBe(0);
+      expect(status).toHaveBeenLastCalledWith('error', actionable('16'));
+      resume();
+      await drain();
+      expect(trace).toEqual(['connecting', 'open', 'error']);
+      release();
+      releaseSecond();
+      expect(hub.diagnostics()).toEqual([]);
+      const frame = vi.fn();
+      hub.subscribe(binding, { frame });
+      await drain();
+      if (source.transport === 'websocket') sockets[1].onmessage!({ data: '{}' });
+      await drain();
+      expect(frame).toHaveBeenCalledOnce();
+    });
+
+    it.each([undefined, '32'])('counts WebSocket UTF-8 bytes up to the configured limit (%s)', async value => {
+      vi.stubEnv(setting, value);
+      const limit = value === '32' ? 2 * MAX_FRAME_BYTES : MAX_FRAME_BYTES;
+      const frame = vi.fn();
+      const status = vi.fn();
+      hub.subscribe({ ...base, format }, { frame, status });
+      await drain();
+      const exact = '"' + 'é'.repeat(limit / 2 - 1) + '"';
+      sockets[0].onmessage!({ data: exact });
+      await drain();
+      expect(frame).toHaveBeenCalledOnce();
+      sockets[0].onmessage!({ data: exact + ' ' });
+      await drain();
+      expect(frame).toHaveBeenCalledOnce();
+      expect(sockets[0].close).toHaveBeenCalledOnce();
+      expect(status).toHaveBeenLastCalledWith('error', actionable(value));
+    });
+
+    it.each([undefined, '32'])('bounds streamed HTTP JSON, cancels and stops polling on overflow (%s)', async value => {
+      vi.stubEnv(setting, value);
+      const limit = value === '32' ? 2 * MAX_FRAME_BYTES : MAX_FRAME_BYTES;
+      const cancel = vi.fn();
+      const chunk = new Uint8Array(limit / 2).fill(32);
+      const fetch = vi.fn(async () => new Response(new ReadableStream({
+        start(controller) {
+          controller.enqueue(new Uint8Array([91])); // JSON array spanning several chunks
+          controller.enqueue(chunk);
+          controller.enqueue(chunk.subarray(2));
+          controller.enqueue(new Uint8Array([93]));
+          if (fetch.mock.calls.length === 1) controller.close();
+          else controller.enqueue(new Uint8Array([32]));
+        },
+        cancel,
+      }), { headers: { 'Content-Type': 'Application/JSON; charset=UTF-8' } }));
+      vi.stubGlobal('fetch', fetch);
+      const frame = vi.fn();
+      const status = vi.fn();
+      hub.subscribe({ ...http, format }, { frame, status });
+      await drain();
+      expect(frame).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(15000);
+      expect(frame).toHaveBeenCalledOnce();
+      expect(cancel).toHaveBeenCalledOnce();
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(status).toHaveBeenLastCalledWith('error', actionable(value));
+      expect(hub.diagnostics()[0]).toMatchObject({ state: 'error', requests: 0, pollTimers: 0, retryTimers: 0 });
+    });
+
+    it('keeps binary frames, other formats and HTTP non-JSON responses at 16 MiB with opt-in', async () => {
+      vi.stubEnv(setting, '32');
+      const oversized = new ArrayBuffer(MAX_FRAME_BYTES + 1);
+      const frame = vi.fn();
+      hub.subscribe({ ...base, format }, { frame });
+      hub.subscribe({ ...base, format: format + '-other' }, { frame });
+      hub.subscribe({ ...base, format: 'waterfall-spectrum-binary-v1' }, { frame });
+      const fetch = vi.fn();
+      for (const [payloadFormat, mediaType] of [[format, 'application/octet-stream'], [format, 'text/plain'], [http.format, 'application/json']]) {
+        fetch.mockResolvedValueOnce(new Response(oversized, { headers: { 'Content-Type': mediaType } }));
+        hub.subscribe({ ...http, format: payloadFormat, execution: mediaType }, { frame });
+      }
+      vi.stubGlobal('fetch', fetch);
+      await drain();
+      sockets[0].onmessage!({ data: oversized });
+      sockets[1].onmessage!({ data: ' '.repeat(oversized.byteLength) });
+      sockets[2].onmessage!({ data: oversized });
+      await drain();
+      expect(frame).not.toHaveBeenCalled();
+      expect(hub.diagnostics().map(s => s.state)).toEqual(Array(6).fill('error'));
     });
   });
 

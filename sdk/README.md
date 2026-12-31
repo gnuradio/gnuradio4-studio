@@ -256,8 +256,12 @@ to 64 enabled packages. Each executable package can define up to 16
 visualizations and 64 bindings. See the included schemas for identifier,
 filename, contract and settings limits.
 
-The host caps each received snapshot at 16 MiB and parsed JSON container depth
-at 64 below the root. Each mounted widget can hold eight subscriptions,
+The host caps each received snapshot at 16 MiB by default. Studio operators
+can set `VITE_STUDIO_WATERFALL_JSON_MAX_MIB=32` at build or development time
+for `waterfall-spectrum-json-v1` WebSocket text and HTTP `application/json`
+only. All other values select 16 MiB. Widgets and graphs cannot change the
+limit. Parsed JSON container depth is limited to 64 below the root.
+Each mounted widget can hold eight subscriptions,
 and a shared stream can have 32 active consumers. Each active subscription
 uses one slot. Snapshot delivery keeps the latest pending frame per consumer.
 

@@ -1,4 +1,5 @@
 import React from 'react';
+import { initializeExtensions } from './features/workspace/model/extension-catalog';
 import ReactDOM from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter, HashRouter } from 'react-router-dom';
@@ -253,7 +254,7 @@ window.addEventListener('unhandledrejection', (event) => {
 });
 
 async function startStudio() {
-  const [, fontLoaded] = await Promise.all([themeManager.initialize(), loadUiFont()]);
+  const [, fontLoaded] = await Promise.all([themeManager.initialize(), loadUiFont(), initializeExtensions(window.location)]);
   document.documentElement.dataset.uiFont = fontLoaded ? 'Inter' : 'fallback';
   const isDisplayApplicationRoute = window.location.pathname.startsWith('/app-runtime/') || window.location.hash.startsWith('#/app-runtime/');
   if (!isDisplayApplicationRoute) await initializeWorkspaceRecovery(window);

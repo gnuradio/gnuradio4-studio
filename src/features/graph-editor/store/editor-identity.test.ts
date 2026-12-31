@@ -6,8 +6,6 @@ import { editorGraphFromDocument } from '../../graph-document/model/toEditor';
 import { buildCurrentGraphSubmissionFromEditorSnapshot } from '../../runtime-submission/model/current-graph-submission';
 import type { StudioDataPanelSpec, StudioLayoutSpec } from '../../graph-document/model/studio-workspace';
 import { buildEffectiveRenderedStudioLayout } from '../../workspace/model/layout';
-import { deriveDefaultStudioPanelsFromNodes } from '../../workspace/model/panel-derivation';
-import { mergeSavedAndDerivedStudioPanels } from '../../workspace/model/panel-merge';
 
 const store = useEditorStore.getState;
 const sinkType = 'gr::studio::StudioSeriesSink<float32>';
@@ -19,7 +17,7 @@ function reopenGraph() {
 
 function expectRejectedRename(instanceId: string, error: string) {
   store().setStudioPanels([
-    {id:'plot',nodeId:'sink',kind:'series',visible:true,previewOnCanvas:false},
+    {id:'plot',nodeId:'sink',kind:'series',visualizationId:'builtin.series',visible:true,previewOnCanvas:false},
     {id:'controls',nodeId:'source',kind:'control',visible:true,widgets:[
       {id:'source-rate',kind:'parameter',inputKind:'number',binding:{kind:'parameter',nodeId:'source',parameterName:'sample_rate'}},
       {id:'variable-rate',kind:'parameter',inputKind:'number',binding:{kind:'variable',variableName:'rate'}},
@@ -37,9 +35,9 @@ function expectRejectedRename(instanceId: string, error: string) {
 }
 
 beforeEach(() => {
-  store().replaceGraph({metadata:{name:'Receiver.gr4s',schedulerId:'gr::scheduler::SimpleMulti',application:{mode:'popout',renderer:'react',title:'Receiver display'}},nodes:[
+  store().replaceGraph({metadata:{name:'Receiver.gr4s',studioPanels:[],studioVariables:[],schedulerId:'gr::scheduler::SimpleMulti',application:{mode:'popout',renderer:'react',title:'Receiver display'}},nodes:[
     {instanceId:'source',blockTypeId:'gr::testing::NullSource<float32>',displayName:'Source',position:{x:10,y:20},parameters:{sample_rate:{value:'rate * 2',bindingKind:'expression'}}},
-    {instanceId:'sink',blockTypeId:sinkType,displayName:'Series',position:{x:100,y:20},parameters:{transport:{value:'http_poll',bindingKind:'literal'}}},
+    {instanceId:'sink',blockTypeId:sinkType,stream:{contracts:[{transport:'http_poll',wire:'json',payloadFormat:'series-window-json-v1'}]},displayName:'Series',position:{x:100,y:20},parameters:{transport:{value:'http_poll',bindingKind:'literal'}}},
   ],edges:[{id:createEdgeId('source','sink','out','in'),sourceInstanceId:'source',targetInstanceId:'sink',sourcePort:'out',targetPort:'in'}]});
 });
 
@@ -123,7 +121,7 @@ describe('Block instance ID editing', () => {
 
   it('keeps custom panel IDs, layout, plot styling, widget IDs and variable bindings intact', () => {
     store().setStudioPanels([
-      {id:'custom-plot',nodeId:'sink',kind:'series',visible:false,previewOnCanvas:true,title:'Authored plot',plotStyle:{palette:{kind:'custom',colors:['#abcdef']}}},
+      {id:'custom-plot',nodeId:'sink',kind:'series',visualizationId:'builtin.series',visible:false,previewOnCanvas:true,title:'Authored plot',plotStyle:{palette:{kind:'custom',colors:['#abcdef']}}},
       {id:'controls',nodeId:'sink',kind:'control',visible:true,widgets:[
         {id:'gain-control',kind:'parameter',inputKind:'number',binding:{kind:'parameter',nodeId:'sink',parameterName:'window_size'}},
         {id:'rate-control',kind:'parameter',inputKind:'number',binding:{kind:'variable',variableName:'rate'}},
@@ -148,22 +146,17 @@ describe('Block instance ID editing', () => {
     expect(restored.graph.edges[0].target.nodeId).toBe('monitor');
   });
 
-  it('preserves generated panel layout identities when panels have not been explicitly saved yet', () => {
-    store().setStudioLayout({version:2,root:{kind:'pane',panelId:'studio-panel:sink'},activePanelId:'studio-panel:sink'});
-    const layout = store().studioLayout;
-    store().renameNodeInstanceId('sink','monitor');
-    expect(store().studioPanels?.[0]).toMatchObject({id:'studio-panel:sink',nodeId:'monitor'});
-    expect(store().studioLayout).toEqual(layout);
-    const restored = editorGraphFromDocument(deserializeDocumentText(serializeEditorSnapshot(store().getGraphSnapshot()).content).document);
-    expect(restored.metadata.studioPanels).toHaveLength(1);
-    expect(restored.metadata.studioPanels?.[0]).toMatchObject({id:'studio-panel:sink',nodeId:'monitor'});
-    expect(restored.metadata.studioLayout).toEqual(layout);
+  it('keeps a panel-free producer panel-free through rename, save and reopen', () => {
+    store().renameNodeInstanceId('sink', 'monitor');
+    reopenGraph();
+    expect(store().studioPanels).toEqual([]);
+    expect(store().nodes.find(node => node.instanceId === 'monitor')?.stream).toBeDefined();
   });
 
   it('keeps both Workspace panels when a catalog sink reuses a renamed sink ID after reopening', () => {
     const catalogSink = { blockTypeId: sinkType, displayName: 'Series Sink' };
     store().replaceGraph({
-      nodes: [store().nodes[0]], edges: [], metadata: { name: 'Receiver.gr4s' },
+      nodes: [store().nodes[0]], edges: [], metadata: { name: 'Receiver.gr4s', studioPanels: [], studioVariables: [] },
     });
     store().addNodeFromCatalogItem(catalogSink);
     const sinkId = store().nodes[1].instanceId;
@@ -173,6 +166,7 @@ describe('Block instance ID editing', () => {
       id: `studio-panel:${sinkId}`,
       nodeId: sinkId,
       kind: 'series',
+      visualizationId: 'builtin.series',
       title: 'Receiver monitor',
       visible: true,
       previewOnCanvas: true,
@@ -191,13 +185,10 @@ describe('Block instance ID editing', () => {
 
     store().addNodeFromCatalogItem(catalogSink);
     expect(store().nodes.map((node) => node.instanceId)).toEqual(['monitor', sinkId]);
-    const panels = mergeSavedAndDerivedStudioPanels({
-      savedPanels: store().studioPanels,
-      derivedPanels: deriveDefaultStudioPanelsFromNodes(store().nodes),
-    });
+    const panels = store().studioPanels;
     expect(panels).toHaveLength(2);
     expect(panels[0]).toEqual({ ...originalPanel, nodeId: 'monitor' });
-    expect(panels[1]).toMatchObject({ nodeId: sinkId, kind: 'series', visible: true });
+    expect(panels[1]).toMatchObject({ nodeId: sinkId, kind: 'series', visualizationId: 'builtin.series', visible: true });
     expect(panels[1].id).not.toBe(originalPanel.id);
     const workspaceLayout = buildEffectiveRenderedStudioLayout(store().studioLayout, panels);
     expect(workspaceLayout).toEqual({

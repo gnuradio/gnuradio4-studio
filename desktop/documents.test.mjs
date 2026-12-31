@@ -60,12 +60,35 @@ describe('native document handles', () => {
     expect(restored.tabs[0].content).toBe('missing-file edits');
     expect(restored.tabs.every((tab) => !tab.document.nativeFileToken)).toBe(true);
   });
+  it('round trips archived drafts without file access and rejects invalid replacements atomically', async () => {
+    const { documents, file, getWorkspacePath } = await setup();
+    const draft = { displayName: 'old.gr4s', content: '{"version":1}\n' };
+    const checkpoint = { version: 1, activeTabIndex: 0, tabs: [{ content: 'current', document: {} }],
+      archive: [{ ...draft, backingPath: file }] };
+    documents.saveWorkspace(checkpoint);
+    expect(JSON.parse(await fs.readFile(getWorkspacePath(), 'utf8')).archive).toEqual([draft]);
+    expect(() => documents.saveWorkspace({ ...checkpoint, tabs: [], archive: [null] })).toThrow('Invalid');
+    const restored = await documents.loadWorkspace();
+    expect(restored.archive).toEqual([draft]);
+    expect(restored.tabs[0].content).toBe('current');
+  });
   it('keeps the previous checkpoint when invalid input is rejected', async () => {
     const { documents } = await setup();
     expect(await documents.loadWorkspace()).toBeNull();
     documents.saveWorkspace({ version: 1, activeTabIndex: 0, tabs: [{ content: 'kept', document: {} }] });
     expect(() => documents.saveWorkspace({ version: 1, tabs: [{ content: 1 }] })).toThrow('Invalid');
     expect((await documents.loadWorkspace()).tabs[0].content).toBe('kept');
+  });
+  it('allows the renderer to reject an individual malformed entry in a readable checkpoint', async () => {
+    const { documents, getWorkspacePath } = await setup();
+    const entry = { content: 'saved graph', document: {} };
+    documents.saveWorkspace({ version: 1, activeTabIndex: 0, tabs: [entry] });
+    await fs.writeFile(getWorkspacePath(), JSON.stringify({ version: 1, activeTabIndex: 1, tabs: [null, entry] }));
+    const restored = await documents.loadWorkspace();
+    expect(restored.tabs[0]).toBeNull();
+    expect(restored.tabs[1].content).toBe('saved graph');
+    await fs.writeFile(getWorkspacePath(), '{invalid');
+    expect(await documents.loadWorkspace()).toBe(false);
   });
   it('opens a selected file and saves via an opaque handle, preserving permissions', async () => {
     const { file, documents } = await setup();

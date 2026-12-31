@@ -536,7 +536,7 @@ function SelectionTab({
         </InspectorSection>
       ) : (
         <RuntimeSettingsSection
-          key={`runtime:${selectedBlock.instanceId}`}
+          key={`runtime:${selectedBlock.instanceId}:${runtimeContext?.sessionId}:${runtimeContext?.session?.executionId}`}
           runtimeContext={runtimeContext}
           graphDriftState={graphDriftState}
           selectedBlock={selectedBlock}

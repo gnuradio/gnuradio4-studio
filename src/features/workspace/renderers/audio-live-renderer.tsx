@@ -43,6 +43,7 @@ export function AudioLiveRenderer({ liveContext }: AudioLiveRendererProps) {
       bufferMs,
       runtimeActive: supportsLivePath,
     });
+    return () => useAudioSessionStore.getState().stop(sessionKey);
   }, [bufferMs, channels, endpoint, ensureSession, sampleRate, sessionKey, supportsLivePath]);
 
   const playing = session?.playing ?? false;

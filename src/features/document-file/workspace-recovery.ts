@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { editorGraphFromDocument } from '../graph-document/model/toEditor';
 import { useGraphTabsStore, type EditorSnapshot, type GraphTab } from '../graph-tabs/store/graphTabsStore';
 import { detectDocumentPersistenceCapabilities } from './document-persistence-capabilities';
 import { createUntitledDocumentIdentity } from './document-persistence-service';
@@ -16,10 +15,25 @@ const savedIdentity = z.object({
   nativeFileToken: z.string().optional(),
 });
 
+const archivedGraph = z.object({ displayName: z.string(), content: z.string() });
+type RecoveryArchive = Array<z.infer<typeof archivedGraph>>;
+const recoverableText = z.object({
+  content: z.string(),
+  document: savedIdentity.pick({ displayName: true }).optional().catch(undefined),
+});
+const checkpointEnvelope = z.object({
+  version: z.literal(1),
+  activeTabIndex: z.number().int().nonnegative(),
+  tabs: z.array(z.unknown()),
+  archive: z.array(archivedGraph).default([]),
+});
+const savedTab = z.object({ content: z.string(), document: savedIdentity });
+
 export type WorkspaceCheckpoint = {
   version: 1;
   activeTabIndex: number;
   tabs: Array<{ content: string; document: z.infer<typeof savedIdentity> }>;
+  archive?: RecoveryArchive;
 };
 export type WorkspaceStorage = {
   read: () => Promise<unknown>;
@@ -60,9 +74,10 @@ export function createBrowserWorkspaceStorage(win: Window): WorkspaceStorage {
   };
 }
 
-function checkpoint({ tabs, activeTabId }: WorkspaceTabs): WorkspaceCheckpoint {
+function checkpoint({ tabs, activeTabId }: WorkspaceTabs, archive: RecoveryArchive): WorkspaceCheckpoint {
   return {
     version: 1,
+    archive,
     activeTabIndex: Math.max(0, tabs.findIndex((tab) => tab.id === activeTabId)),
     tabs: tabs.map((tab) => ({
       content: serializeEditorSnapshot(tab.snapshot).content,
@@ -74,14 +89,21 @@ function checkpoint({ tabs, activeTabId }: WorkspaceTabs): WorkspaceCheckpoint {
 export function createWorkspaceRecovery(win: Window, storage: WorkspaceStorage, onWarning: (warning: string | null) => void) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let latest: WorkspaceTabs | undefined;
-  let readFailed = false;
+  let storageUnavailable = false;
+  // Commit rejected text and live tabs in the same transaction or atomic file
+  // replacement. A failed write leaves the original checkpoint recoverable.
+  let archive: RecoveryArchive = [];
   let restoreWarning: string | null = null;
-  const writeFailed = () => onWarning('Open tabs could not be backed up. Save your documents before closing Studio.');
+  const writeFailed = () => onWarning('Open tabs could not be backed up. Tab recovery is unavailable until a checkpoint can be written. Save your documents before closing Studio.');
+  const unavailable = (reason: string) => {
+    storageUnavailable = true;
+    onWarning(`Open tabs could not be restored. ${reason} Tab recovery is unavailable. Save your documents before closing Studio.`);
+  };
   const flush = (state = latest, final = false) => {
     clearTimeout(timer);
-    if (readFailed || !state?.tabs.length) return;
+    if (storageUnavailable || !state?.tabs.length) return;
     try {
-      const workspace = checkpoint(state);
+      const workspace = checkpoint(state, archive);
       if (final && storage.writeSync) {
         storage.writeSync(workspace);
         onWarning(restoreWarning);
@@ -92,44 +114,63 @@ export function createWorkspaceRecovery(win: Window, storage: WorkspaceStorage, 
   };
   return {
     async restore() {
+      let raw: unknown;
       try {
-        const raw = await storage.read();
-        if (raw == null) return;
-        const header = z.object({ version: z.literal(1), activeTabIndex: z.number().int().nonnegative(), tabs: z.array(z.unknown()) }).parse(raw);
-        const tabs: Array<{ snapshot: EditorSnapshot; document: GraphTab['document'] }> = [];
-        let activeTabIndex = 0;
-        for (const [index, entry] of header.tabs.entries()) {
-          try {
-            const saved = z.object({ content: z.string(), document: savedIdentity }).parse(entry);
-            const serialized = deserializeDocumentText(saved.content);
-            const fileHandle = saved.document.fileHandle as FileSystemFileHandle | undefined;
-            const handle = typeof fileHandle?.getFile === 'function' ? fileHandle : null;
-            const nativeFileToken = win.gr4StudioShell?.capabilities?.nativeFiles ? saved.document.nativeFileToken : undefined;
-            const { fileHandle: _handle, ...identity } = saved.document;
-            tabs.push({
-              snapshot: editorGraphFromDocument(serialized.document),
-              document: {
-                ...createUntitledDocumentIdentity(detectDocumentPersistenceCapabilities(win)),
-                ...identity,
-                nativeFileToken,
-                fileHandle: handle,
-                filePathHint: saved.document.isUntitled ? null : saved.document.displayName,
-                hasWritableBacking: Boolean(nativeFileToken || handle),
-                lastPersistedContentHash: identity.lastPersistedContentHash ?? (identity.isDirty ? 'unsaved' : serialized.contentHash),
-              },
-            });
-            if (index === header.activeTabIndex) activeTabIndex = tabs.length - 1;
-          } catch {
-            restoreWarning = 'Some tabs could not be restored from recovery storage. Other tabs are still available.';
-          }
-        }
-        onWarning(restoreWarning);
-        return { tabs, activeTabIndex };
+        raw = await storage.read();
       } catch {
-        // Preserve an unreadable/unsupported checkpoint instead of overwriting it.
-        readFailed = true;
-        onWarning('Open tabs could not be restored. Save your documents before closing; tab recovery is unavailable.');
+        unavailable('Recovery storage could not be read.');
+        return;
       }
+      if (raw == null) return;
+      const envelope = checkpointEnvelope.safeParse(raw);
+      if (!envelope.success) {
+        unavailable('The checkpoint is malformed or has an unsupported format.');
+        return;
+      }
+      archive = envelope.data.archive;
+      const tabs: Array<{ snapshot: EditorSnapshot; document: GraphTab['document'] }> = [];
+      const rejected: string[] = [];
+      let activeTabIndex = 0;
+      for (const [index, entry] of envelope.data.tabs.entries()) {
+        const savedEntry = savedTab.safeParse(entry);
+        if (!savedEntry.success) {
+          const graph = recoverableText.safeParse(entry);
+          if (graph.success) {
+            archive.push({ displayName: graph.data.document?.displayName ?? `Tab ${index + 1}`, content: graph.data.content });
+          }
+          rejected.push(`Tab ${index + 1}: invalid recovery entry.`);
+          continue;
+        }
+        try {
+          const { content, document } = savedEntry.data;
+          const serialized = deserializeDocumentText(content, document.displayName);
+          const { fileHandle, ...identity } = document;
+          const file = fileHandle as FileSystemFileHandle | undefined;
+          const handle = typeof file?.getFile === 'function' ? file : null;
+          const nativeFileToken = win.gr4StudioShell?.capabilities?.nativeFiles ? identity.nativeFileToken : undefined;
+          tabs.push({
+            snapshot: serialized.snapshot,
+            document: {
+              ...createUntitledDocumentIdentity(detectDocumentPersistenceCapabilities(win)),
+              ...identity,
+              nativeFileToken,
+              fileHandle: handle,
+              filePathHint: identity.isUntitled ? null : identity.displayName,
+              hasWritableBacking: Boolean(nativeFileToken || handle),
+              lastPersistedContentHash: identity.isDirty ? identity.lastPersistedContentHash ?? 'unsaved' : serialized.contentHash,
+            },
+          });
+          if (index === envelope.data.activeTabIndex) activeTabIndex = tabs.length - 1;
+        } catch (error) {
+          archive.push({ displayName: savedEntry.data.document.displayName, content: savedEntry.data.content });
+          const reason = error instanceof Error ? error.message : 'Invalid graph document.';
+          rejected.push(`Tab ${index + 1} (${savedEntry.data.document.displayName}): ${reason}`);
+        }
+      }
+      const summary = tabs.length ? 'Some tabs could not be restored.' : 'No saved tabs could be restored.';
+      restoreWarning = rejected.length ? [summary, ...rejected].join(' ') : null;
+      onWarning(restoreWarning);
+      return { tabs, activeTabIndex, archive };
     },
     schedule(state: WorkspaceTabs) {
       latest = state;
@@ -152,7 +193,10 @@ export async function initializeWorkspaceRecovery(win: Window) {
   } : createBrowserWorkspaceStorage(win);
   recovery = createWorkspaceRecovery(win, storage, (recoveryWarning) => useGraphTabsStore.setState({ recoveryWarning }));
   const restored = await recovery.restore();
-  if (restored) useGraphTabsStore.getState().restoreTabs(restored.tabs, restored.activeTabIndex);
+  if (restored) {
+    useGraphTabsStore.setState({ recoveryArchive: restored.archive });
+    useGraphTabsStore.getState().restoreTabs(restored.tabs, restored.activeTabIndex);
+  }
   useGraphTabsStore.subscribe((state, previous) => {
     if (state.tabs !== previous.tabs || state.activeTabId !== previous.activeTabId) recovery?.schedule(state);
   });

@@ -638,8 +638,9 @@ function ControlWidgetField({
             className="w-full rounded border border-slate-600 bg-slate-900 px-2 py-1 text-base text-slate-100 outline-none focus:border-cyan-500 disabled:cursor-not-allowed disabled:opacity-60"
           />
         )}
-        <span className="justify-self-end text-xs tabular-nums text-slate-400" title={errorMessage ?? undefined}>
-          {widgetValueLabel(widget, displayText) || '—'}
+        <span className="justify-self-end text-xs tabular-nums text-slate-400" title={errorMessage ?? displayText}>
+          {widgetValueLabel(widget, widget.inputKind === 'slider' && displayText && Number.isFinite(Number(displayText))
+            ? String(Number(Number(displayText).toPrecision(6))) : displayText) || '—'}
         </span>
         {isEditable && (
           <div className="relative justify-self-end">

@@ -8,6 +8,8 @@ import {
 describe('http-time-series helpers', () => {
   it('detects HttpTimeSeriesSink by block type id', () => {
     expect(isHttpTimeSeriesSink('gr::blocks::HttpTimeSeriesSink<float32>')).toBe(true);
+    expect(isHttpTimeSeriesSink('gr::incubator::http::HttpTimeSeriesSink<complex64>')).toBe(true);
+    expect(isHttpTimeSeriesSink('oot::HttpTimeSeriesSink<float32>')).toBe(false);
     expect(isHttpTimeSeriesSink('gr::blocks::NullSink<float32>')).toBe(false);
   });
 

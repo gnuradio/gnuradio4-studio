@@ -24,7 +24,7 @@ describe('desktop app server routing', () => {
         expect(response.status).toBe(200);
         expect(response.headers.get('content-type')).toContain('text/html');
         const policy = response.headers.get('content-security-policy');
-        expect(policy).toContain("script-src 'self';");
+        expect(policy).toContain("script-src 'self' blob:;");
         expect(policy).not.toContain("'unsafe-eval'");
         expect(policy).toContain("connect-src 'self' http: https: ws: wss:");
         expect(await response.text()).toContain('<script src="/assets/index.js"></script>');

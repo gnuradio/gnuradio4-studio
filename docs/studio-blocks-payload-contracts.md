@@ -358,12 +358,41 @@ New JSON producers include `valid_rows` and `range_auto` for coverage and
 the effective intensity mode. Mask the first `rows - valid_rows` rows.
 For older producers coverage is unknown. A floor-valued sample can be real.
 
+### Waterfall JSON size limit
+
+Studio accepts up to 16 MiB of UTF-8 per snapshot by default. Operators can set
+`VITE_STUDIO_WATERFALL_JSON_MAX_MIB=32` before starting the Vite development
+server or building Studio. Only `16` and `32` are supported. Missing or invalid
+values select 16 MiB. Restart Vite or rebuild and redeploy to change the limit.
+
+The larger budget applies only to `waterfall-spectrum-json-v1` WebSocket text
+messages and HTTP responses with media type `application/json`. Binary frames
+and other formats retain the 16 MiB limit. Graphs and panels cannot override
+the operator's setting.
+
+JSON size depends on the printed values, including padding. A later snapshot
+can exceed the limit even when the first fits. Larger frames cost more memory
+while Studio buffers, parses and renders the matrix. Studio rejects the entire
+oversized frame and stops the subscription, including HTTP polling. Shorten
+`time_span` or select binary WebSocket in Layout Editor if the complete
+[binary frame](#complete-binary-waterfall-snapshots) fits. Run the edited graph again.
+
 ### Complete binary waterfall snapshots
 
 The opt-in WebSocket tuple is `websocket / binary / waterfall-spectrum-binary-v1`.
 It requires a sink exposing `binary_snapshot`. Saved JSON contracts and HTTP
 are unchanged. The transport carries a complete snapshot on every publication.
 All fields are little-endian. The host limit of 16 MiB includes the header.
+
+Studio checks the complete padded frame before submission, even with no panels.
+The sink checks the same limit at setup, start and settings changes.
+`48 + 4 × rows × columns` must fit in 16 MiB. Multiply `time_span` by
+`sample_rate` in float32 and round up to whole FFT frames (at least one row).
+Complex input uses `fft_size` columns. Real input uses half that many, rounded
+down to at least one. With a 1024-point complex FFT and 5 seconds of history,
+838656 Hz fits in 4095 rows. At 838657 Hz the 4096th row pushes the frame
+over the limit. Shorten `time_span` or decimate upstream and set `sample_rate`
+to the resulting rate. Reduce `fft_size` if a single row exceeds the limit.
 
 | Offset | Type | Meaning |
 | --- | --- | --- |

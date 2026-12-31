@@ -1,3 +1,7 @@
+import { createContext } from 'react';
+import { editorNodeIdentity } from '../../graph-editor/model/types';
+import { useEditorStore } from '../../graph-editor/store/editorStore';
+import { executionKey } from '../../runtime-session/model/stream-identity';
 import { useContext, useLayoutEffect, useMemo, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { BlockParameterMeta } from '../../../lib/api/block-details';
@@ -14,7 +18,7 @@ import {
   type RuntimeSettingsObject,
 } from '../../../lib/api/block-settings';
 
-function editorExecution(state: ReturnType<typeof useRuntimeSessionStore.getState>, sessionId?: string) {
+function editorExecutionId(state: ReturnType<typeof useRuntimeSessionStore.getState>, sessionId?: string) {
   const tabId = sessionId && state.findTabIdBySessionId(sessionId);
   return tabId ? settingsExecutionId(state.contextsByTabId[tabId]) : undefined;
 }
@@ -32,7 +36,7 @@ export function useRuntimeBlockSettings(
   bindingName?: string,
 ) {
   const display = useContext(DisplaySession);
-  const editorId = useRuntimeSessionStore(state => editorExecution(state, display ? undefined : sessionId));
+  const editorId = useRuntimeSessionStore(state => editorExecutionId(state, display ? undefined : sessionId));
   const executionId = display ? (display.runningId === sessionId ? display.executionId : undefined) : editorId;
   const queryClient = useQueryClient();
   const queryKey = ['runtime-block-settings', sessionId, uniqueName, executionId] as const;
@@ -72,7 +76,7 @@ export function useRuntimeBlockSettings(
         // Check the store synchronously too. A restart can begin during the GET,
         // before React commits the disabled controls.
         if (!verified || current.current.target !== intended ||
-            (!display && editorExecution(useRuntimeSessionStore.getState(), sessionId) !== executionId)) {
+            (!display && editorExecutionId(useRuntimeSessionStore.getState(), sessionId) !== executionId)) {
           throw new Error('The runtime target changed before the settings could be sent.');
         }
         for (const name of Object.keys(patch)) {
@@ -93,4 +97,20 @@ export function useRuntimeBlockSettings(
   });
 
   return { query, mutation, refresh, target, executionId };
+}
+
+export const DetachedSettings = createContext<{
+  execution?: string;
+  submitted: Record<string, string>;
+} | null>(null);
+
+export function editorExecution(sessionId?: string, nodeId?: string, typeId?: string) {
+  if (!sessionId || !nodeId || !typeId) return;
+  const store = useRuntimeSessionStore.getState();
+  const ctx = store.contextsByTabId[store.activeTabId ?? ''];
+  const node = useEditorStore.getState().nodes.find(candidate => candidate.instanceId === nodeId);
+  if (ctx?.session?.state !== 'running' || ctx.busy || ctx.session.id !== sessionId ||
+      node?.blockTypeId !== typeId || !node[editorNodeIdentity] ||
+      ctx.submittedNodeIdentities?.get(nodeId) !== node[editorNodeIdentity]) return;
+  return executionKey(ctx.session);
 }

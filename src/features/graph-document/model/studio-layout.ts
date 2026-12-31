@@ -1,6 +1,6 @@
 import type { StudioLayoutNode, StudioLayoutSpec } from './studio-workspace';
 
-const EMPTY_LAYOUT_PANEL_ID = '__studio_layout_empty__';
+export const EMPTY_LAYOUT_PANEL_ID = '__studio_layout_empty__';
 export type SplitDropPosition = 'left' | 'right' | 'top' | 'bottom';
 export type SplitNodePath = number[];
 const MIN_SPLIT_CHILD_SIZE = 0.1;

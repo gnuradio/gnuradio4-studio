@@ -62,7 +62,7 @@ describe('display application launch handoff', () => {
     ).toBe('file:///tmp/gr4-studio/index.html#/app-runtime/launch-1');
   });
 
-  it('publishes variable update commands through storage', () => {
+  it('publishes variable updates without accumulating storage records', () => {
     const storage = createMemoryStorage();
     const command = publishDisplayApplicationVariableUpdate(
       {
@@ -76,7 +76,6 @@ describe('display application launch handoff', () => {
 
     expect(command.type).toBe('variable-update');
     expect(command.variableName).toBe('alpha');
-    expect(storage.length).toBe(1);
-    expect(storage.getItem(`gr4-studio:display-application:command:${command.commandId}`)).toContain('"alpha"');
+    expect(storage.length).toBe(0);
   });
 });

@@ -1,176 +1,158 @@
 # Studio Blocks Architecture
 
-This document describes the Studio-specific block architecture used by `gr4-studio`.
+The first-party blocks in `blocks/studio` own their data planes. The Control Plane
+manages sessions and allocates stream routes. Studio owns binding, panel lifetime
+and rendering policy. For package authoring, see the
+[custom visualization guide](custom-visualization-extensions.md) and
+[declarative visualization guide](declarative-visualization-extensions.md).
 
-Current implementation lives in:
+## Producer, binding, visualization and panel
 
-- `blocks/studio`
-- `src/features/graph-editor/runtime/known-block-bindings.ts`
-- `src/features/application/plotting/runtime/timeseries-live-runtime.ts`
-- `src/features/runtime-session/model/runtime-binding-resolution.ts`
-- `src/features/graph-editor/runtime/studio-managed-runtime-authoring.ts`
+The producer is the graph node that publishes a stream. Its saved declaration
+lists the transport, descriptor format and wire encoding the graph can use.
+A binding associates an exact, fully qualified reflected block ID and compatible
+contracts with a visualization. The visualization supplies the renderer and
+decoding policy. Studio resolves bindings by exact ID.
 
-## Current Implemented Scope
+A panel is an instance of a view. It references the producer by `nodeId` and
+selects the view by `visualizationId`. External panels also save the qualified
+`bindingId` from the frontend catalog. The panel's own `id` anchors the layout
+and survives a node rename. Panels can share a producer and visualization while
+owning separate visibility, titles, preview flags, plot styles and widget
+preferences. Producer settings such as FFT size stay on the node.
 
-The current descriptor-adapted stream slice is intentionally narrow.
+| Boundary | Responsibility |
+| --- | --- |
+| `graph-editor/runtime/producer-contracts.ts` | Exact native type IDs, authoring defaults and transport contracts. `known-block-bindings.ts` projects them for existing parameter adapters. |
+| `graph-editor/model/nodeFactory.ts` and `graph-editor/store/editorStore.ts` | Snapshot producer defaults when adding a block and allocate a fresh panel ID for each default view on insertion or paste. |
+| `graph-document/model/schema.ts` | Validate version 2 graph structure, panel identities and saved layout references. |
+| `runtime-submission/model/toGrctrlPayload.ts` | Export each active producer once after execution-mode and routing transformations. Use the saved contract for the chosen transport. |
+| `workspace/model/visualization-registry.ts` and `extension-catalog.ts` in the same directory | Register built-in views and validate enabled schema 1 and approved schema 2 bindings. The first built-in view is the authoring default. |
+| `application/application-view.tsx`, `panel-plan.ts` and `panel-host.tsx` | Walk visible layout leaves, check compatibility, select the renderer and mount it with a panel and binding identity. |
 
-Generic `session.streams[]` descriptor resolution is used in Studio for any known Studio block that has an authored stream export.
+Paths in the table are relative to `src/features/`. A typical version 2
+spectrum producer has this `graph.nodes[].stream` value.
 
-Current Studio behavior for descriptor-adapted bindings:
+```json
+{
+  "contracts": [
+    { "transport": "http_poll", "payloadFormat": "dataset-xy-json-v1", "wire": "json" },
+    { "transport": "websocket", "payloadFormat": "dataset-xy-json-v1", "wire": "binary" }
+  ]
+}
+```
 
-- current-session runtime connectivity is descriptor-driven from `session.streams[]` when available
-- authored `transport` remains part of the Studio-side contract and must match the advertised stream transport
-- authored `endpoint` is not part of the supported descriptor-driven runtime contract
-- absent `streams[]` falls back to the legacy authored-endpoint path
-- present-but-unusable `streams[]` fails explicitly instead of falling back to authored endpoint data
-- authoring keeps `transport` visible
-- authoring hides `endpoint` for descriptor-adapted current-session bindings that use runtime routes
+The existing node `parameters.transport` selects the row. The Control Plane
+receives the flat `transport` and `payload_format` values. The selected
+contract and any explicit `payload_format` parameter must agree.
+`stream_id` defaults to the node instance name. Paste clones the contracts and gives an explicit producer
+stream ID a new name. Virtual routes keep their own `stream_id` semantics.
 
-Intentionally deferred:
+An example record in `metadata.studio.panels` follows.
 
-- additional managed sink families
-- schema removal of legacy `endpoint` fields
-- generic transport UX/framework cleanup
+```json
+{
+  "id": "left-spectrum", "nodeId": "fft", "kind": "series2d",
+  "visualizationId": "builtin.spectrum", "visible": true, "previewOnCanvas": false,
+  "plotStyle": { "palette": { "kind": "custom", "colors": ["#22d3ee"] } }
+}
+```
 
-## Purpose
+## Graph persistence
 
-`gr4-studio` ships first-party Studio-oriented GR4 runtime blocks in-tree.
-The app recognizes those blocks by exact reflected block ID and binds them to Studio-specific UI behavior.
+Studio reads and writes `gr4-studio.graph` version 2 in `.gr4s` files.
+Each saved data panel identifies its visualization and producer explicitly.
+An absent workspace loads with empty panel and variable lists. Studio saves
+both lists explicitly. A saved layout references stable panel IDs. Control
+widget IDs are unique within the document and stay with their widgets when
+bindings are renamed or widgets move between panels. When a graph has panels
+but no saved layout, Studio arranges the existing views in a default layout.
 
-This architecture keeps three concerns separate:
+Producer declarations are saved independently of panels and extension packages. Packages are loaded from the deployment's enabled
+index. A missing package yields an unavailable panel and preserves its saved
+IDs, configuration and producer declaration. A missing native plugin can
+prevent the graph from executing because the runtime needs the producer's
+block type. Unknown view IDs and opaque `config` and `configVersion` values
+survive save and reopen. Malformed plot styles are retained in
+`invalidPlotStyle` until they are replaced.
 
-- the block owns the data plane
-- Studio owns binding and rendering policy
-- the control plane stays minimal and session-focused
+The graph document version governs the saved `.gr4s` file. The manifest schema
+version governs the package JSON structure. The Studio visualization API
+version governs the host interface. A widget's `configVersion` governs that
+widget's saved preferences and migrations.
 
-## Compatibility key
+## Transport and stream resolution
 
-Studio compatibility is keyed by exact fully qualified reflected block ID.
+The graph selects an explicit `transport` parameter from the producer's saved
+contracts. Layout Editor can save a proposed contract when adding the first
+view or extend the declaration with a selected transport. Saved contracts
+drive native export even with zero panels. See the
+[published payload contracts](studio-blocks-payload-contracts.md#published-snapshot-contracts)
+for the family-specific transport and wire combinations.
+`producer-contracts.ts` defines exact types and parameter mappings.
+`zmq_sub` is reserved.
 
-Rules:
+`runtime-session/model/runtime-binding-resolution.ts` resolves the current
+session's advertised route from `session.streams[]`. It checks readiness,
+exact block instance name, unique descriptor and stream ID, selected
+transport, saved format and session route. A present but unusable descriptor
+list yields a binding error. Some built-in views can fall back to an authored
+endpoint when the descriptor list is absent. Executable widgets require a
+compatible managed session stream. The resolver uses the advertised endpoint
+for managed bindings. Legacy endpoint values can remain in saved graphs.
 
-- exact ID match only
-- no fuzzy matching
-- no alias fallback
-- no generic metadata assumption
+The native block selects the publication cadence. `update_ms` controls
+snapshot WebSocket cadence where the producer exposes it. The browser
+poller waits at least 100 ms between HTTP requests. For first-party sink
+changes, follow the [WebSocket integration checklist](studio-websocket-integration.md).
 
-## Current included families
+## Shared visualization runtime
 
-- `StudioSeriesSink`
-- `Studio2DSeriesSink`
-- `StudioDataSetSink`
-- `StudioPowerSpectrumSink`
-- `StudioWaterfallSink`
-- `StudioScalarSink`
-- `StudioStatusSink`
-- `StudioAudioSink`
-- `StudioImageSink`
+`runtime-session/store/runtimeSessionStore.ts` polls linked sessions in one
+editor loop. `runtime-session/model/stream-identity.ts` combines server
+instance, session ID and creation time into a session key and adds the
+execution ID for each run. Older backends distinguish runs by observable
+transitions.
 
-The code currently registers concrete type variants for each family, for example:
+The common panel host mounts views with compatible contracts, and isolates
+renderer errors to the affected panel. Custom modules own their DOM and
+domain decoding. The host remounts when panel, renderer, execution or stream
+binding changes. Visibility and size determine whether snapshot consumers
+subscribe. Pausing retains the panel's last frame. Stop, loss of binding and
+execution replacement tear down the live subtree. Frames stay out of graph
+documents and query caches.
 
-- `gr::studio::StudioSeriesSink<...>`
-- `gr::studio::Studio2DSeriesSink<...>`
-- `gr::studio::StudioDataSetSink<...>`
-- `gr::studio::StudioPowerSpectrumSink<...>`
-- `gr::studio::StudioWaterfallSink<...>`
-- `gr::studio::StudioScalarSink<...>`
-- `gr::studio::StudioStatusSink<...>`
-- `gr::studio::StudioAudioSink<...>`
-- `gr::studio::StudioImageSink<...>`
+`application/runtime/snapshot-hub.ts` owns one WebSocket, sequential HTTP
+poller or one-shot fetch per active execution, stream, route and contract.
+Each consumer can have one active callback and one replaceable pending frame.
+The final release aborts delivery and closes the source. Binary buffers are
+private copies. Text and lazily parsed, frozen JSON are shared. Consumers
+check cancellation after awaiting work. Ordered audio retains its own queue
+and a single eligible playback panel per producer.
 
-See `src/features/graph-editor/runtime/known-block-bindings.ts` for the exact reflected IDs currently enabled.
-
-## Transport configuration
-
-Transport is an explicit block parameter, typically `transport`.
-
-Current supported transport modes for the included blocks:
-
-- `http_snapshot`
-- `http_poll`
-- `websocket`
-
-Reserved for future expansion:
-
-- `zmq_sub`
-
-Rules:
-
-- each block family supports only a subset of valid transports
-- do not assume all combinations are valid
-- validate parameters locally, not authoritatively
-
-Websocket transport currently exists for selected sinks only. Descriptor-adapted current-session bindings currently include `StudioSeriesSink`, `Studio2DSeriesSink`, `StudioPowerSpectrumSink`, `StudioWaterfallSink`, `StudioScalarSink`, `StudioStatusSink`, and `StudioAudioSink`. When adding websocket support to a new sink, follow the implementation checklist in `docs/studio-websocket-integration.md`.
-For websocket-capable sinks, `update_ms` is the live cadence control used by the native send path.
+`runtime-session/model/scoped-settings.ts` validates submitted targets and
+reflected writable fields through a caller-supplied identity check and a
+fresh session check. A staged response records acceptance. Read the block
+again for applied values. The server can change runs between a check and
+a write. Studio scopes operations to the current execution and leaves
+graph defaults intact. Use the established editor synchronization paths
+to apply runtime values to the graph.
 
 ## Display defaults
 
-WebSocket-capable sinks default to `websocket`. DataSet and Image retain HTTP transports.
-Display sinks use a 50 ms update or poll interval. Audio retains its packet and playback buffer settings.
-Spectrum and waterfall sample rates default to 48 kHz; set this to the actual input rate.
+WebSocket-capable sinks default to `websocket`. DataSet and Image use HTTP.
+Display sinks with `update_ms` or `poll_ms` default to 50 ms on the producer.
+Audio has separate packet and playback buffer settings. Spectrum and
+waterfall default to 48 kHz. Set the sample rate to the actual input rate.
 Waterfall history defaults to 5 seconds, rounded up to complete FFT frames.
 
-Manual ranges default to −1…1 for scalar series and generic DataSets, −2…2 for XY,
-and −140…10 for spectrum power and waterfall intensity. These power ranges assume dB output.
-Image bounds default to the 256 × 256 frame dimensions.
-
-The properties dialog validates literal settings and reports FFT bin spacing, averaging duration,
-and effective waterfall history depth. Series plots use sample indices on the horizontal axis.
-Unused `topic` settings remain loadable but are hidden and omitted from runtime export.
-
-## Standard parameters
-
-The current registry resolves these parameter names where relevant:
-
-- `transport`
-- `endpoint`
-- `poll_ms`
-- `update_ms`
-- `sample_rate`
-- `channels`
-- `topic`
-
-Not every family uses every parameter. Parameter usage is explicit per block family.
-
-## Data plane ownership
-
-The block owns its data plane interface.
-
-Implications:
-
-- for descriptor-adapted current-session bindings, browser-facing routes come from `session.streams[]` when present
-- legacy `endpoint` values may still persist in saved documents, but Studio does not use them for descriptor-driven runtime resolution
-- Studio binds directly to the runtime-advertised interface when present
-- control plane stays separate from payload semantics
-- optional plot tag annotations are payload metadata owned by the producing sink/block, not a separate control-plane event API
-
-## HTTP behavior
-
-Where HTTP snapshot/polling is used, model behavior after `HttpTimeSeriesSink` from the GR4 incubator codebase.
-
-## Binding and rendering
-
-Studio binding resolves the block family and payload format.
-Rendering is handled separately:
-
-- `StudioSeriesSink` uses the live `series` renderer path for JSON snapshots and websocket frames
-- `Studio2DSeriesSink` uses the `series2d-xy-json-v1` path for XY/vector rendering over HTTP snapshots and websocket frames
-- `series2d-xy-json-v1` and `dataset-xy-json-v1` -> XY/vector plot path
-- `series-window-json-v1`, `series2d-xy-json-v1`, and `dataset-xy-json-v1` may carry optional generic `tags[]` metadata. The renderer shows these as plot annotations without interpreting domain-specific tag keys.
-- `StudioPowerSpectrumSink` uses the `dataset-xy-json-v1` path for FFT-based spectrum rendering
-- `StudioPowerSpectrumSink` uses `sample_rate` for FFT-bin spacing and optional `center_freq` to offset the x axis from relative baseband Hz to absolute RF Hz
-- `StudioPowerSpectrumSink` owns its x axis through FFT metadata and emitted frequency bins. It does not expose `x_min` / `x_max`; with `autoscale=false`, Studio applies only `y_min` / `y_max` to the rendered spectrum range.
-- `StudioPowerSpectrumSink` with `persistence=true` also uses the `dataset-xy-json-v1` path, but routes to the phosphor spectrum renderer with a persistent glow behind the live trace. The phosphor look is tuned via `phosphor_intensity` and `phosphor_decay_ms`.
-- `StudioWaterfallSink` uses the `waterfall-spectrum-json-v1` path for bounded FFT-history waterfall rendering
-- `StudioWaterfallSink` uses `time_span` and `sample_rate` as the fixed waterfall depth controls and quantizes the resulting duration to the FFT size
-- `StudioWaterfallSink` emits the effective quantized `time_span` together with `sample_rate`
-- `StudioWaterfallSink.center_freq` offsets its frequency bins in Hz, matching the spectrum sink
-- `StudioWaterfallSink` also carries `autoscale`, `z_min`, and `z_max` parameters that control the rendered waterfall colormap range
-- Waterfall authoring exposes only intensity bounds (`z_min` / `z_max`). Legacy X/Y bounds remain loadable but are hidden and omitted from runtime export.
-- `StudioScalarSink` and `StudioStatusSink` use the `scalar-status-json-v1` path for latest-value metric cards and status rows
-- `StudioScalarSink` and `StudioStatusSink` are descriptor-managed and support `http_poll` and `websocket`; `http_snapshot` is not a valid transport for these sinks
-- `StudioAudioSink` is a playback-oriented sink and uses `audio-float32-binary-v1` over websocket
-- image and audio panel kinds -> separate renderers
+Manual ranges default to −1…1 for scalar series and generic DataSets, −2…2
+for XY, and −140…10 for spectrum power and waterfall intensity in dB. Image
+bounds default to the 256 × 256 frame dimensions. The properties dialog
+validates literal settings and shows FFT bin spacing, averaging duration and
+effective waterfall history where applicable. Series plots use sample indices
+on the horizontal axis. Unused `topic` and legacy waterfall X/Y bounds remain
+loadable and are hidden and omitted from runtime export.
 
 ## Virtual Graph Routing
 
@@ -188,7 +170,6 @@ Rules:
 - one or more virtual sources may consume a matching `stream_id`.
 - a virtual source without a matching virtual sink is an error.
 - a virtual sink without a matching virtual source is reported as a warning.
-- legacy temporary ids `gr4-studio::VirtualSink` and `gr4-studio::VirtualSource` are normalized to the `studio::...` ids when graph documents are loaded.
 
 Studio also supports an editor-only note block:
 
@@ -208,26 +189,25 @@ Supported display modes:
 
 The display route is a runtime client, not an editor:
 
-- it receives a launch snapshot with visible panel entries, layout, resolved bindings, and session id
+- it receives a layout, panel entries, authoring inputs, submitted targets and pinned session identity
+- `application/runtime/display-owner.ts` requests release over BroadcastChannel
+  and waits for the session's Web Lock before mounting. In browsers without
+  Web Locks, an IndexedDB version upgrade waits for the owner to close its
+  connection after transport teardown. The browser closes that connection if
+  the renderer crashes. A four-second timeout leaves the requesting display
+  disconnected and offers **Show here** to retry.
+- `display-application-page.tsx` fetches the current session before mounting and refreshes it every second. `runtime/rebind-display.ts` rebuilds stream bindings. A replacement session requires a new launch
 - it does not own graph editor state
 - it does not mark documents dirty
 - closing it does not stop or delete the session
 - parameter-bound controls write to the running session through block settings APIs
-- variable-bound controls publish runtime override commands back to the owning Studio tab when launched from Studio; those overrides are per-session and are not saved as graph defaults
+- variable-bound controls publish runtime override commands back to the owning Studio tab for the current execution only. They leave graph defaults unchanged
+
+Repeated opens transfer the display. The previous window can request it
+back with **Show here**. This coordinates same-origin windows sharing
+browser storage. Independent clients can still compete for a producer.
 
 Use the main Studio runtime controls to stop or delete sessions. Use **Open Display** to reopen a display client for an already running linked session.
 
-For manual waterfall validation, the repo also ships canonical fixture payloads under `public/demo/`:
-
-- `waterfall-spectrum-json-v1.normal.json`
-- `waterfall-spectrum-json-v1.smallest.json`
-- `waterfall-spectrum-json-v1.malformed.json`
-
-Demo graphs live in `examples/`:
-
-- `examples/studio-blocks-waterfall.gr4s`
-- `examples/studio-blocks-sidebands.gr4s`
-
-Payload details live in:
-
-- `docs/studio-blocks-payload-contracts.md`
+See the [waterfall payload reference](studio-blocks-payload-contracts.md#waterfall-spectrum-contract)
+for fixtures and manual validation.

@@ -2,7 +2,7 @@ import type { ExpressionBinding } from '../../variables/model/types';
 
 // StudioPanelSpec describes one panel definition (what exists).
 // It is panel identity + source + display intent, independent of arrangement.
-export type StudioPanelKind = 'series' | 'series2d' | 'histogram' | 'waterfall' | 'image' | 'audio' | 'scalar' | 'status' | 'control';
+export type StudioPanelKind = 'series' | 'series2d' | 'histogram' | 'waterfall' | 'image' | 'audio' | 'scalar' | 'status' | 'visualization' | 'control';
 
 export type StudioPlotPaletteRef = {
   kind: 'builtin' | 'studio';
@@ -17,6 +17,12 @@ export type StudioPlotCustomPalette = {
 export type StudioPlotPalette = StudioPlotPaletteRef | StudioPlotCustomPalette;
 
 export type StudioPlotStyleConfig = {
+  xLabel?: string;
+  yLabel?: string;
+  equalAspect?: boolean;
+  decayMs?: number;
+  intensity?: number;
+  colorMap?: 'turbo' | 'viridis' | 'grayscale';
   assignmentMode?: 'byIndex';
   palette?: StudioPlotPalette;
 };
@@ -73,6 +79,11 @@ export type StudioDataPanelSpec = {
   id: string;
   nodeId: string;
   kind: Exclude<StudioPanelKind, 'control'>;
+  visualizationId: string;
+  bindingId?: string;
+  config?: unknown;
+  configVersion?: unknown;
+  invalidPlotStyle?: unknown;
   title?: string;
   visible: boolean;
   previewOnCanvas: boolean;
@@ -113,6 +124,14 @@ export type StudioWorkspaceMetadata = {
   layout?: StudioLayoutSpec;
   plotPalettes?: StudioPlotPaletteSpec[];
 };
+
+export function allocateWorkspaceId(prefix: string, entries: readonly { id: string }[]): string {
+  let id: string;
+  do {
+    id = prefix + '-' + crypto.getRandomValues(new Uint32Array(4)).join('-');
+  } while (entries.some(entry => entry.id === id));
+  return id;
+}
 
 // ApplicationSpec describes runtime application presentation intent.
 // It is separate from panel definitions and layout arrangement.

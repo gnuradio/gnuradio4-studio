@@ -37,6 +37,25 @@ describe('execution-scoped settings', () => {
     expect(post).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['uint64', '9007199254740993', '-1'],
+    ['uint64_t', '18446744073709551615', '18446744073709551616'],
+    ['int64', '-9223372036854775808', '-9223372036854775809'],
+    ['std::int64_t', '9223372036854775807', '9223372036854775808'],
+  ])('round trips %s decimal text %s', async (valueType, exact, outside) => {
+    vi.spyOn(sessions, 'getSession').mockResolvedValue(session);
+    const post = vi.spyOn(api, 'setBlockSettings').mockResolvedValue(accepted);
+    vi.spyOn(api, 'getBlockSettings').mockResolvedValue({ seed: exact });
+    const access = scopedSettings({ ...binding, parameters: [{ ...binding.parameters[0], name: 'seed', valueType }] });
+    for (const seed of [outside, '1.2', '1e3', Number.MAX_SAFE_INTEGER + 1]) {
+      await expect(access.stage({ seed })).rejects.toThrow();
+    }
+    await access.stage({ seed: exact });
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post.mock.calls[0][2]).toEqual({ seed: exact });
+    expect(await access.read()).toEqual({ seed: exact });
+  });
+
   it('discards late acknowledgements without replay after an execution change', async () => {
     const get = vi.spyOn(sessions, 'getSession').mockResolvedValue(session);
     const post = vi.spyOn(api, 'setBlockSettings').mockImplementation(async () => {

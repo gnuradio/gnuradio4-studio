@@ -2,6 +2,8 @@ import { resolveRuntimeHttpFetchUrl } from '../../../lib/api/runtime-http-fetch'
 import { describeWebSocketTransport, resolveWebSocketUrl } from '../../../lib/api/websocket-url';
 import { getSession } from '../../../lib/api/sessionsApi';
 import { executionKey, validStreamRoute, type StreamSource } from '../../runtime-session/model/stream-identity';
+import { snapshotByteLimit, SnapshotSizeError } from '../../runtime-session/model/snapshot-limits';
+export { MAX_FRAME_BYTES } from '../../runtime-session/model/snapshot-limits';
 
 export const DEFAULT_SERIES_POLL_MS = 500;
 
@@ -12,7 +14,6 @@ export function normalizeSeriesPollMs(value?: number): number {
   return Math.max(100, Math.round(value));
 }
 
-export const MAX_FRAME_BYTES = 16 * 1024 * 1024;
 type Data = ArrayBuffer | string;
 export type SnapshotFrame = {
   execution: string;
@@ -61,14 +62,17 @@ function immutableJson(value: unknown, depth = 0): unknown {
   return Object.freeze(value);
 }
 
-function packet(data: Data): Packet {
+function checkWebSocketSize(data: Data, format: string) {
+  const limit = snapshotByteLimit(format, typeof data === 'string');
   // At most three UTF-8 bytes per UTF-16 code unit. Avoid allocating a
   // second copy of every JSON matrix just to check the transport budget.
   const tooLarge = typeof data === 'string'
-    ? data.length > MAX_FRAME_BYTES ||
-      (data.length * 3 > MAX_FRAME_BYTES && new TextEncoder().encode(data).byteLength > MAX_FRAME_BYTES)
-    : data.byteLength > MAX_FRAME_BYTES;
-  if (tooLarge) throw new Error('Snapshot exceeds 16 MiB.');
+    ? data.length > limit || (data.length * 3 > limit && new TextEncoder().encode(data).byteLength > limit)
+    : data.byteLength > limit;
+  if (tooLarge) throw new SnapshotSizeError(format, limit);
+}
+
+function packet(data: Data): Packet {
   let parsed: unknown;
   return {
     data, receivedAt: Date.now(),
@@ -82,7 +86,10 @@ function packet(data: Data): Packet {
   };
 }
 
-async function readBody(response: Response, binary: boolean): Promise<Data> {
+async function readBody(response: Response, format: string): Promise<Data> {
+  const mediaType = response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
+  const binary = mediaType === 'application/octet-stream';
+  const limit = snapshotByteLimit(format, mediaType === 'application/json');
   const reader = response.body?.getReader();
   if (!reader) throw new Error('Empty snapshot response.');
   const chunks: Uint8Array[] = [];
@@ -91,9 +98,9 @@ async function readBody(response: Response, binary: boolean): Promise<Data> {
     const { done, value } = await reader.read();
     if (done) break;
     length += value.byteLength;
-    if (length > MAX_FRAME_BYTES) {
-      await reader.cancel();
-      throw new Error('Snapshot exceeds 16 MiB.');
+    if (length > limit) {
+      void reader.cancel().catch(() => {});
+      throw new SnapshotSizeError(format, limit);
     }
     chunks.push(value);
   }
@@ -104,6 +111,11 @@ async function readBody(response: Response, binary: boolean): Promise<Data> {
     offset += chunk.byteLength;
   }
   return binary ? bytes.buffer : new TextDecoder().decode(bytes);
+}
+
+function cancelFrames(c: Consumer) {
+  c.pending = undefined;
+  c.controller.abort();
 }
 
 function failed(c: Consumer, error: unknown) {
@@ -147,8 +159,7 @@ class Upstream {
     if (this.once) this.offer(c, this.once);
     return () => {
       this.consumers.delete(c);
-      c.pending = undefined;
-      c.controller.abort();
+      cancelFrames(c);
     };
   }
 
@@ -161,6 +172,12 @@ class Upstream {
     this.state = state;
     this.message = message;
     for (const c of this.consumers) this.notify(c);
+  }
+
+  private rejectOversizedFrame(error: SnapshotSizeError) {
+    // An earlier frame awaiting paint must not overwrite the terminal error.
+    for (const c of this.consumers) cancelFrames(c);
+    this.status('error', error.message);
   }
 
   private offer(c: Consumer, next: Packet) {
@@ -258,14 +275,15 @@ class Upstream {
         signal: request.signal, cache: 'no-store', headers: { Accept: 'application/json, application/octet-stream, text/plain' },
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const mediaType = response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
-      const data = await readBody(response, mediaType === 'application/octet-stream');
+      const data = await readBody(response, this.source.format);
       if (this.request !== request) return;
       request.signal.throwIfAborted();
       this.publish(data);
       if (this.source.transport === 'http_poll') this.schedule(normalizeSeriesPollMs(this.source.updateMs));
     } catch (error) {
-      if (this.request === request) this.reconnect(String(error));
+      if (this.request !== request) return;
+      if (error instanceof SnapshotSizeError) this.rejectOversizedFrame(error);
+      else this.reconnect(String(error));
     } finally {
       clearTimeout(this.deadline);
       if (this.request === request) this.request = undefined;
@@ -287,10 +305,12 @@ class Upstream {
         if (this.socket !== socket) return;
         try {
           if (typeof event.data !== 'string' && !(event.data instanceof ArrayBuffer)) throw new Error('Unexpected frame type.');
+          checkWebSocketSize(event.data, this.source.format);
           this.publish(event.data);
         } catch (error) {
           this.closeSocket();
-          this.status('error', String(error));
+          if (error instanceof SnapshotSizeError) this.rejectOversizedFrame(error);
+          else this.status('error', String(error));
         }
       };
       socket.onerror = () => { if (this.socket === socket) socket.close(); };
@@ -322,10 +342,7 @@ class Upstream {
     clearTimeout(this.timer);
     this.timer = undefined;
     this.once = undefined;
-    for (const c of this.consumers) {
-      c.pending = undefined;
-      c.controller.abort();
-    }
+    for (const c of this.consumers) cancelFrames(c);
     this.consumers.clear();
   }
 }

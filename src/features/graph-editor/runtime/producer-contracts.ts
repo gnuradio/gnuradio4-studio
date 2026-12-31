@@ -62,6 +62,13 @@ export const binaryWaterfall: StreamContract = {
   transport: 'websocket', payloadFormat: 'waterfall-spectrum-binary-v1', wire: 'binary',
 };
 
+// Only registered waterfall IDs participate in the native size calculation.
+export function waterfallColumns(blockTypeId: string, fftSize: number) {
+  if (blockTypeId === 'gr::studio::StudioWaterfallSink<float32>') return Math.max(1, Math.floor(fftSize / 2));
+  if (producerKind(blockTypeId) === 'waterfall') return fftSize;
+  throw Error(`Unknown waterfall producer: ${blockTypeId}`);
+}
+
 // Alternatives are capabilities. A saved node chooses just one tuple per transport.
 export function supportedContracts(kind: ProducerKind) {
   const defaults = producers[kind].contracts;

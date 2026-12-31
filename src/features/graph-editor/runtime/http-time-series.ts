@@ -9,10 +9,17 @@ export type HttpTimeSeriesSnapshot = {
   samplesPerChannel: number;
   layout: string;
   seriesByChannel: number[][];
+  imaginary?: number[][];
   tags?: PlotTagAnnotation[];
 };
 
-const HTTP_TIME_SERIES_BLOCK_NAME = 'HttpTimeSeriesSink';
+const httpTimeSeriesTypes = new Set([
+  'gr::blocks::HttpTimeSeriesSink<float32>',
+  'gr::incubator::http::HttpTimeSeriesSink<float32>',
+  'gr::incubator::http::HttpTimeSeriesSink<complex64>',
+  'gr::incubator::http::HttpTimeSeriesSink<complex<float32>>',
+  'gr::incubator::http::HttpTimeSeriesSink<std::complex<float32>>',
+]);
 
 function coerceString(value?: string): string {
   if (!value) {
@@ -36,7 +43,7 @@ function coerceInteger(value: string, fallback: number): number {
 }
 
 export function isHttpTimeSeriesSink(blockTypeId: string): boolean {
-  return blockTypeId.includes(HTTP_TIME_SERIES_BLOCK_NAME);
+  return httpTimeSeriesTypes.has(blockTypeId);
 }
 
 export function buildHttpTimeSeriesSnapshotUrl(
@@ -55,32 +62,9 @@ export function buildHttpTimeSeriesSnapshotUrl(
   return `http://${host}:${port}${path}`;
 }
 
-function toSeriesFromComplexChannel(values: unknown[], viewMode: ComplexViewMode): number[] {
-  const numeric = values.filter((value) => typeof value === 'number') as number[];
-  const series: number[] = [];
-
-  for (let index = 0; index < numeric.length; index += 2) {
-    const real = numeric[index] ?? 0;
-    const imag = numeric[index + 1] ?? 0;
-
-    if (viewMode === 'real') {
-      series.push(real);
-      continue;
-    }
-    if (viewMode === 'imag') {
-      series.push(imag);
-      continue;
-    }
-
-    series.push(Math.sqrt(real * real + imag * imag));
-  }
-
-  return series;
-}
-
 export function parseHttpTimeSeriesSnapshot(
   payload: unknown,
-  complexViewMode: ComplexViewMode,
+  complexViewMode: ComplexViewMode | 'split',
 ): HttpTimeSeriesSnapshot {
   if (!payload || typeof payload !== 'object') {
     throw new Error('Snapshot payload is not an object.');
@@ -102,6 +86,7 @@ export function parseHttpTimeSeriesSnapshot(
   }
 
   const isComplex = sampleType.includes('complex') || layout.includes('complex');
+  const imaginary: number[][] | undefined = isComplex && complexViewMode === 'split' ? [] : undefined;
   const seriesByChannel = data.map((channelValues, channelIndex) => {
     if (!Array.isArray(channelValues)) {
       throw new Error(`Snapshot channel ${channelIndex} is not an array.`);
@@ -114,7 +99,15 @@ export function parseHttpTimeSeriesSnapshot(
       if (channelValues.length % 2 !== 0) {
         throw new Error(`Snapshot channel ${channelIndex} has odd interleaved complex value count.`);
       }
-      return toSeriesFromComplexChannel(channelValues, complexViewMode);
+      const samples: number[] = [], imag: number[] = [];
+      for (let i = 0; i < channelValues.length; i += 2) {
+        const real = channelValues[i], imaginaryValue = channelValues[i + 1];
+        samples.push(complexViewMode === 'magnitude' ? Math.hypot(real, imaginaryValue)
+          : complexViewMode === 'imag' ? imaginaryValue : real);
+        if (imaginary) imag.push(imaginaryValue);
+      }
+      imaginary?.push(imag);
+      return samples;
     }
 
     return channelValues as number[];
@@ -135,7 +128,7 @@ export function parseHttpTimeSeriesSnapshot(
     channelCount,
     samplesPerChannel,
     layout,
-    seriesByChannel,
+    seriesByChannel, imaginary,
     ...(tags ? { tags } : {}),
   };
 }

@@ -2,7 +2,7 @@
 
 `gr4-studio` is a browser and desktop Studio environment for GNU Radio 4. It is focused on building flowgraphs, running them through the GR4 control plane, and turning those running graphs into live applications.
 
-Studio is currently built around three main workflows:
+Studio supports three main workflows.
 
 - Design a GR4 flowgraph visually.
 - Arrange live plots, controls, and displays into an application workspace.
@@ -15,7 +15,7 @@ DCO signoff.
 
 - Browse reflected GR4 blocks and place them on a graph canvas.
 - Edit block parameters, graph variables, notes, and virtual routing blocks.
-- Save and open `.gr4s` Studio documents.
+- Open and save `.gr4s` documents in the `gr4-studio.graph` version 2 format.
 - Run, stop, restart, link, and delete runtime sessions.
 - Build application layouts with live panels and control widgets.
 - Open application views in-app, in a new tab, or in a popout window.
@@ -55,6 +55,27 @@ or an unknown policy also disables live writes. The Advanced tab groups fields
 for presentation. It does not determine write access. Use decimal text for
 64-bit integers and quote large integers inside JSON lists.
 
+## Upgrading saved graphs
+
+Studio opens and saves version 2 `.gr4s` files. Version 1 inferred panels
+from sink types. Version 2 records producer contracts on nodes and view IDs
+on panels so that several views can share a producer or a graph can run
+without panels. Changing the version number alone loses those associations.
+
+From a source checkout with Node.js 22, convert a version 1 graph offline.
+
+```sh
+npm ci
+npm run migrate:graph -- old.gr4s converted.gr4s
+```
+
+The converter requires a new output path. It restores implicit built-in
+panels, preserves authored panels and controls, and validates the result
+before writing. Keep the original for older Studio releases. If a panel has
+no matching built-in for its exact block type and kind, repair or remove
+that panel in the old version first. Recreate that view in Studio after
+conversion. The converter never loads extensions or submits a graph.
+
 ## Included Studio Blocks
 
 This repository includes first-party Studio-compatible GR4 blocks under `blocks/studio`, including:
@@ -66,6 +87,22 @@ This repository includes first-party Studio-compatible GR4 blocks under `blocks/
 - image sink
 
 These are real GR4 blocks, not frontend-only stand-ins. They expose data through block-owned interfaces, and Studio binds live panels to those interfaces when a graph is running.
+
+## External Visualization Extensions
+
+Develop and install supported out-of-tree (OOT) visualizations without
+rebuilding Studio. A producer can feed multiple compatible panels, and
+visualization packages are installed separately from saved graphs.
+
+| Goal | Native plugin required | Custom JavaScript required | Developer guide | Working example |
+| --- | --- | --- | --- | --- |
+| Add a custom widget to an existing Studio producer | No additional plugin | Yes | [Custom visualizations](docs/custom-visualization-extensions.md#use-an-existing-studio-producer) | [Spectrum peak](qualification/spectrum-peak/README.md) |
+| Use an existing Studio view with a custom native producer | Yes | No | [Declarative visualizations](docs/declarative-visualization-extensions.md) | [Declarative spectrum](qualification/declarative-spectrum/README.md) |
+| Pair a custom native producer with a custom widget | Yes | Yes | [Custom visualizations](docs/custom-visualization-extensions.md#add-a-native-producer) | [Constellation density](qualification/constellation-density/README.md) |
+
+See the [Visualization SDK](sdk/README.md) and [published payload contracts](docs/studio-blocks-payload-contracts.md).
+Native plugins require a native-backed Studio deployment. The packaged web ZIP
+uses an embedded WASM runtime with its own block catalog. See the [deployment options](docs/custom-visualization-extensions.md#deployment).
 
 ## Screenshots
 
@@ -92,6 +129,32 @@ The control-plane base URL defaults to `http://localhost:8080`. Override it with
 ```env
 VITE_CONTROL_PLANE_BASE_URL=http://localhost:8080
 ```
+
+Studio accepts snapshots up to 16 MiB by default. For larger JSON waterfalls,
+set `VITE_STUDIO_WATERFALL_JSON_MAX_MIB=32` before starting Vite or building
+Studio. See the [waterfall limits](docs/studio-blocks-payload-contracts.md#waterfall-spectrum-contract)
+for supported transports and memory costs.
+
+### WASM web build
+
+Build Studio blocks and the control plane with the same Emscripten SDK as
+the [WASM workflow](.github/workflows/wasm-build.yml). From a Studio checkout
+after `npm ci`, stage the matching `gr4cp_wasm.mjs` and `gr4cp_wasm.wasm` pair
+from the control-plane build directory. This replaces any previously staged pair.
+
+```sh
+npm run sync:wasm -- /path/to/build-control-plane
+VITE_CONTROL_PLANE_TRANSPORT=wasm npm run build:web
+cp scripts/serve.py dist/
+python3 dist/serve.py
+```
+
+Open `http://127.0.0.1:8000`. For development, run `npm run dev:wasm` after
+staging the files. The embedded catalog must include the producer used by
+each visualization. Select `websocket` for the in-process snapshot bridge.
+Managed HTTP streams require a native control plane.
+See [extension deployment](docs/custom-visualization-extensions.md#deployment)
+for the static hosting requirements.
 
 ### Desktop Launcher
 
@@ -210,6 +273,14 @@ separate from Open Recent and from the original `.gr4s` files; a recovery
 checkpoint does not save edits to those files. Restored edits keep their unsaved
 indicator. Closing a graph tab removes it from the next recovery checkpoint.
 
+If Studio cannot restore a graph, it keeps the original graph text in the
+workspace checkpoint alongside your current tabs. Expand **Download unrestored
+graphs** in the editor and download each draft. For a version 1 draft, follow
+[Upgrading saved graphs](#upgrading-saved-graphs) using the downloaded file
+as input. Open the converted file in Studio. Downloads remain available
+after a restart. If a checkpoint write fails, the previous checkpoint stays
+in place. Save current edits manually before closing.
+
 Electron keeps recovery in `state/workspace.json` under its application-data
 directory, so it survives changes to the local UI port or backend connection.
 Browser and WASM builds use IndexedDB for the current site address and browser
@@ -276,9 +347,10 @@ The server then does not answer on `127.0.0.1`. `GR4CP_HOST=0.0.0.0` serves both
 
 ## Example Flowgraphs
 
-Example flowgraphs live in `examples`, including an FM Radio demodulator.  More to come as more blocks are supported in `gnuradio4`.
+Run any of the [six signal processing examples](examples/README.md) without
+hardware. The FM radio example requires an SDR.
 
-## Current Status
+## Graph Edits and Running Sessions
 
 Studio is an active prototype. The graph editor, runtime session workflow, application layout surface, live plots, audio playback path, and runtime controls are functional, but the control-plane contract is intentionally small and still evolving.
 
@@ -291,12 +363,12 @@ Some behavior is deliberately runtime-local:
 
 ## License And Copyright
 
-This project is licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later).
+The Studio application is licensed under the GNU General Public License v3.0 or later (`GPL-3.0-or-later`). See [LICENSE](LICENSE).
 
-Unless otherwise noted: SPDX-License-Identifier: GPL-3.0-or-later
+The `blocks/` and `sdk/` directories are licensed separately under MIT. See [blocks/LICENSE](blocks/LICENSE) and [sdk/LICENSE](sdk/LICENSE).
 
-The `blocks/` directory is licensed separately under the MIT License. See `blocks/LICENSE`.
+The web and desktop builds include `LICENSE.txt` and `visualization-notices.txt`.
+Keep these files with the distribution. The release web ZIP includes the
+embedded runtime. The separate MIT SDK 1.3.0 tarball targets Studio API 1.1.
 
 Copyright (C) Josh Morman, Altio Labs, LLC
-
-See `LICENSE` for the GPL-3.0-or-later license text and `blocks/LICENSE` for the MIT license text that applies to `blocks/`.

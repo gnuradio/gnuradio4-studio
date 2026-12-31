@@ -4,8 +4,10 @@
 #include <cassert>
 #include <complex>
 #include <cstddef>
+#include <limits>
 #include <span>
 #include <string>
+#include <string_view>
 
 #include <gnuradio-4.0/Tag.hpp>
 #include <gnuradio-4.0/studio/StudioWaterfallSink.hpp>
@@ -196,6 +198,63 @@ void testBinarySnapshot() {
     assert(window.serialize(frame, true) == expected);
 }
 
+void testBinarySnapshotBudget() {
+    using ComplexWindow = gr::studio::detail::WaterfallWindow<std::complex<float>>;
+    ComplexWindow window;
+    window.configure(1024, 8, 5.F, 838656.F, gr::algorithm::window::Type::rectangular, true);
+    assert(window.serialize(window.capture(), true).size() == 48UZ + 4095UZ * 1024 * sizeof(float));
+    // The float32 product rounds 4193280.09375 to exactly 4095 FFT frames.
+    assert(ComplexWindow::fitsBinarySettings(1024, 381207.28125F, 11.F));
+
+    using ComplexSink = gr::studio::StudioWaterfallSink<std::complex<float>>;
+    const gr::property_map tooLarge{{"sample_rate", 838657.F}, {"binary_snapshot", true}};
+    try {
+        ComplexSink invalid(tooLarge);
+        setUp(invalid);
+        assert(false);
+    } catch (const gr::settings::RefusedSettings& error) {
+        assert(std::string_view(error.what()).contains("16 MiB"));
+        assert(std::string_view(error.what()).contains("time_span"));
+    }
+
+    ComplexSink block(gr::property_map{{"sample_rate", 838656.F}, {"binary_snapshot", true}});
+    setUp(block);
+    assert(block.settings.binary_snapshot);
+    assert(!block.set("sample_rate", 838657.F));
+    assert(block.settings.sample_rate == 838656.F);
+    assert(!block.set("time_span", std::numeric_limits<float>::max()));
+    assert(!block.set("fft_size", std::numeric_limits<gr::Size_t>::max()));
+    assert(block.set(gr::property_map{{"time_span", 4.F}, {"sample_rate", 838657.F}}));
+
+    // A JSON configuration can exceed the binary budget. Switching only the
+    // encoding must validate the existing dimensions before changing settings.
+    ComplexSink json(gr::property_map{{"sample_rate", 838657.F}});
+    setUp(json);
+    assert(!json.set("binary_snapshot", true));
+    assert(!json.settings.binary_snapshot);
+    assert(json.snapshotJson().contains("\"rows\":4096"));
+    assert(json.set(gr::property_map{{"transport", std::string("http_poll")}, {"binary_snapshot", true}}));
+    assert(!json.set("transport", std::string("websocket")));
+    assert(json.settings.transport.value == gr::studio::detail::WaterfallTransport::http_poll);
+
+    // Direct startup must fail before the endpoint opens even if setup was bypassed.
+    ComplexSink manual;
+    manual.settings.sample_rate = 838657.F;
+    manual.settings.binary_snapshot = true;
+    try {
+        manual.start();
+        assert(false);
+    } catch (const gr::exception& error) {
+        assert(std::string_view(error.what()).contains("time_span"));
+    }
+
+    gr::studio::StudioWaterfallSink<float> real(tooLarge);
+    setUp(real);
+    assert(real.settings.binary_snapshot);
+    assert(real.set("sample_rate", 1677516.F));
+    assert(!real.set("sample_rate", 1677517.F));
+}
+
 void testHttpTransportHelpers() {
     const auto parsed = gr::studio::detail::parseHttpEndpoint("http://127.0.0.1:18085/custom/snapshot");
     assert(parsed.host == "127.0.0.1");
@@ -214,6 +273,7 @@ int main() {
     testDefaultTransportAndCadence();
     testCenterFrequency();
     testBinarySnapshot();
+    testBinarySnapshotBudget();
     testFloatWaterfall();
     testManualColorScaleWaterfall();
     testEmptyAndClampedWaterfall();

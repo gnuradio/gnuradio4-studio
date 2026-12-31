@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "id": "org.gnuradio.qualification-spectrum",
+  "version": "1.0.0",
+  "studioApi": {
+    "major": 1,
+    "minMinor": 0
+  },
+  "bindings": [
+    {
+      "id": "spectrum",
+      "blockType": "gr::qualification::SpectrumSink<float32>",
+      "visualization": "builtin.spectrum",
+      "contracts": [
+        {
+          "transport": "http_poll",
+          "payloadFormat": "dataset-xy-json-v1",
+          "wire": "json",
+          "decoderId": "dataset-xy-json-v1"
+        },
+        {
+          "transport": "websocket",
+          "payloadFormat": "dataset-xy-json-v1",
+          "wire": "binary",
+          "decoderId": "spectrum-binary-v1"
+        }
+      ]
+    },
+    {
+      "id": "phosphor",
+      "blockType": "gr::qualification::SpectrumSink<float32>",
+      "visualization": "builtin.phosphor",
+      "contracts": [
+        {
+          "transport": "http_poll",
+          "payloadFormat": "dataset-xy-json-v1",
+          "wire": "json",
+          "decoderId": "dataset-xy-json-v1"
+        },
+        {
+          "transport": "websocket",
+          "payloadFormat": "dataset-xy-json-v1",
+          "wire": "binary",
+          "decoderId": "spectrum-binary-v1"
+        }
+      ],
+      "parameters": {
+        "phosphorIntensity": {
+          "parameter": "trail_strength"
+        },
+        "phosphorDecayMs": {
+          "parameter": "trail_lifetime_ms"
+        }
+      }
+    }
+  ]
+}

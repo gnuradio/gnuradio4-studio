@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 2,
+  "id": "org.gnuradio.density",
+  "version": "1.0.0",
+  "studioApi": {
+    "major": 1,
+    "minMinor": 1
+  },
+  "visualizations": [
+    {
+      "id": "density",
+      "title": "Constellation density",
+      "entry": "density.mjs",
+      "configVersion": 1
+    },
+    {
+      "id": "peak",
+      "title": "Peak cells",
+      "entry": "density.mjs",
+      "configVersion": 1
+    }
+  ],
+  "bindings": [
+    {
+      "id": "density",
+      "blockType": "gr::density::DensitySink<complex<float32>>",
+      "visualization": "density",
+      "contracts": [
+        {
+          "transport": "websocket",
+          "wire": "binary",
+          "payloadFormat": "org.gnuradio.density.grid.v1"
+        }
+      ],
+      "settings": {
+        "read": [
+          "integration_samples"
+        ],
+        "write": [
+          "integration_samples"
+        ]
+      }
+    },
+    {
+      "id": "peak",
+      "blockType": "gr::density::DensitySink<complex<float32>>",
+      "visualization": "peak",
+      "contracts": [
+        {
+          "transport": "websocket",
+          "wire": "binary",
+          "payloadFormat": "org.gnuradio.density.grid.v1"
+        }
+      ],
+      "settings": {
+        "read": [
+          "integration_samples"
+        ],
+        "write": [
+          "integration_samples"
+        ]
+      }
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
+  readonly VITE_STUDIO_WATERFALL_JSON_MAX_MIB?: '16' | '32';
   readonly VITE_CONTROL_PLANE_BASE_URL?: string;
   readonly VITE_CONTROL_PLANE_TRANSPORT?: 'http' | 'wasm';
   readonly VITE_CONTROL_PLANE_WASM_URL?: string;

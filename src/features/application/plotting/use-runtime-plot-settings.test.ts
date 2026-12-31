@@ -8,7 +8,7 @@ const session: SessionRecord = {
   id: 'run', executionId: 'exec', state: 'running', name: 'Example', createdAt: '', updatedAt: '', lastError: null,
 };
 const entry: WorkspacePanelViewModel = {
-  panel: { id: 'plot', nodeId: 'sink', kind: 'series', visible: true, previewOnCanvas: false },
+  panel: { id: 'plot', nodeId: 'sink', kind: 'series', visualizationId: 'builtin.series', visible: true, previewOnCanvas: false },
   submittedPlot: true, bindingSessionId: session.id, nodeBlockTypeId: 'gr::studio::StudioSeriesSink<float32>',
   nodeParameters: { autoscale: 'true', y_min: '-5', y_max: '5' },
 };

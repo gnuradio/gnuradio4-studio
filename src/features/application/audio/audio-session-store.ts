@@ -222,6 +222,7 @@ export const useAudioSessionStore = create<AudioSessionStore>((set, get) => ({
         sampleRate: session.sampleRate,
         bufferMs: session.bufferMs,
       });
+      if (runtimes.get(key) !== runtime) { runtime.controller.close(); return; }
       runtime.controller.setVolume(session.muted ? 0 : session.volume);
       if (session.selectedDeviceId !== 'default') {
         const ok = await runtime.controller.setOutputDevice(session.selectedDeviceId);
@@ -235,6 +236,7 @@ export const useAudioSessionStore = create<AudioSessionStore>((set, get) => ({
         }
       }
     } catch (error) {
+      if (runtimes.get(key) !== runtime) return;
       closeRuntime(key);
       set((state) => {
         const current = state.sessions[key];
@@ -255,6 +257,7 @@ export const useAudioSessionStore = create<AudioSessionStore>((set, get) => ({
       return;
     }
 
+    if (runtimes.get(key) !== runtime) return;
     set((state) => {
       const current = state.sessions[key];
       return current

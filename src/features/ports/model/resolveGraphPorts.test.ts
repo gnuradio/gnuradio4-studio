@@ -20,7 +20,7 @@ const details = mapBlockDetailsDto(blockDetailsDtoSchema.parse(dto));
 
 function snapshot(value: number): EditorSnapshot {
   return {
-    metadata: { name: 'ports', studioVariables: [{ id: 'count', name: 'n', binding: { kind: 'literal', value } }] },
+    metadata: { name: 'ports', studioPanels: [], studioVariables: [{ id: 'count', name: 'n', binding: { kind: 'literal', value } }] },
     nodes: ['source', 'sink'].map((instanceId) => ({
       instanceId, displayName: instanceId, blockTypeId: dto.id, position: { x: 0, y: 0 },
       parameters: { width: { bindingKind: 'expression', value: 'n + 0' } },

@@ -15,6 +15,7 @@
 #include <deque>
 #include <limits>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <cstdio>
 #include <sstream>
@@ -58,14 +59,26 @@ public:
         }
     }
 
+    static constexpr std::size_t binaryHeader = 48UZ;
+    static constexpr std::size_t binaryCells = (16UZ * 1024 * 1024 - binaryHeader) / sizeof(float);
+    static constexpr auto binarySizeError = "Binary waterfall exceeds the 16 MiB snapshot limit. Shorten time_span or decimate upstream. "
+                                            "Reduce fft_size if a single row exceeds the limit.";
+
+    [[nodiscard]] static bool fitsBinarySnapshot(double rows, std::size_t columns) noexcept {
+        return columns && rows <= binaryCells / columns;
+    }
+
+    [[nodiscard]] static bool fitsBinarySettings(std::size_t fftSize, float timeSpan, float sampleRate) noexcept {
+        fftSize = std::max(1UZ, fftSize);
+        return fitsBinarySnapshot(historyRowsFor(fftSize, timeSpan, sampleRate), spectrumSize(fftSize));
+    }
+
     void configure(std::size_t fft_size, std::size_t num_averages, float time_span, float sample_rate, gr::algorithm::window::Type window, bool output_in_db, double center_freq = 0.0F) {
         std::lock_guard lock(_mutex);
         _fftSize = std::max<std::size_t>(1UZ, fft_size);
         _numAverages = std::max<std::size_t>(1UZ, num_averages);
-        _timeSpan = std::max<value_type>(0.0F, time_span);
-        const std::size_t quantizedSamples = _quantizeSampleCountLocked(_samplesFromDurationLocked(_timeSpan, sample_rate));
-        _timeSpanSamples = quantizedSamples;
-        _historyRows = std::max<std::size_t>(1UZ, quantizedSamples / _fftSize);
+        _historyRows = static_cast<std::size_t>(historyRowsFor(_fftSize, time_span, sample_rate));
+        _timeSpanSamples = _historyRows * _fftSize;
         _sampleRate = sample_rate > 0.0F ? sample_rate : 1.0F;
         _centerFreq = center_freq;
         _windowType = window;
@@ -76,11 +89,12 @@ public:
 
         _fftInput.assign(_fftSize, T{});
         _fftOutput.assign(_fftSize, complex_type{});
-        _currentSpectrum.assign(_spectrumSize(), value_type{});
-        _spectrumSum.assign(_spectrumSize(), value_type{});
-        _averagedSpectrum.assign(_spectrumSize(), value_type{});
+        const auto columns = spectrumSize(_fftSize);
+        _currentSpectrum.assign(columns, value_type{});
+        _spectrumSum.assign(columns, value_type{});
+        _averagedSpectrum.assign(columns, value_type{});
         _averagingHistory.clear();
-        _frequencies = spectrumAxis(_spectrumSize(), _fftSize, _sampleRate, _centerFreq, gr::meta::complex_like<T>);
+        _frequencies = spectrumAxis(columns, _fftSize, _sampleRate, _centerFreq, gr::meta::complex_like<T>);
         _history.clear();
     }
 
@@ -191,12 +205,11 @@ public:
         const auto padding = rows - history.size();
         if (binary) {
             // Complete oldest-first snapshot. See waterfall-spectrum-binary-v1.
-            constexpr std::size_t header = 48UZ;
-            if (!columns || rows > (16UZ * 1024 * 1024 - header) / sizeof(float) / columns) {
-                throw gr::exception("Waterfall exceeds the 16 MiB snapshot budget or has no bins");
+            if (!fitsBinarySnapshot(rows, columns)) {
+                throw gr::exception(binarySizeError);
             }
             std::string out;
-            out.reserve(header + rows * columns * sizeof(float));
+            out.reserve(binaryHeader + rows * columns * sizeof(float));
             appendLittleEndian(out, std::uint32_t{0x34574647});
             appendLittleEndian(out, std::uint16_t{1});
             appendLittleEndian(out, static_cast<std::uint16_t>((outputInDb ? 1 : 0) | (automatic ? 2 : 0)));
@@ -208,7 +221,7 @@ public:
             appendLittleEndian(out, frequencies.front());
             appendLittleEndian(out, resolvedMinValue);
             appendLittleEndian(out, resolvedMaxValue);
-            out.resize(header + padding * columns * sizeof(float), '\0');
+            out.resize(binaryHeader + padding * columns * sizeof(float), '\0');
             for (const auto& row : history) {
                 if constexpr (std::endian::native == std::endian::little) {
                     out.append(reinterpret_cast<const char*>(row.data()), row.size() * sizeof(float));
@@ -276,8 +289,8 @@ public:
     }
 
 private:
-    [[nodiscard]] std::size_t _spectrumSize() const noexcept {
-        return gr::meta::complex_like<T> ? _fftSize : std::max<std::size_t>(1UZ, _fftSize / 2UZ);
+    [[nodiscard]] static std::size_t spectrumSize(std::size_t fftSize) noexcept {
+        return gr::meta::complex_like<T> ? fftSize : std::max(1UZ, fftSize / 2UZ);
     }
 
     void rebuildWindowLocked() {
@@ -347,18 +360,11 @@ private:
         return {0.0F, 1.0F};
     }
 
-    [[nodiscard]] std::size_t _samplesFromDurationLocked(value_type time_span, value_type sample_rate) const noexcept {
-        const value_type duration = std::max<value_type>(0.0F, time_span);
-        const value_type rate = sample_rate > 0.0F ? sample_rate : 1.0F;
-        const auto rawSamples = static_cast<std::size_t>(std::ceil(duration * rate));
-        return std::max<std::size_t>(1UZ, rawSamples);
-    }
-
-    [[nodiscard]] std::size_t _quantizeSampleCountLocked(std::size_t sample_count) const noexcept {
-        const std::size_t frameSize = std::max<std::size_t>(1UZ, _fftSize);
-        const std::size_t normalized = std::max<std::size_t>(frameSize, sample_count);
-        const std::size_t remainder = normalized % frameSize;
-        return remainder == 0UZ ? normalized : (normalized + frameSize - remainder);
+    [[nodiscard]] static double historyRowsFor(std::size_t fftSize, float timeSpan, float sampleRate) noexcept {
+        // Multiply in float32, then round up to whole frames without converting
+        // an unbounded sample count to size_t before the binary budget check.
+        const float samples = std::max(0.0F, timeSpan) * (sampleRate > 0.0F ? sampleRate : 1.0F);
+        return std::max(1.0, std::ceil(static_cast<double>(samples) / fftSize));
     }
 
     mutable std::mutex _mutex;
@@ -368,7 +374,6 @@ private:
     std::size_t _historyRows = 256UZ;
     float _sampleRate = 1.0F;
     double _centerFreq = 0.0F;
-    value_type _timeSpan = 256.0F;
     std::string _windowName = std::string(magic_enum::enum_name(gr::algorithm::window::Type::blackman_harris));
     bool _outputInDb = true;
     gr::algorithm::window::Type _windowType = gr::algorithm::window::Type::blackman_harris;
@@ -441,7 +446,18 @@ struct StudioWaterfallSink : Block<StudioWaterfallSink<T>> {
 
     using Block<StudioWaterfallSink<T>>::Block;
 
+    [[nodiscard]] std::optional<gr::Refused> checkSettings(const Settings& s) const {
+        if (s.binary_snapshot && detail::isWebSocketTransport(s.transport.value) &&
+            !detail::WaterfallWindow<T>::fitsBinarySettings(s.fft_size, s.time_span, s.sample_rate)) {
+            return gr::Refused(detail::WaterfallWindow<T>::binarySizeError);
+        }
+        return std::nullopt;
+    }
+
     void start() {
+        if (checkSettings(settings)) {
+            throw gr::exception(detail::WaterfallWindow<T>::binarySizeError);
+        }
         _window.configure(
             static_cast<std::size_t>(settings.fft_size),
             static_cast<std::size_t>(settings.num_averages),

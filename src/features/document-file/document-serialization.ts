@@ -1,8 +1,10 @@
 import { graphDocumentFromEditor } from '../graph-document/model/fromEditor';
 import { parseGraphDocument } from '../graph-document/model/schema';
-import type { GraphDocument } from '../graph-document/model/types';
+import { editorGraphFromDocument } from '../graph-document/model/toEditor';
+import { GRAPH_DOCUMENT_FORMAT, GRAPH_DOCUMENT_VERSION, type GraphDocument } from '../graph-document/model/types';
 import type { EditorSnapshot } from '../graph-tabs/store/graphTabsStore';
 
+export const STUDIO_DOCUMENT_FORMAT = `${GRAPH_DOCUMENT_FORMAT}@${GRAPH_DOCUMENT_VERSION}`;
 export const STUDIO_DOCUMENT_EXTENSION = '.gr4s';
 export const STUDIO_UNTITLED_NAME = `Untitled${STUDIO_DOCUMENT_EXTENSION}`;
 
@@ -22,13 +24,9 @@ function hashContent(input: string): string {
   return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
-export function canonicalizeGraphDocument(document: GraphDocument): string {
-  return JSON.stringify(document, null, 2);
-}
-
 export function serializeEditorSnapshot(snapshot: EditorSnapshot): SerializedStudioDocument {
   const document = graphDocumentFromEditor(snapshot);
-  const content = canonicalizeGraphDocument(document);
+  const content = JSON.stringify(document, null, 2);
 
   return {
     document,
@@ -38,7 +36,7 @@ export function serializeEditorSnapshot(snapshot: EditorSnapshot): SerializedStu
   };
 }
 
-export function deserializeDocumentText(content: string): SerializedStudioDocument {
+export function deserializeDocumentText(content: string, displayName?: string): SerializedStudioDocument & { snapshot: EditorSnapshot } {
   let raw: unknown;
   try {
     raw = JSON.parse(content);
@@ -46,17 +44,7 @@ export function deserializeDocumentText(content: string): SerializedStudioDocume
     throw new Error('Failed to parse/open file: invalid JSON content.');
   }
 
-  const document = parseGraphDocument(raw);
-  const canonicalContent = canonicalizeGraphDocument(document);
-
-  return {
-    document,
-    content: canonicalContent,
-    contentHash: hashContent(canonicalContent),
-    documentFormat: `${document.format}@${document.version}`,
-  };
-}
-
-export function computeSerializedContentHash(content: string): string {
-  return hashContent(content);
+  const snapshot = editorGraphFromDocument(parseGraphDocument(raw));
+  if (displayName !== undefined) snapshot.metadata.name = displayName;
+  return { ...serializeEditorSnapshot(snapshot), snapshot };
 }
