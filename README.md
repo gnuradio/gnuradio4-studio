@@ -1,5 +1,9 @@
 # gr4-studio
 
+> **Instruments and applications preview**
+> [Try the two hardware-free demos and build the preview on macOS](docs/preview.md).
+> Use the pinned Control Plane revision in the guide for live controls.
+
 `gr4-studio` is a browser and desktop Studio environment for GNU Radio 4. It is focused on building flowgraphs, running them through the GR4 control plane, and turning those running graphs into live applications.
 
 Studio supports three main workflows.
