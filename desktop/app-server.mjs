@@ -216,7 +216,24 @@ function proxyWebSocketUpgrade(req, socket, head, backendBaseUrl) {
     },
   });
 
+  // The renderer can disappear before the backend acknowledges an upgrade.
+  const cancel = () => upstreamRequest.destroy();
+  socket.once('close', cancel);
+  socket.on('error', () => socket.destroy());
   upstreamRequest.on('upgrade', (upstreamResponse, upstreamSocket, upstreamHead) => {
+    socket.off('close', cancel);
+    if (socket.destroyed) {
+      upstreamSocket.destroy();
+      return;
+    }
+    // Upgraded HTTP sockets allow half-open TCP. A piped FIN only ends the
+    // writable side. Release the peer after queued bytes have flushed even
+    // when the renderer never sends another FIN.
+    for (const stream of [socket, upstreamSocket]) {
+      stream.once('finish', () => stream.destroy());
+    }
+    socket.once('close', () => upstreamSocket.destroy());
+    upstreamSocket.once('close', () => socket.end());
     const statusCode = upstreamResponse.statusCode ?? 101;
     const statusMessage = upstreamResponse.statusMessage ?? 'Switching Protocols';
     socket.write(`HTTP/1.1 ${statusCode} ${statusMessage}\r\n`);
@@ -241,9 +258,6 @@ function proxyWebSocketUpgrade(req, socket, head, backendBaseUrl) {
 
     upstreamSocket.on('error', () => {
       socket.destroy();
-    });
-    socket.on('error', () => {
-      upstreamSocket.destroy();
     });
 
     upstreamSocket.pipe(socket);
@@ -380,7 +394,10 @@ export async function startDesktopAppServer({
     }
   });
 
+  const upgrades = new Set();
   server.on('upgrade', (req, socket, head) => {
+    upgrades.add(socket);
+    socket.once('close', () => upgrades.delete(socket));
     try {
       const requestUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
       if (!isSessionStreamWebSocketPath(requestUrl.pathname)) {
@@ -418,6 +435,8 @@ export async function startDesktopAppServer({
           }
           resolve(undefined);
         });
+        // server.close() waits for upgrades but does not close them.
+        for (const socket of upgrades) socket.destroy();
       });
     },
   };
