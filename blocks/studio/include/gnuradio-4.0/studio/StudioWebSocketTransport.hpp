@@ -18,6 +18,7 @@ using SnapshotWebSocketService = wasm_bridge::InProcessSnapshotWebSocketService;
 #include <array>
 #include <bit>
 #include <cerrno>
+#include <chrono>
 #include <condition_variable>
 #include <cctype>
 #include <cstddef>
@@ -122,9 +123,30 @@ public:
         stop();
     }
 
+    // Optional pull mode. Each connection gets its own cursor and at most one in-flight write.
+    using Reader = std::function<void(std::string&)>;
+    using ReaderFactory = std::function<Reader()>;
+    // Kept outside the service: existing ABI 21 scalar and spectrum clients
+    // embed it by value. A pool belongs to exactly one waterfall and must
+    // outlive the service (including stop and its thread joins).
+    struct Readers {
+        struct Slot {
+            int fd{-1};
+            std::thread thread;
+        };
+        std::array<Slot, 4> slots{};
+        ReaderFactory factory;
+        std::uint64_t revision{};
+    };
+
     [[nodiscard]] bool start(const std::string& host, std::uint16_t port, const std::string& path) {
+        return start(host, port, path, nullptr);
+    }
+
+    [[nodiscard]] bool start(const std::string& host, std::uint16_t port, const std::string& path, Readers* readers) {
         stop();
 
+        if (readers && !readers->factory) return false;
         _host = host;
         _port = port;
         _path = path.empty() ? "/snapshot" : path;
@@ -202,16 +224,30 @@ public:
             }
         }
 
-        _acceptThread = std::thread([this]() {
+        _acceptThread = std::thread([this, listener = _listenFd, readers]() {
             try {
-                acceptLoop();
+                acceptLoop(listener, readers);
             } catch (const std::exception& error) {
                 _lastError = std::string("acceptLoop thread exception: ") + error.what();
             } catch (...) {
                 _lastError = "acceptLoop thread exception: unknown";
             }
+            if (readers) {
+                {
+                    std::lock_guard lock(_mutex);
+                    _stopping = true;
+                    for (auto& slot : readers->slots) {
+                        if (slot.fd >= 0) std::ignore = ::shutdown(slot.fd, SHUT_RDWR);
+                    }
+                }
+                _cv.notify_all();
+                for (auto& slot : readers->slots) {
+                    if (slot.thread.joinable()) slot.thread.join();
+                }
+            }
         });
 
+        if (readers) return true;
         _senderThread = std::thread([this]() {
             try {
                 sendLoop();
@@ -233,9 +269,8 @@ public:
         }
         _cv.notify_all();
 
+        // Darwin needs close to wake accept on a listening socket.
         closeSocket(_listenFd);
-        _listenFd = -1;
-
         closeCurrentClient();
 
         if (_acceptThread.joinable()) {
@@ -273,6 +308,14 @@ public:
     [[nodiscard]] std::uint64_t droppedFrameCount() const {
         std::lock_guard lock(_mutex);
         return _droppedFrames;
+    }
+
+    void notifyReaders(Readers& readers) {
+        {
+            std::lock_guard lock(_mutex);
+            ++readers.revision;
+        }
+        _cv.notify_all();
     }
 
     void publishText(std::string frame) { publish(std::move(frame), WebSocketFrameKind::Text); }
@@ -432,11 +475,63 @@ private:
         return true;
     }
 
-    void acceptLoop() {
+    // Called with _mutex held. An idle slot has already finished all locked work.
+    void attachReader(int fd, Readers& readers) {
+        for (auto& slot : readers.slots) {
+            if (slot.fd >= 0) continue;
+            if (slot.thread.joinable()) slot.thread.join();
+            slot.fd = fd;
+            try {
+                slot.thread = std::thread([this, &slot, fd, &readers]() {
+                    try {
+                        auto read = readers.factory();
+                        std::string payload;
+                        std::string header;
+                        bool initial = true;
+                        std::uint64_t seen{};
+                        while (true) {
+                            {
+                                std::unique_lock lock(_mutex);
+                                _cv.wait_for(lock, std::chrono::seconds(1), [&] { return initial || _stopping || seen != readers.revision; });
+                                if (_stopping) break;
+                                if (!initial && readers.revision == seen) {
+                                    char byte;
+                                    if (::recv(fd, &byte, 1, MSG_DONTWAIT | MSG_PEEK) >= 0) break;
+                                    continue;
+                                }
+                                initial = false;
+                                seen = readers.revision;
+                            }
+                            payload.clear();
+                            read(payload);
+                            if (payload.empty()) continue;
+                            header.assign(1, static_cast<char>(0x82));
+                            appendWebSocketLength(header, payload.size());
+                            if (!sendAll(fd, header) || !sendAll(fd, payload)) break;
+                        }
+                    } catch (...) {
+                        // A failed reader must reconnect with a complete snapshot.
+                    }
+                    std::lock_guard lock(_mutex);
+                    closeSocket(slot.fd);
+                });
+            } catch (...) {
+                closeSocket(slot.fd);
+            }
+            return;
+        }
+        closeSocket(fd);
+    }
+
+    void acceptLoop(int listener, Readers* readers) {
         while (true) {
+            {
+                std::lock_guard lock(_mutex);
+                if (_stopping) break;
+            }
             sockaddr_storage clientAddr{};
             socklen_t clientAddrLen = sizeof(clientAddr);
-            int clientFd = ::accept(_listenFd, reinterpret_cast<sockaddr*>(&clientAddr), &clientAddrLen);
+            int clientFd = ::accept(listener, reinterpret_cast<sockaddr*>(&clientAddr), &clientAddrLen);
             if (clientFd < 0) {
                 std::lock_guard lock(_mutex);
                 if (_stopping) {
@@ -477,6 +572,10 @@ private:
                         closeSocket(clientFd);
                     }
                     break;
+                }
+                if (readers) {
+                    attachReader(clientFd, *readers);
+                    continue;
                 }
                 if (_clientFd >= 0) {
                     closeSocket(_clientFd);

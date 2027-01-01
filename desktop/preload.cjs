@@ -12,6 +12,11 @@ contextBridge.exposeInMainWorld('gr4StudioRuntime', {
 
 contextBridge.exposeInMainWorld('gr4StudioShell', {
   capabilities: { nativeMenus: true, nativeFiles: true },
+  startup: process.argv.includes('--studio-startup=app') ? 'app' :
+    process.argv.includes('--studio-startup=file') ? 'file' : undefined,
+  deploy: (action, token) => ipcRenderer.invoke('gr4-studio:deploy', action, token),
+  readLaunch: () => ipcRenderer.invoke('gr4-studio:launch'),
+  ownedSession: id => ipcRenderer.send('gr4-studio:owned-session', id),
   themes: {
     load: () => ipcRenderer.invoke('gr4-studio:theme:load'),
     put: (theme) => ipcRenderer.invoke('gr4-studio:theme:put', theme),
@@ -79,6 +84,9 @@ contextBridge.exposeInMainWorld('gr4StudioShell', {
   },
   revealControlPlaneLog() {
     return ipcRenderer.invoke('gr4-studio:control-plane-diagnostics:reveal');
+  },
+  presentation(action) {
+    return ipcRenderer.invoke('gr4-studio:presentation', action);
   },
   openDisplayApplication(input) {
     return ipcRenderer.invoke('gr4-studio:display-application:open', input);

@@ -1,0 +1,438 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "SPDX-License-Identifier: MIT",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "^(?!builtin\\.)([a-z][a-z0-9-]*\\.)+[a-z][a-z0-9-]*$"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^(0|[1-9]\\d*)(\\.(0|[1-9]\\d*)){2}$"
+        },
+        "schemaVersion": {
+          "const": 1
+        },
+        "studioApi": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "major": {
+              "const": 1
+            },
+            "minMinor": {
+              "const": 0
+            }
+          },
+          "required": [
+            "major",
+            "minMinor"
+          ]
+        },
+        "bindings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[a-z][a-z0-9-]*$"
+              },
+              "blockType": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "pattern": "^(?!\\s)(?!.*[\\u0000-\\u001f]).*\\S$"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "\\S"
+              },
+              "visualization": {
+                "enum": [
+                  "builtin.spectrum",
+                  "builtin.phosphor"
+                ]
+              },
+              "contracts": {
+                "type": "array",
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "transport": {
+                          "const": "http_poll"
+                        },
+                        "wire": {
+                          "const": "json"
+                        },
+                        "payloadFormat": {
+                          "const": "dataset-xy-json-v1"
+                        },
+                        "decoderId": {
+                          "const": "dataset-xy-json-v1"
+                        }
+                      },
+                      "required": [
+                        "transport",
+                        "wire",
+                        "payloadFormat",
+                        "decoderId"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "transport": {
+                          "const": "websocket"
+                        },
+                        "wire": {
+                          "const": "binary"
+                        },
+                        "payloadFormat": {
+                          "const": "dataset-xy-json-v1"
+                        },
+                        "decoderId": {
+                          "const": "spectrum-binary-v1"
+                        }
+                      },
+                      "required": [
+                        "transport",
+                        "wire",
+                        "payloadFormat",
+                        "decoderId"
+                      ]
+                    }
+                  ]
+                },
+                "maxItems": 2,
+                "minItems": 1
+              },
+              "parameters": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "phosphorIntensity": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "parameter": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 96,
+                        "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                      },
+                      "default": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [],
+                    "minProperties": 1
+                  },
+                  "phosphorDecayMs": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "parameter": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 96,
+                        "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                      },
+                      "default": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [],
+                    "minProperties": 1
+                  },
+                  "autoscale": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "parameter": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 96,
+                        "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                      },
+                      "default": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [],
+                    "minProperties": 1
+                  },
+                  "powerMinDb": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "parameter": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 96,
+                        "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                      },
+                      "default": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [],
+                    "minProperties": 1
+                  },
+                  "powerMaxDb": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "parameter": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 96,
+                        "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                      },
+                      "default": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [],
+                    "minProperties": 1
+                  }
+                },
+                "required": []
+              }
+            },
+            "required": [
+              "id",
+              "blockType",
+              "visualization",
+              "contracts"
+            ]
+          },
+          "maxItems": 64,
+          "minItems": 1
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "schemaVersion",
+        "studioApi",
+        "bindings"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "^(?!builtin\\.)([a-z][a-z0-9-]*\\.)+[a-z][a-z0-9-]*$"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^(0|[1-9]\\d*)(\\.(0|[1-9]\\d*)){2}$"
+        },
+        "schemaVersion": {
+          "const": 2
+        },
+        "studioApi": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "major": {
+              "const": 1
+            },
+            "minMinor": {
+              "const": 1
+            }
+          },
+          "required": [
+            "major",
+            "minMinor"
+          ]
+        },
+        "visualizations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[a-z][a-z0-9-]*$"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "\\S"
+              },
+              "entry": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 84,
+                "pattern": "^[A-Za-z0-9_-]{1,80}\\.mjs$"
+              },
+              "configVersion": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "entry",
+              "configVersion"
+            ]
+          },
+          "maxItems": 16,
+          "minItems": 1
+        },
+        "bindings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[a-z][a-z0-9-]*$"
+              },
+              "blockType": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "pattern": "^(?!\\s)(?!.*[\\u0000-\\u001f]).*\\S$"
+              },
+              "visualization": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[a-z][a-z0-9-]*$"
+              },
+              "contracts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "transport": {
+                      "enum": [
+                        "http_snapshot",
+                        "http_poll",
+                        "websocket"
+                      ]
+                    },
+                    "wire": {
+                      "enum": [
+                        "binary",
+                        "json",
+                        "text"
+                      ]
+                    },
+                    "payloadFormat": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "anyOf": [
+                        { "pattern": "^[a-z][a-z0-9.-]*\\.v[1-9][0-9]*$" },
+                        {
+                          "enum": [
+                            "dataset-xy-json-v1",
+                            "image-frame-json-v1",
+                            "scalar-status-json-v1",
+                            "series-window-json-v1",
+                            "series2d-xy-json-v1",
+                            "waterfall-spectrum-binary-v1",
+                            "waterfall-spectrum-json-v1"
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "transport",
+                    "payloadFormat",
+                    "wire"
+                  ]
+                },
+                "maxItems": 3,
+                "minItems": 1
+              },
+              "settings": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "read": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 96,
+                      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                    },
+                    "maxItems": 64,
+                    "minItems": 0
+                  },
+                  "write": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 96,
+                      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                    },
+                    "maxItems": 64,
+                    "minItems": 0
+                  }
+                },
+                "required": []
+              }
+            },
+            "required": [
+              "id",
+              "blockType",
+              "visualization",
+              "contracts"
+            ]
+          },
+          "maxItems": 64,
+          "minItems": 1
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "schemaVersion",
+        "studioApi",
+        "bindings",
+        "visualizations"
+      ]
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { createRecentDocuments, RecentDocument } from './recent-documents';
 
-export function useRecentDocuments(history: ReturnType<typeof createRecentDocuments>, onError: (error: string) => void) {
+export function useRecentDocuments(history: ReturnType<typeof createRecentDocuments>, onError: (error: string) => void, enabled = true) {
   const [entries, setEntries] = useState<RecentDocument[]>([]);
   const mounted = useRef(false);
   const revision = useRef(0);
@@ -16,6 +16,7 @@ export function useRecentDocuments(history: ReturnType<typeof createRecentDocume
   }, [history, onError]);
 
   useEffect(() => {
+    if (!enabled) return;
     mounted.current = true;
     const dispose = history.subscribe(() => { void refresh(); });
     const onFocus = () => { void refresh(); };
@@ -29,6 +30,6 @@ export function useRecentDocuments(history: ReturnType<typeof createRecentDocume
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [history, refresh]);
+  }, [history, refresh, enabled]);
   return { entries, refresh };
 }

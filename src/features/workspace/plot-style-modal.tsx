@@ -105,6 +105,7 @@ function ColorListEditor({
 }
 
 export function PlotStyleModal({ open, panelEntry, studioPalettes, onClose, onApply }: PlotStyleModalProps) {
+  const [display, setDisplay] = useState<StudioPlotStyleConfig>({});
   const [mode, setMode] = useState<PaletteMode>('default');
   const [selectedStudioPaletteId, setSelectedStudioPaletteId] = useState<string>('');
   const [customColors, setCustomColors] = useState<string[]>(['#22d3ee', '#38bdf8', '#818cf8']);
@@ -128,7 +129,8 @@ export function PlotStyleModal({ open, panelEntry, studioPalettes, onClose, onAp
       return;
     }
     setDraftStudioPalettes(effectiveStudioPalettes);
-    const palette = panelEntry.panel.plotStyle?.palette;
+    const { palette, ...style } = panelEntry.panel.plotStyle ?? {};
+    setDisplay(style);
     if (!palette) {
       setMode('default');
       setSelectedStudioPaletteId(effectiveStudioPalettes[0]?.id ?? '');
@@ -151,16 +153,17 @@ export function PlotStyleModal({ open, panelEntry, studioPalettes, onClose, onAp
   }
 
   const selectedStudioPalette = draftStudioPalettes.find((palette) => palette.id === selectedStudioPaletteId);
+  const waterfall = panelEntry.panel.kind === 'waterfall';
   const canApplyStudio = mode !== 'studio' || selectedStudioPaletteId.length > 0;
 
   return (
     <div className="absolute inset-0 z-40 flex items-center justify-center bg-slate-950/70 p-4">
-      <div className="w-full max-w-2xl rounded-lg border border-slate-700 bg-slate-900 shadow-xl">
+      <div className="max-h-full overflow-y-auto w-full max-w-2xl rounded-lg border border-slate-700 bg-slate-900 shadow-xl">
         <header className="flex items-center justify-between border-b border-slate-700 px-4 py-3">
           <div>
             <h3 className="text-lg font-semibold text-slate-100">Plot Style</h3>
             <p className="text-xs text-slate-400">
-              {panelEntry.nodePanelTitle ?? panelEntry.panel.title ?? panelEntry.panel.nodeId}
+              {panelEntry.panel.title ?? panelEntry.nodePanelTitle ?? panelEntry.panel.nodeId}
             </p>
           </div>
           <button
@@ -173,6 +176,35 @@ export function PlotStyleModal({ open, panelEntry, studioPalettes, onClose, onAp
         </header>
 
         <div className="space-y-4 px-4 py-4">
+          {(waterfall || panelEntry.panel.kind === 'histogram') &&
+            <label className="flex items-center gap-2 text-sm">Intensity palette
+              <select className="rounded bg-slate-950 p-1" aria-label="Intensity palette" value={display.colorMap ?? 'turbo'}
+                onChange={e => setDisplay({ ...display, colorMap: e.target.value as StudioPlotStyleConfig['colorMap'] })}>
+                <option>turbo</option><option>viridis</option><option>grayscale</option>
+              </select>
+            </label>}
+          {!waterfall && <>
+          <div className="flex flex-wrap gap-3 text-sm">
+            {(['xLabel', 'yLabel'] as const).map(key => <label key={key}>{key[0].toUpperCase()} label
+              <input className="ml-2 w-36 rounded bg-slate-950 p-1" placeholder="From source"
+                value={display[key] ?? ''} onChange={e => setDisplay({ ...display, [key]: e.target.value || undefined })} />
+            </label>)}
+          </div>
+          {panelEntry.panel.kind !== 'control' && panelEntry.panel.visualizationId === 'builtin.xy' &&
+            <label className="block text-sm"><input type="checkbox"
+              checked={display.equalAspect ?? /complex/.test(panelEntry.nodeBlockTypeId ?? '')}
+              onChange={e => setDisplay({ ...display, equalAspect: e.target.checked })} /> Equal units on scatter axes</label>}
+          {panelEntry.panel.kind === 'histogram' && <fieldset className="space-y-2 text-sm">
+            <legend>Persistence</legend>
+            <p className="text-xs">Brightness depends on the visible power range. Decay sets the time to fade to 37%. Intensity scales the trail, which does not count hits.</p>
+            <div className="flex flex-wrap gap-3">
+              {(['intensity', 'decayMs'] as const).map(key => <label key={key}>{key === 'decayMs' ? 'Decay (ms)' : 'Intensity'}
+                <input type="number" min="0.01" step="any" className="ml-2 w-24 rounded bg-slate-950 p-1"
+                  value={display[key] ?? ''} placeholder={String(key === 'decayMs' ? panelEntry.nodeParameters?.phosphor_decay_ms ?? 1024 : panelEntry.nodeParameters?.phosphor_intensity ?? 1.1)}
+                  onChange={e => setDisplay({ ...display, [key]: e.target.valueAsNumber > 0 ? e.target.valueAsNumber : undefined })} />
+              </label>)}
+            </div>
+          </fieldset>}
           <label className="block text-sm text-slate-300">
             <span className="mb-1 block text-slate-400">Palette mode</span>
             <select
@@ -228,6 +260,7 @@ export function PlotStyleModal({ open, panelEntry, studioPalettes, onClose, onAp
               <ColorListEditor colors={customColors} onChange={(next) => setCustomColors(normalizeColorList(next))} />
             </div>
           ) : null}
+          </>}
         </div>
 
         <footer className="flex items-center justify-end gap-2 border-t border-slate-700 px-4 py-3">
@@ -262,7 +295,7 @@ export function PlotStyleModal({ open, panelEntry, studioPalettes, onClose, onAp
                       };
               onApply({
                 panelId: panelEntry.panel.id,
-                plotStyle: nextStyle,
+                plotStyle: { ...display, ...nextStyle },
                 studioPalettes: draftStudioPalettes.map((palette) => ({
                   ...palette,
                   colors: normalizeColorList(palette.colors),

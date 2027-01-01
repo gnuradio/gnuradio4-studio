@@ -1,4 +1,9 @@
-import { app, BrowserWindow, Menu, dialog, ipcMain, shell } from 'electron';
+import { spawn } from 'node:child_process';
+import { createDeployment } from './deployment.mjs';
+import { readLaunch } from './application-document.mjs';
+import { presentationWindows } from './presentation.mjs';
+import { restrictWindow } from './window-policy.mjs';
+import { app, BrowserWindow, Menu, dialog, ipcMain, screen, shell } from 'electron';
 import { createDesktopDocuments } from './documents.mjs';
 import { createDesktopThemes } from './themes.mjs';
 import { loadPickerTypography } from './typography.mjs';
@@ -7,10 +12,10 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { probeBackendReady, startDesktopAppServer } from './app-server.mjs';
+import { probeBackendReady, profileExtensions, startDesktopAppServer } from './app-server.mjs';
 import { createBackendConsoleBuffer, BACKEND_CONSOLE_MAX_CHARACTERS } from './backend-console.mjs';
 import { readBackendLogTail, sanitizeBackendLogText } from './backend-diagnostics.mjs';
-import { normalizeBackendUrl, parseLaunchArgs } from './launch-args.mjs';
+import { normalizeBackendUrl, parseDocumentArgs, parseLaunchArgs, resolveDisplayApplicationUrl } from './launch-args.mjs';
 import { buildLocalBackendEnvironment, startLocalBackend } from './local-backend.mjs';
 
 const APP_NAME = 'gr4-studio';
@@ -21,8 +26,69 @@ const BACKEND_CONSOLE_FLUSH_INTERVAL_MS = 50;
 const backendConsoleBuffer = createBackendConsoleBuffer();
 let remotePickerResolve = null;
 let mainWindow = null;
+let startup = null;
+let ownedSession = null;
+const isOwner = event => mainWindow && event.sender === mainWindow.webContents &&
+  event.senderFrame === mainWindow.webContents.mainFrame;
+
+ipcMain.handle('gr4-studio:launch', async event => {
+  if (!startup || !isOwner(event)) throw Error('No startup document for this window.');
+  if (startup.application && ownedSession) throw Error('This window already owns a session. Close and relaunch it.');
+  const file = await readLaunch(startup);
+  if (startup.application) return file;
+  return { ...file, ...desktopDocuments.rememberLaunch(startup.file) };
+});
+
+ipcMain.on('gr4-studio:owned-session', (event, id) => {
+  if (startup?.application && isOwner(event) && typeof id === 'string' && id) ownedSession = id;
+});
 let remotePickerWindow = null;
 const displayApplicationWindows = new Set();
+const launchedFiles = new Set();
+ipcMain.handle('gr4-studio:deploy', async (event, action, token) => {
+  if (!isOwner(event) || startup?.application || !['run', 'shortcut', 'export'].includes(action))
+    throw Error('Use the editor File menu to launch an application.');
+  const file = desktopDocuments.resolveDocument(token);
+  if (!file || !/\.gr4s$/i.test(file)) throw Error('Save the document as a .gr4s file first.');
+  const prefix = await discoverInstallPrefix();
+  if (!prefix) throw Error('Application launch requires an installed Studio runtime.');
+  const launcher = path.join(prefix, 'bin/gr4-studio');
+  await fs.access(launcher, fs.constants.X_OK);
+  if (action === 'run') {
+    if (launchedFiles.has(file)) throw Error('This application is already open. Close its window to relaunch.');
+    const env = { ...process.env };
+    delete env.GR4_STUDIO_BACKEND_LOG_FILE;
+    launchedFiles.add(file);
+    try {
+      // Keep the editor's runtime, extension profile and native library search
+      // path. Re-entering through a shell can clear DYLD settings on macOS.
+      const args = [app.getAppPath(), file, '--app', '--user-data-dir=' + app.getPath('userData')];
+      const child = spawn(process.execPath, args, { env, detached: true, stdio: 'ignore' });
+      child.once('exit', () => launchedFiles.delete(file));
+      await new Promise((resolve, reject) => child.once('spawn', resolve).once('error', reject));
+      child.unref();
+    } catch (error) {
+      launchedFiles.delete(file);
+      throw error;
+    }
+    return;
+  }
+  const snapshot = action === 'export';
+  const suffix = process.platform === 'darwin' ? '.app' : '.gr4app';
+  const name = path.basename(file, path.extname(file));
+  const result = await dialog.showSaveDialog(mainWindow, {
+    title: snapshot ? 'Export Application' : 'Create Application Shortcut',
+    message: snapshot ? 'Copies all saved graph values, including file paths and device settings. External files, plugins and Studio are separate requirements.'
+      : 'Launches the saved graph in Studio. Keep the original file in place.',
+    defaultPath: path.join(path.dirname(file), name + suffix),
+    buttonLabel: snapshot ? 'Export Snapshot' : 'Create Shortcut',
+  });
+  if (result.canceled || !result.filePath) return;
+  const target = result.filePath.endsWith(suffix) ? result.filePath : result.filePath + suffix;
+  await createDeployment({ file, target, launcher, snapshot, version: app.getVersion() });
+  shell.showItemInFolder(target);
+});
+
 const displayApplicationLaunchSnapshots = new Map();
 let desktopAppServer = null;
 let localBackend = null;
@@ -95,6 +161,17 @@ async function resolveAppIconPath() {
 let editorMenuState = { commands: {}, editingText: false, recentDocuments: [] };
 
 function updateApplicationMenu() {
+  if (startup?.application) {
+    Menu.setApplicationMenu(Menu.buildFromTemplate([
+      ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
+      { label: 'File', submenu: [{ role: 'close' }] },
+      { role: 'editMenu' },
+      { label: 'View', submenu: [{ role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' },
+        { role: 'togglefullscreen' }] },
+      { role: 'windowMenu' },
+    ]));
+    return;
+  }
   const focused = BrowserWindow.getFocusedWindow();
   const editor = Boolean(mainWindow && focused === mainWindow);
   const windows = [mainWindow, ...displayApplicationWindows].filter((win) => win && !win.isDestroyed());
@@ -145,7 +222,7 @@ for (const action of ['load', 'put', 'delete', 'readSelected', 'writeSelected'])
 }
 for (const action of ['open', 'saveAs', 'save', 'listRecent', 'rememberRecent', 'openRecent', 'removeRecent', 'clearRecent', 'loadWorkspace', 'saveWorkspace']) {
   ipcMain.handle(`gr4-studio:document:${action}`, (event, input) => {
-    if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== mainWindow.webContents.mainFrame) {
+    if (startup?.application || !isOwner(event)) {
       throw new Error('Document access is limited to the Studio editor.');
     }
     return desktopDocuments[action](input);
@@ -153,7 +230,7 @@ for (const action of ['open', 'saveAs', 'save', 'listRecent', 'rememberRecent', 
 }
 
 ipcMain.on('gr4-studio:document:saveWorkspaceSync', (event, input) => {
-  if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== mainWindow.webContents.mainFrame) {
+  if (startup?.application || !isOwner(event)) {
     event.returnValue = { error: 'Document access is limited to the Studio editor.' };
     return;
   }
@@ -305,6 +382,7 @@ async function openRemotePicker(recentEndpoints) {
       },
     });
 
+    restrictWindow(remotePickerWindow.webContents);
     remotePickerResolve = resolve;
     remotePickerWindow.once('closed', () => {
       remotePickerWindow = null;
@@ -464,7 +542,7 @@ async function startManagedLocalBackend() {
     (prefix ? path.join(prefix, 'bin', localBackendExecutableName()) : localBackendExecutableName());
   const logPath = path.resolve(
     process.env.GR4_STUDIO_BACKEND_LOG_FILE ||
-      (prefix
+      (startup?.application ? path.join(app.getPath('logs'), 'application-' + process.pid + '.log') : prefix
         ? path.join(prefix, 'var', 'logs', 'gr4cp_server.log')
         : path.join(app.getPath('logs'), 'gr4cp_server.log')),
   );
@@ -652,26 +730,41 @@ ipcMain.handle('gr4-studio:control-plane-diagnostics:reveal', async () => {
   }
 });
 
+let trackWindow;
+function trackPresentation(win, key) {
+  trackWindow ??= presentationWindows(screen, path.join(app.getPath('userData'), 'state', 'presentation.json'));
+  trackWindow(win, key);
+}
+
+ipcMain.handle('gr4-studio:presentation', (event, action) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (action === 'fullscreen' && startup?.application && isOwner(event)) {
+    win.setFullScreen(!win.isFullScreen());
+    return true;
+  }
+  if (!win || event.senderFrame !== event.sender.mainFrame || !displayApplicationWindows.has(win)) return false;
+  if (action === 'return' && mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.show();
+    mainWindow.focus();
+    win.close();
+    return true;
+  }
+  if (action === 'fullscreen') {
+    win.setFullScreen(!win.isFullScreen());
+    return true;
+  }
+  return false;
+});
+
 ipcMain.handle('gr4-studio:display-application:snapshot:get', async (_event, launchId) => {
   const key = typeof launchId === 'string' ? launchId.trim() : '';
   return key ? displayApplicationLaunchSnapshots.get(key) ?? null : null;
 });
 
-function resolveDisplayApplicationUrl(launchId) {
-  if (!mainStartUrl) {
-    throw new Error('Studio has not finished opening its main window.');
+ipcMain.handle('gr4-studio:display-application:open', async (event, input) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== event.sender.mainFrame) {
+    return { ok: false, error: 'Only the Studio editor can open a display.' };
   }
-
-  const encodedLaunchId = encodeURIComponent(String(launchId));
-  if (mainStartUrl.startsWith('file:')) {
-    const [base] = mainStartUrl.split('#', 1);
-    return `${base}#/app-runtime/${encodedLaunchId}`;
-  }
-
-  return new URL(`/app-runtime/${encodedLaunchId}`, mainStartUrl).toString();
-}
-
-ipcMain.handle('gr4-studio:display-application:open', async (_event, input) => {
   const launchId = typeof input?.launchId === 'string' ? input.launchId.trim() : '';
   if (!launchId) {
     return { ok: false, error: 'Missing display application launch id.' };
@@ -686,8 +779,8 @@ ipcMain.handle('gr4-studio:display-application:open', async (_event, input) => {
     const displayWindow = new BrowserWindow({
       width: 1280,
       height: 820,
-      minWidth: 720,
-      minHeight: 480,
+      minWidth: 320,
+      minHeight: 240,
       backgroundColor: '#0f172a',
       title: typeof input?.title === 'string' && input.title.trim() ? input.title.trim() : `${APP_NAME} Application`,
       icon: appIconPath ?? undefined,
@@ -699,19 +792,23 @@ ipcMain.handle('gr4-studio:display-application:open', async (_event, input) => {
       },
     });
 
+    restrictWindow(displayWindow.webContents, { display: true });
+    trackPresentation(displayWindow, 'display:' + String(input.title).slice(0, 160));
     displayApplicationWindows.add(displayWindow);
     attachWindowMenu(displayWindow);
     displayWindow.on('closed', () => {
       displayApplicationWindows.delete(displayWindow);
+      displayApplicationLaunchSnapshots.delete(launchId);
     });
     attachRendererDiagnostics(displayWindow, 'display-application');
 
-    const displayUrl = resolveDisplayApplicationUrl(launchId);
+    const displayUrl = resolveDisplayApplicationUrl(mainStartUrl, launchId, Boolean(desktopAppServer));
     await displayWindow.loadURL(displayUrl);
     displayWindow.focus();
     return { ok: true };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    displayApplicationLaunchSnapshots.delete(launchId);
     console.error('[gr4-studio] Failed to open display application:', message);
     return { ok: false, error: message };
   }
@@ -724,9 +821,13 @@ async function resolveWindowStartUrl(runtimeConfig) {
   }
 
   if (!desktopAppServer) {
+    const prefix = await discoverInstallPrefix();
+    const roots = [profileExtensions(app.getPath('userData'))];
+    if (prefix) roots.push(path.join(prefix, 'share', 'gr4-studio', 'extensions'));
     desktopAppServer = await startDesktopAppServer({
       backendBaseUrl: runtimeConfig.controlPlaneBaseUrl,
       staticRoot: app.getAppPath(),
+      extensionRoot: roots,
     });
     logDesktop(`Desktop app server listening at ${desktopAppServer.origin}`);
   }
@@ -744,24 +845,36 @@ async function createWindow(startUrl, runtimeConfig) {
   const appIconPath = await resolveAppIconPath();
 
   mainWindow = new BrowserWindow({
-    width: 1600,
-    height: 1000,
+    width: startup?.application ? 1280 : 1600,
+    height: startup?.application ? 820 : 1000,
+    fullscreen: startup?.fullscreen ?? false,
     backgroundColor: '#0f172a',
-    title: APP_NAME,
+    title: startup?.application ? path.basename(startup.file, '.gr4s') : APP_NAME,
     icon: appIconPath ?? undefined,
     webPreferences: {
       preload: path.join(app.getAppPath(), 'desktop', 'preload.cjs'),
+      additionalArguments: startup ? ['--studio-startup=' + (startup.application ? 'app' : 'file')] : [],
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
     },
   });
 
+  restrictWindow(mainWindow.webContents, { editorUrl: startUrl });
+  if (startup?.application) {
+    trackPresentation(mainWindow, 'application:' + startup.file);
+    mainWindow.webContents.once('render-process-gone', () => void shutdownAndQuit(1));
+    mainWindow.webContents.on('will-navigate', event => {
+      if (ownedSession) event.preventDefault();
+    });
+  }
+  mainWindow.webContents.on('did-create-window', (child, details) => {
+    const key = String(details.options?.['studio-key']);
+    if (/^\d{1,10}$/.test(key)) trackPresentation(child, 'instrument:' + key);
+  });
   attachWindowMenu(mainWindow);
-  mainWindow.webContents.on('did-start-navigation', (_event, _url, isInPlace, isMainFrame) => {
-    // BrowserRouter can update history without replacing the editor document.
-    // Keep restored handles alive across those same-document navigations.
-    if (!isMainFrame || isInPlace) return;
+  // Never discard file handles for blocked or same-document navigation.
+  mainWindow.webContents.on('did-navigate', () => {
     desktopDocuments.clear();
     editorMenuState = { commands: {}, editingText: false, recentDocuments: [] };
     updateApplicationMenu();
@@ -829,6 +942,18 @@ async function beginBackendStartup(runtimeConfig) {
 }
 
 async function closeOwnedResources() {
+  // Stop through the normal API before retiring the private backend. The
+  // backend shutdown also covers early close while submission is in flight.
+  if (startup?.application && localBackend && ownedSession) {
+    const url = localBackend.baseUrl + '/sessions/' + encodeURIComponent(ownedSession);
+    try {
+      const response = await fetch(url + '/stop', { method: 'POST', signal: AbortSignal.timeout(3000) });
+      if (!response.ok) logDesktop('Application Stop returned ' + response.status);
+      await fetch(url, { method: 'DELETE', signal: AbortSignal.timeout(1500) });
+    } catch (error) {
+      logDesktop('Application shutdown: ' + error.message);
+    }
+  }
   const appServer = desktopAppServer;
   desktopAppServer = null;
   if (appServer) {
@@ -855,7 +980,11 @@ function shutdownAndQuit(exitCode = null) {
     return shutdownPromise;
   }
 
-  shutdownPromise = closeOwnedResources().finally(() => {
+  // A signal can arrive with a live renderer and open streaming requests.
+  shutdownPromise = Promise.resolve().then(() => {
+    if (startup?.application && mainWindow && !mainWindow.isDestroyed()) mainWindow.destroy();
+    return closeOwnedResources();
+  }).finally(() => {
     shutdownComplete = true;
     if (exitCode === null) {
       app.quit();
@@ -883,6 +1012,13 @@ async function bootstrap() {
     void shutdownAndQuit(143);
   });
 
+  startup = parseDocumentArgs(process.argv, { defaultApp: Boolean(process.defaultApp) });
+  if (startup) startup.file = path.resolve(startup.file);
+  if (startup?.list) {
+    console.log(JSON.stringify((await readLaunch(startup)).content, null, 2));
+    app.quit();
+    return;
+  }
   app.setName(APP_NAME);
   if (process.platform === 'linux') {
     // Electron 35 needs Chromium's identity switches for X11/Wayland matching.
@@ -901,7 +1037,7 @@ async function bootstrap() {
     app.dock.setIcon(appIconPath);
   }
 
-  const launch = parseLaunchArgs(process.argv, {
+  const launch = startup?.application ? { mode: 'local' } : parseLaunchArgs(process.argv, {
     defaultApp: Boolean(process.defaultApp),
     environment: process.env,
   });
@@ -953,6 +1089,7 @@ async function bootstrap() {
     void beginBackendStartup(runtimeConfig);
   }
 
+  if (startup?.application) return;
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       const nextRuntimeConfig = resolveBackendRuntimeConfig();
@@ -964,7 +1101,7 @@ async function bootstrap() {
 
 bootstrap().catch(async (error) => {
   console.error('[gr4-studio] Failed to start desktop app:', error);
-  await dialog.showErrorBox('gr4-studio failed to start', error instanceof Error ? error.message : String(error));
-  process.exitCode = 1;
-  app.quit();
+  if (!process.argv.some(arg => ['--app', '--list-args'].includes(arg)))
+    dialog.showErrorBox('gr4-studio failed to start', error instanceof Error ? error.message : String(error));
+  await shutdownAndQuit(1);
 });

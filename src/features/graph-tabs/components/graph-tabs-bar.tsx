@@ -47,9 +47,9 @@ export function GraphTabsBar({
                 type="button"
                 onClick={() => onSelectTab(tab.id)}
                 aria-current={isActive ? 'page' : undefined}
-                aria-description={tab.isDirty ? 'Unsaved changes' : undefined}
                 className="flex h-full items-center gap-1.5 pl-2.5 pr-1.5 text-sm"
                 title={tab.title}
+                aria-description={[tab.isDirty && 'Unsaved changes', linkedSession && `${linkedSession.sessionId} (${linkedSession.status ?? 'unknown'})`].filter(Boolean).join(', ') || undefined}
               >
                 <span className="max-w-40 truncate">{tab.title}</span>
                 {linkedSession && (

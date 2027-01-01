@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
+  readonly VITE_STUDIO_WATERFALL_JSON_MAX_MIB?: '16' | '32';
   readonly VITE_CONTROL_PLANE_BASE_URL?: string;
   readonly VITE_CONTROL_PLANE_TRANSPORT?: 'http' | 'wasm';
   readonly VITE_CONTROL_PLANE_WASM_URL?: string;
@@ -16,6 +17,10 @@ interface Window {
     readonly backendMode?: 'local' | 'remote' | 'unknown';
   };
   gr4StudioShell?: {
+    readonly startup?: 'app' | 'file';
+    readonly deploy?: (action: 'run' | 'shortcut' | 'export', token: string) => Promise<void>;
+    readonly readLaunch?: () => Promise<{ name: string; content: string; token?: string; application: boolean }>;
+    readonly ownedSession?: (id: string) => void;
     readonly themes?: import('./features/themes/persistence').ThemePersistence;
     readonly capabilities?: { readonly nativeMenus: boolean; readonly nativeFiles?: boolean };
     readonly documents?: {
@@ -106,6 +111,7 @@ interface Window {
       title?: string;
       snapshot?: unknown;
     }) => Promise<{ ok: true } | { ok: false; error: string }>;
+    readonly presentation?: (action: 'return' | 'fullscreen') => Promise<boolean>;
     readonly getDisplayApplicationLaunchSnapshot?: (launchId: string) => Promise<unknown | null>;
   };
 }

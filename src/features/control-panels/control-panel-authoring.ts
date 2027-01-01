@@ -2,6 +2,7 @@ import { isWideInteger, parameterChoices } from '../block-properties/parameter-p
 import { runtimeWriteRestriction } from '../inspector/runtime-settings-model';
 import { isCollectionParameter, type BlockParameterMeta } from '../../lib/api/block-details';
 import type { JsonPrimitive } from '../variables/model/types';
+import { allocateWorkspaceId } from '../graph-document/model/studio-workspace';
 import type {
   StudioControlPanelSpec,
   StudioControlWidgetInputKind,
@@ -24,20 +25,11 @@ function withControlWidgets(panel: StudioControlPanelSpec, widgets: StudioContro
 }
 
 function isNumericTypeName(valueType?: string): boolean {
-  const normalized = (valueType ?? '').trim().toLowerCase();
-  return (
-    normalized.includes('int') ||
-    normalized.includes('float') ||
-    normalized.includes('double') ||
-    normalized.includes('number') ||
-    normalized.includes('real') ||
-    normalized.includes('complex') ||
-    normalized.includes('sample')
-  );
+  return /^(?:std::)?(?:u?int(?:(?:8|16|32|64)(?:_t)?)?|float(?:32|64)?|double|real|number)$/i.test(valueType ?? '');
 }
 
 function isBooleanTypeName(valueType?: string): boolean {
-  return (valueType ?? '').trim().toLowerCase().includes('bool');
+  return /^bool(?:ean)?$/.test(valueType ?? '');
 }
 
 export function isControlWidgetParameterTarget(parameter: BlockParameterMeta): boolean {
@@ -69,11 +61,11 @@ export function inferControlWidgetInputKind(parameter: BlockParameterMeta): Stud
 
   if (isWideInteger(parameter)) return 'text';
 
-  if (isBooleanTypeName(parameter.valueType)) {
+  if (isBooleanTypeName(parameter.declaredType ?? parameter.valueType)) {
     return 'boolean';
   }
 
-  if (isNumericTypeName(parameter.valueType)) {
+  if (isNumericTypeName(parameter.declaredType ?? parameter.valueType)) {
     return 'number';
   }
 
@@ -90,13 +82,14 @@ export function getCompatibleControlWidgetInputKinds(
 
   if (parameter.valueKind === 'enum' || Boolean(parameterChoices(parameter)?.length)) {
     kinds.push('enum');
+    return kinds;
   }
 
-  if (isBooleanTypeName(parameter.valueType)) {
+  if (isBooleanTypeName(parameter.declaredType ?? parameter.valueType)) {
     kinds.push('boolean');
   }
 
-  if (isNumericTypeName(parameter.valueType)) {
+  if (isNumericTypeName(parameter.declaredType ?? parameter.valueType)) {
     kinds.push('number');
     if (!isWideInteger(parameter)) kinds.push('slider');
   }
@@ -104,22 +97,7 @@ export function getCompatibleControlWidgetInputKinds(
   return kinds;
 }
 
-function makeUniqueId(existingIds: Set<string>, baseId: string): string {
-  if (!existingIds.has(baseId)) {
-    return baseId;
-  }
-
-  for (let index = 2; index < 10_000; index += 1) {
-    const nextId = `${baseId}-${index}`;
-    if (!existingIds.has(nextId)) {
-      return nextId;
-    }
-  }
-
-  return `${baseId}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-export function buildControlWidgetSpec(
+export function buildControlWidgetDraft(
   input:
     | {
         nodeId: string;
@@ -131,10 +109,9 @@ export function buildControlWidgetSpec(
         inputKind?: StudioControlWidgetInputKind;
         initialValue?: JsonPrimitive;
       },
-): StudioControlWidgetSpec {
+): Omit<StudioControlWidgetSpec, 'id'> {
   if ('nodeId' in input) {
     return {
-      id: `control-widget:${input.nodeId}:${input.parameter.name}`,
       kind: 'parameter',
       binding: {
         kind: 'parameter',
@@ -147,7 +124,6 @@ export function buildControlWidgetSpec(
   }
 
   return {
-    id: `control-widget:variable:${input.variableName}`,
     kind: 'parameter',
     binding: {
       kind: 'variable',
@@ -189,33 +165,40 @@ export function addEmptyControlPanelToPanels(
   title?: string,
 ): { panels: StudioPanelSpec[]; panelId: string } {
   const currentPanels = [...(panels ?? [])];
-  const existingIds = new Set(currentPanels.map((panel) => panel.id));
-  const panelId = makeUniqueId(existingIds, 'control-panel');
+  const panelId = allocateWorkspaceId('panel', currentPanels);
   return {
     panelId,
     panels: [...currentPanels, createEmptyControlPanelSpec({ panelId, title })],
   };
 }
 
+// A panel can expose a setting also used in a different panel or tab.
+export function appendPanelControls(panels: readonly StudioPanelSpec[], panelId: string,
+  controls: readonly Omit<StudioControlWidgetSpec, 'id'>[]): StudioPanelSpec[] {
+  const used = panels.flatMap(panel => panel.kind === 'control' ? panel.widgets : []);
+  const additions = controls.map(control => {
+    const widget = { ...control, id: allocateWorkspaceId('control-widget', used) };
+    used.push(widget);
+    return widget;
+  });
+  return panels.map(panel => panel.kind === 'control' && panel.id === panelId
+    ? withControlWidgets(panel, [...panel.widgets, ...additions]) : panel);
+}
+
 export function addControlWidgetToPanels(
   panels: readonly StudioPanelSpec[] | undefined,
   input: {
-    widget: StudioControlWidgetSpec;
+    widget: Omit<StudioControlWidgetSpec, 'id'>;
     targetPanelId?: string;
   },
 ): StudioPanelSpec[] {
   const currentPanels = [...(panels ?? [])];
-  const existingBindings = new Set(
-    currentPanels.flatMap((panel) =>
-      panel.kind === 'control'
-        ? panel.widgets.map((widget) =>
-            widget.binding.kind === 'parameter'
-              ? `parameter:${widget.binding.nodeId}:${widget.binding.parameterName}`
-              : `variable:${widget.binding.variableName}`,
-          )
-        : [],
-    ),
-  );
+  const controlPanels = currentPanels.filter((panel): panel is StudioControlPanelSpec => panel.kind === 'control');
+  const existingWidgets = controlPanels.flatMap(panel => panel.widgets);
+  const existingBindings = new Set(existingWidgets.map(widget =>
+    widget.binding.kind === 'parameter'
+      ? `parameter:${widget.binding.nodeId}:${widget.binding.parameterName}`
+      : `variable:${widget.binding.variableName}`));
   const widgetBindingKey =
     input.widget.binding.kind === 'parameter'
       ? `parameter:${input.widget.binding.nodeId}:${input.widget.binding.parameterName}`
@@ -224,27 +207,14 @@ export function addControlWidgetToPanels(
     return currentPanels;
   }
 
-  const controlPanels = currentPanels.filter((panel): panel is StudioControlPanelSpec => panel.kind === 'control');
-  const resolvedTargetPanelId = input.targetPanelId ?? controlPanels[controlPanels.length - 1]?.id;
-
-  if (resolvedTargetPanelId) {
-    const existingPanelIndex = currentPanels.findIndex(
-      (panel) => panel.kind === 'control' && panel.id === resolvedTargetPanelId,
-    );
-    if (existingPanelIndex >= 0) {
-      const existingPanel = currentPanels[existingPanelIndex];
-      if (existingPanel.kind === 'control') {
-        const nextWidgets = [...existingPanel.widgets, input.widget];
-        const nextPanels = [...currentPanels];
-        nextPanels[existingPanelIndex] = withControlWidgets(existingPanel, nextWidgets);
-        return nextPanels;
-      }
-    }
+  const targetId = input.targetPanelId ?? controlPanels[controlPanels.length - 1]?.id;
+  if (targetId && controlPanels.some(panel => panel.id === targetId)) {
+    return appendPanelControls(currentPanels, targetId, [input.widget]);
   }
 
-  const existingIds = new Set(currentPanels.map((panel) => panel.id));
-  const panelId = makeUniqueId(existingIds, 'control-panel');
-  return [...currentPanels, createControlPanelSpec({ panelId, widget: input.widget })];
+  const widget = { ...input.widget, id: allocateWorkspaceId('control-widget', existingWidgets) };
+  const panelId = allocateWorkspaceId('panel', currentPanels);
+  return [...currentPanels, createControlPanelSpec({ panelId, widget })];
 }
 
 export function moveControlWidgetToPanel(
@@ -277,7 +247,7 @@ export function moveControlWidgetToPanel(
   }
 
   const widget = sourcePanel.widgets.find((entry) => entry.id === input.widgetId);
-  if (!widget) {
+  if (!widget || targetPanel.widgets.some(entry => entry.id === widget.id)) {
     return currentPanels;
   }
 

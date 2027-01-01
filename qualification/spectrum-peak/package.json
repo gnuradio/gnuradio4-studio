@@ -1,0 +1,14 @@
+{
+  "name": "gr4-spectrum-peak-example",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node build-package.mjs",
+    "test": "node --test test-peak.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.12",
+    "typescript": "~5.7.3"
+  }
+}

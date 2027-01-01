@@ -1,5 +1,6 @@
 export type StudioCommandId =
   | 'new' | 'open' | 'openRecent' | 'manageRecent' | 'clearRecent' | 'save' | 'saveAs' | 'rename' | 'closeTab'
+  | 'runApplication' | 'shortcut' | 'exportApplication'
   | 'cut' | 'copy' | 'paste' | 'delete' | 'selectAll'
   | 'rotateLeft' | 'rotateRight' | 'enable' | 'disable' | 'bypass' | 'properties'
   | 'graph' | 'variables' | 'workspace' | 'application'

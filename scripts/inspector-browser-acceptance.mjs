@@ -84,12 +84,12 @@ try {
           window.settingsPatches.push(patch);
           if (patch.gain === 8) return new Promise(resolve => {
             window.releaseSlider = () => resolve(Response.json({
-              session_id:'fixture-session',block:'gain',applied_via:'staged',accepted:true
+              session_id:'fixture-session',block:'gain',execution_id:'exec',applied_via:'staged_settings',accepted:true
             }));
           });
           // An accepted change may still be pending at the first GET.
           if (patch.x_min !== 11) settings = {...settings,...patch};
-          return Promise.resolve(Response.json({session_id:'fixture-session',block:'gain',applied_via:'staged',accepted:true}));
+          return Promise.resolve(Response.json({session_id:'fixture-session',block:'gain',execution_id:'exec',applied_via:'staged_settings',accepted:true}));
         }
         return Promise.resolve(Response.json({settings}));
       }
@@ -111,7 +111,7 @@ try {
     await evaluate(`(() => {
       const block = window.acceptanceCatalog[${index}];
       const drafts = Object.fromEntries(Object.entries(${JSON.stringify(parameters)}).map(([name,value]) => [name,{value:String(value),bindingKind:'literal'}]));
-      window.inspectorTest.useEditorStore.getState().replaceGraph({metadata:{name:'Inspector acceptance'},nodes:[{
+      window.inspectorTest.useEditorStore.getState().replaceGraph({metadata:{name:'Inspector acceptance',studioPanels:[],studioVariables:[]},nodes:[{
         instanceId:${JSON.stringify(id)},blockTypeId:block.id,displayName:block.name,position:{x:0,y:0},parameters:drafts
       }],edges:[]});
       window.inspectorTest.useEditorStore.getState().selectNode(${JSON.stringify(id)});
@@ -252,6 +252,7 @@ try {
     useEditorStore.getState().updateNodeParameterBinding('gain','width',{kind:'expression',expr:'1 + 1'});
     const snapshot = useEditorStore.getState().getGraphSnapshot();
     const type = snapshot.nodes[0].blockTypeId;
+    useRuntimeSessionStore.getState().setActiveTab(tabId);
     const result = await useRuntimeSessionStore.getState().runTab(tabId, graphDocumentFromEditor(snapshot),
       {editorNodes:snapshot.nodes, blockDetailsByType:new Map([[type, await getBlockDetails(type)]])});
     if (!result.ok) throw Error(result.error);
@@ -344,18 +345,25 @@ try {
   await call('Page.navigate', { url: origin + '/scripts/fixtures/inspector.html' });
   await waitFor('!!window.inspectorTest');
   // Keep a POST in flight while a second slider edit queues and the setting becomes restricted.
+  await choose('gain', 1, { gain: 2 });
+  await evaluate(`(async () => {
+    const {useRuntimeSessionStore,useEditorStore,tabId} = window.inspectorTest;
+    const {graphDocumentFromEditor} = await import('/src/features/graph-document/model/fromEditor.ts');
+    const {getBlockDetails} = await import('/src/lib/api/block-details.ts');
+    window.sessionResponse = {id:'fixture-session',execution_id:'exec',name:'Fixture runtime',state:'running',last_error:null,
+      created_at:'2026-11-15T15:00:00Z',updated_at:'2026-11-15T15:00:00Z'};
+    const snapshot = useEditorStore.getState().getGraphSnapshot();
+    const type = snapshot.nodes[0].blockTypeId;
+    useRuntimeSessionStore.getState().setActiveTab(tabId);
+    const result = await useRuntimeSessionStore.getState().runTab(tabId, graphDocumentFromEditor(snapshot),
+      {editorNodes:snapshot.nodes, blockDetailsByType:new Map([[type, await getBlockDetails(type)]])});
+    if (!result.ok) throw Error(result.error);
+  })()`);
   await evaluate(`(() => {
-    const {useRuntimeSessionStore,tabId} = inspectorTest;
-    window.sessionResponse = {id:'fixture-session',execution_id:'exec',name:'Fixture runtime',state:'running',
-      last_error:null,created_at:'2026-11-15T15:00:00Z',updated_at:'2026-11-15T15:00:00Z'};
-    useRuntimeSessionStore.setState(({contextsByTabId}) => ({contextsByTabId:{
-      ...contextsByTabId, [tabId]:{...contextsByTabId[tabId],sessionId:'fixture-session',
-        session:{id:'fixture-session',executionId:'exec',state:'running'}}
-    }}));
     window.showSlider = updatePolicy => inspectorTest.showControl({
       id:'slider', label:'Gain', inputKind:'slider', slider:{min:0,max:10,step:1},
       binding:{kind:'parameter',nodeId:'gain',parameterName:'gain'},
-      runtimeSessionId:'fixture-session',state:'ready',currentValue:'0',
+      nodeBlockTypeId:acceptanceCatalog[1].id,runtimeSessionId:'fixture-session',state:'ready',currentValue:'0',
       parameterMeta:{name:'gain',label:'Gain',valueKind:'scalar',valueType:'float',mutable:true,readOnly:false,updatePolicy,
         minimum:0,minimumExcluded:true,unit:'dB'}
     });
@@ -381,7 +389,7 @@ try {
     'window.settingsPatches.some(p=>p.gain===8) && !window.settingsPatches.some(p=>p.gain===9)'));
   await evaluate(`inspectorTest.showControl({
     id:'list',label:'Counters',inputKind:'text',binding:{kind:'parameter',nodeId:'gain',parameterName:'counters'},
-    runtimeSessionId:'fixture-session',state:'ready',currentValue:'',
+    nodeBlockTypeId:acceptanceCatalog[1].id,runtimeSessionId:'fixture-session',state:'ready',currentValue:'',
     parameterMeta:{name:'counters',label:'Counters',valueKind:'scalar',valueType:'int_vector',
       declaredType:'uint64_vector',mutable:true,readOnly:false}
   })`);
@@ -394,7 +402,7 @@ try {
   await waitFor("settingsPatches.some(p=>p.counters?.[0]==='9007199254740993')");
   await evaluate(`inspectorTest.showControl({
     id:'taps',label:'Taps',inputKind:'text',binding:{kind:'parameter',nodeId:'gain',parameterName:'taps'},
-    runtimeSessionId:'fixture-session',state:'ready',currentValue:'',
+    nodeBlockTypeId:acceptanceCatalog[1].id,runtimeSessionId:'fixture-session',state:'ready',currentValue:'',
     parameterMeta:{name:'taps',label:'Taps',valueKind:'scalar',valueType:'float32_vector',
       declaredType:'float32_vector',mutable:true,readOnly:false}
   })`);

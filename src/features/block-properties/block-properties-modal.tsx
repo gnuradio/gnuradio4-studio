@@ -12,7 +12,7 @@ import { toCanonicalBlockDisplayName } from '../graph-editor/model/presentation'
 import type { StudioPanelSpec } from '../graph-document/model/studio-workspace';
 import {
   addControlWidgetToPanels,
-  buildControlWidgetSpec,
+  buildControlWidgetDraft,
   isControlWidgetParameterTarget,
   removeControlWidgetFromPanel,
 } from '../control-panels/control-panel-authoring';
@@ -245,7 +245,7 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
       return;
     }
 
-    const widget = buildControlWidgetSpec({
+    const widget = buildControlWidgetDraft({
       nodeId: blockInstanceId,
       parameter,
     });
@@ -627,7 +627,8 @@ export function BlockPropertiesModal({ instanceId, onClose }: BlockPropertiesMod
                           <button
                             type="button"
                             onClick={() => handleControlAction(parameter)}
-                            disabled={!binding && !isControlWidgetParameterTarget(parameter)}
+                            disabled={!binding && (!isControlWidgetParameterTarget(parameter) ||
+                              draftValues[parameter.name]?.bindingKind === 'expression')}
                             title={binding ? 'Remove control' : 'Add control'}
                             className={`justify-self-end inline-flex h-6 w-6 items-center justify-center rounded border text-sm leading-none ${
                               binding

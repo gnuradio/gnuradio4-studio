@@ -2,7 +2,7 @@ import type { ApplicationSpec, StudioWorkspaceMetadata } from './studio-workspac
 import type { ExpressionBinding } from '../../variables/model/types';
 
 export const GRAPH_DOCUMENT_FORMAT = 'gr4-studio.graph';
-export const GRAPH_DOCUMENT_VERSION = 1 as const;
+export const GRAPH_DOCUMENT_VERSION = 2 as const;
 
 export type NodeRotation = 0 | 90 | 180 | 270;
 
@@ -16,6 +16,7 @@ export type BlockMetadata = Record<string, MetadataValue>;
 export type GraphDocumentNode = {
   id: string;
   blockType: string;
+  stream?: import('../../graph-editor/runtime/producer-contracts').ProducerStream;
   title?: string;
   executionMode?: NodeExecutionMode;
   rotation?: NodeRotation;

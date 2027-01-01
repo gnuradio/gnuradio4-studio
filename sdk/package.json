@@ -1,0 +1,85 @@
+{
+  "name": "@gnuradio/studio-sdk",
+  "version": "1.7.0-beta.1",
+  "license": "MIT",
+  "type": "module",
+  "types": "./index.d.ts",
+  "peerDependencies": {
+    "uplot": "^1.6.32",
+    "esbuild": "^0.25.0"
+  },
+  "peerDependenciesMeta": {
+    "uplot": {
+      "optional": true
+    },
+    "esbuild": {
+      "optional": true
+    }
+  },
+  "scripts": {
+    "prepack": "tsc -p tsconfig.json && node ../scripts/pack-validation.mjs"
+  },
+  "exports": {
+    ".": {
+      "types": "./index.d.ts"
+    },
+    "./mock-host": {
+      "types": "./mock-host.d.mts",
+      "import": "./mock-host.mjs"
+    },
+    "./data": {
+      "types": "./dist/data.d.ts",
+      "import": "./dist/data.js"
+    },
+    "./waterfall": {
+      "types": "./dist/waterfall-entry.d.ts",
+      "import": "./dist/waterfall-entry.js"
+    },
+    "./plotting": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./controls": {
+      "types": "./dist/controls.d.ts",
+      "import": "./dist/controls.js"
+    },
+    "./mock-bindings": {
+      "types": "./mock-bindings.d.mts",
+      "import": "./mock-bindings.mjs"
+    },
+    "./panel-manifest.schema.json": "./panel-manifest.schema.json",
+    "./validation": {
+      "types": "./validation.d.mts",
+      "import": "./dist/extension-manifest.mjs"
+    }
+  },
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "examples",
+    "extension.d.ts",
+    "index.d.ts",
+    "mock-host.mjs",
+    "mock-host.d.mts",
+    "approve.mjs",
+    "binding.mjs",
+    "manifest.schema.json",
+    "panel-manifest.schema.json",
+    "index.schema.json",
+    "README.md",
+    "LICENSE",
+    "mock-bindings.d.mts",
+    "mock-bindings.mjs",
+    "build-form.mjs",
+    "install.mjs",
+    "validation.d.mts",
+    "EXTENSIONS.md"
+  ],
+  "bin": {
+    "gr4-approve-visualization": "./approve.mjs",
+    "gr4-build-panel": "./build-form.mjs",
+    "gr4-install-panel": "./install.mjs",
+    "gr4-approve-panel": "./approve.mjs"
+  },
+  "description": "Framework-independent GR4 Studio panels, bindings, plotting, controls, authoring and test tools."
+}

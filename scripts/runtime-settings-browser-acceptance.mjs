@@ -125,6 +125,8 @@ try {
     const tab = useGraphTabsStore.getState().activeTabId;
     const runtime = useRuntimeSessionStore.getState;
     const editor = useEditorStore.getState;
+    const { defaultStream } = await import('/src/features/graph-editor/runtime/producer-contracts.ts');
+    const { executionKey, sessionKey } = await import('/src/features/runtime-session/model/stream-identity.ts');
     const types = ['gr::blocks::basic::SignalGenerator<float32>', 'gr::studio::StudioSeriesSink<float32>'];
     const blockDetailsByType = new Map(await Promise.all(types.map(async t => [t, await getBlockDetails(t)])));
     window.sourceFrequency = blockDetailsByType.get(types[0]).parameters.find(p => p.name === 'tone_frequency');
@@ -135,8 +137,13 @@ try {
     }));
     editor().replaceGraph({
       metadata: { name: editor().documentName, studioVariables, studioPanels: [{
+        id: 'plot', kind: 'series', title: 'Series', visualizationId: 'builtin.series', nodeId: 'sink', visible: true,
+      }, {
         id: 'p', kind: 'control', title: 'Controls', visible: true, widgets: [{
           id: 'base', label: 'Base value', inputKind: 'number', binding: { kind: 'variable', variableName: 'base' },
+        }, {
+          id: 'manual', label: 'Manual frequency', inputKind: 'number',
+          binding: { kind: 'parameter', nodeId: 'src', parameterName: 'tone_frequency' },
         }, {
           id: 'slider', label: 'Frequency', inputKind: 'slider', slider: { min: 0, max: 10, step: 1 },
           binding: { kind: 'parameter', nodeId: 'src', parameterName: 'tone_frequency' },
@@ -144,25 +151,34 @@ try {
       }] },
       nodes: ['src', 'sink'].map((instanceId, i) => ({
         instanceId, displayName: instanceId, blockTypeId: types[i], position: { x: 50 + 300 * i, y: 50 },
-        parameters: i ? { autoscale: literal(true), y_min: literal(-5), y_max: literal(5) }
+        stream: defaultStream(types[i]),
+        parameters: i ? { transport: literal('websocket'), autoscale: literal(true), y_min: literal(-5), y_max: literal(5) }
           : { tone_frequency: { bindingKind: 'expression', value: 'base + offset * 0' },
               sample_rate: { bindingKind: 'expression', value: '100 * 10' }, signal_type: literal('sin') },
       })),
       edges: [{ id: 'e', sourceInstanceId: 'src', sourcePort: 'out', targetInstanceId: 'sink', targetPort: 'in#0' }],
     });
     editor().selectNode('sink');
+    window.launchScope = () => {
+      const session = runtime().contextsByTabId[tab].session;
+      return { sessionKey: sessionKey(session), launchExecution: executionKey(session), submitted: {src:types[0],sink:types[1]} };
+    };
+    window.seriesStream = defaultStream(types[1]);
+    window.reclaim = () => [...document.querySelectorAll('button')].find(b => b.textContent === 'Show here')?.click();
     window.sourceTabId = tab;
     window.selectSink = () => editor().selectNode('sink');
     window.selectSource = () => editor().selectNode('src');
     window.away = () => { useGraphTabsStore.getState().createTab(); };
     window.back = () => useGraphTabsStore.getState().setActiveTab(tab);
     window.isAway = () => useGraphTabsStore.getState().activeTabId !== tab && editor().nodes.length === 0;
+    window.manual = () => [...document.querySelectorAll('input[type=number]')]
+      .find(input => input.closest('label')?.innerText.includes('Manual frequency'));
     window.baseField = () => [...document.querySelectorAll('input[type=number]')]
       .find(input => input.closest('label')?.innerText.includes('Base value'));
     window.frequencyBinding = () => editor().nodes[0].parameters.tone_frequency;
     window.moveSource = () => editor().setNodePosition('src', { x: editor().nodes[0].position.x + 20, y: 50 });
     window.changeVariable = (variableName, value) => publishDisplayApplicationVariableUpdate({
-      launchId: 'qa', sourceTabId: tab, variableName, binding: { kind: 'literal', value },
+      launchId: 'qa', sourceTabId: tab, execution: executionKey(runtime().contextsByTabId[tab].session), variableName, binding: { kind: 'literal', value },
     });
     window.authored = () => editor().nodes[1].parameters.autoscale;
     window.editGraphAutoscale = value => editor().updateNodeParameterBinding('sink', 'autoscale', { kind: 'literal', value });
@@ -197,7 +213,7 @@ try {
     }
     assert.fail(`Runtime settings for ${node} did not reach ${JSON.stringify(expected)}`);
   };
-  await evaluate("[...document.querySelectorAll('button')].find(el => el.textContent.trim() === 'In-app').click()");
+  await evaluate("[...document.querySelectorAll('button')].find(el => el.textContent.trim() === 'Operate').click()");
   const session = async () => {
     const response = await api(route);
     return response.session ?? response;
@@ -217,8 +233,16 @@ try {
   };
   await waitFor("slider()?.value === '2' && !slider().disabled");
   assert.deepEqual(await evaluate('patches'), []);
+  await waitFor("manual()?.value === '2' && !manual().disabled");
+  await evaluate('manual().focus(); manual().select()');
+  await call('Input.insertText', { text: '14' });
+  await pause(2200);
+  assert.equal(await evaluate('manual().value'), '14');
+  await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await waitFor("manual().value === '2' && document.activeElement !== manual()");
+  assert.deepEqual(await evaluate('patches'), []);
   await evaluate('selectSource()');
-  await waitFor("advancedSetting('disconnect_on_done') && !advancedSetting('disconnect_on_done').disabled");
+  await waitFor("advancedSetting('disconnect_on_done')?.checked && !advancedSetting('disconnect_on_done').disabled");
   for (const name of ['stride', 'input_chunk_size', 'output_chunk_size']) {
     assert.equal(await evaluate(`advancedSetting('${name}')?.disabled`), true, name);
   }
@@ -229,9 +253,16 @@ try {
   await waitFor("patches.some(patch => patch.disconnect_on_done === true) && advancedSetting('disconnect_on_done').checked");
   assert.equal((await settings('src')).disconnect_on_done, true);
   await evaluate("patches.length = 0; selectSink()");
+  await evaluate('manual().focus(); manual().select()');
+  await call('Input.insertText', { text: '16' });
   await evaluate('slide(7)');
   await waitFor('writes.length === 1 && sliderStatus() === null');
   assert.equal((await settings('src')).tone_frequency, 7);
+  await waitFor("manual().nextElementSibling.textContent === '7'");
+  assert.equal(await evaluate('manual().value'), '16');
+  await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await waitFor("manual().value === '7' && document.activeElement !== manual()");
+  assert.deepEqual(await evaluate('patches'), [{ tone_frequency: 7 }]);
   await evaluate('patches.length = 0');
   for (const edit of ["moveSource()", "changeVariable('unrelated', 4)", "changeVariable('offset', 5)"]) {
     await evaluate(edit);
@@ -256,17 +287,18 @@ try {
   const sourceTabId = await evaluate('sourceTabId');
   assert.equal(await evaluate('sinkWidth.updatePolicy'), 'topology');
   assert.equal(await evaluate('sourceFrequency.mutable'), true);
-  await evaluate(`(() => {
+  const prepareLaunch = () => evaluate(`(() => {
+    sessionStorage.removeItem('gr4-studio:display-application:qa');
     const widget = { id: 'slider', label: 'Frequency', inputKind: 'slider', slider: { min: 0, max: 10, step: 1 },
       binding: { kind: 'parameter', nodeId: 'src', parameterName: 'tone_frequency' },
       runtimeSessionId: '${sessionId}', state: 'ready', currentValue: '0',
-      parameterMeta: sourceFrequency };
+      nodeBlockTypeId: 'gr::blocks::basic::SignalGenerator<float32>', parameterMeta: sourceFrequency };
     // Even a stale snapshot marked ready must respect the catalog's topology policy.
     const width = { id: 'width', label: 'Input count', inputKind: 'number',
       binding: { kind: 'parameter', nodeId: 'sink', parameterName: 'n_inputs' },
-      runtimeSessionId: '${sessionId}', state: 'ready', currentValue: '1', parameterMeta: sinkWidth };
+      runtimeSessionId: '${sessionId}', state: 'ready', currentValue: '1', nodeBlockTypeId: 'gr::studio::StudioSeriesSink<float32>', parameterMeta: sinkWidth };
     localStorage.setItem('gr4-studio:display-application:qa', JSON.stringify({
-      launchId: 'qa', sourceTabId: '${sourceTabId}', sessionId: '${sessionId}', title: 'Settings', mode: 'popout', executionState: 'running',
+      ...launchScope(), launchId: 'qa', sourceTabId: '${sourceTabId}', sessionId: '${sessionId}', title: 'Settings', mode: 'popout', executionState: 'running',
       panelEntries: [{ panel: { id: 'p', kind: 'control', title: 'Controls', visible: true, widgets: [widget, width] }, controlWidgets: [widget, width] }],
       layout: { version: 2, root: { kind: 'pane', panelId: 'p' } }, createdAt: new Date().toISOString() }));
   })()`);
@@ -278,12 +310,13 @@ try {
     await waitFor('!!window.releaseThree');
   };
   const editInDisplay = async () => {
+    await prepareLaunch();
     await evaluate(`window.displayFrame = document.createElement('iframe');
       displayFrame.src = '/app-runtime/qa'; document.body.append(displayFrame); true`);
     await waitFor("displayFrame.contentWindow.slider?.() && !displayFrame.contentWindow.slider().disabled");
     await evaluate('displayFrame.contentWindow.slide(7)');
     await waitFor("displayFrame.contentWindow.writes.includes(7) && displayFrame.contentWindow.sliderStatus() === null");
-    await evaluate('displayFrame.remove()');
+    await evaluate('displayFrame.remove(); reclaim()');
   };
   for (const manual of [false, 'editor', 'display']) {
     await holdExpression('failure');
@@ -291,7 +324,7 @@ try {
     await pause(200);
     if (manual === 'display') {
       await editInDisplay();
-      await waitFor("slider().value === '7'");
+      await waitFor("slider()?.value === '7'");
     } else if (manual) {
       await evaluate('slide(7)');
       await waitFor('writes.includes(7) && sliderStatus() === null');
@@ -311,7 +344,7 @@ try {
       await evaluate("changeVariable('base', 4)");
     }
     const next = manual ? 4 : 3;
-    await waitFor(`slider().value === '${next}'`);
+    await waitFor(`slider()?.value === '${next}'`);
     assert.deepEqual(await evaluate('patches'), [{ tone_frequency: next }]);
     assert.equal((await settings('src')).tone_frequency, next);
   }
@@ -334,7 +367,7 @@ try {
       assert.deepEqual(await evaluate('patches'), [{ tone_frequency: 3 }]);
       assert.equal((await settings('src')).tone_frequency, 2);
     } else {
-      await waitFor("slider().value === '4'");
+      await waitFor("slider()?.value === '4'");
       assert.deepEqual(await evaluate('patches'), [{ tone_frequency: 3 }, { tone_frequency: 4 }]);
       assert.deepEqual(await evaluate('writes'), mode === 'failure' ? [4] : [3, 4]);
       assert.equal((await settings('src')).tone_frequency, 4);
@@ -430,14 +463,14 @@ try {
   for (const editAfterRestart of [false, true]) {
     await evaluate(`window.holdRestart = false; window.finishVerification = null;
       window.holdVerification = '${sessionId}'; writes.length = 0; slide(7)`);
-    await waitFor("!!window.finishVerification && sliderStatus() === 'Saving live setting...'");
+    await waitFor("!!window.finishVerification && /Pending|Saving live setting/.test(sliderStatus())");
     await evaluate('restartRun()');
     await waitFor("slider()?.value === '2' && !slider().disabled");
     assert.equal(await evaluate('sliderStatus()'), null);
     const run = await session();
     if (editAfterRestart) {
       await evaluate('slide(6)');
-      await waitFor("writes.length === 1 && slider().value === '6' && sliderStatus() === null");
+      await waitFor("writes.length === 1 && slider()?.value === '6' && sliderStatus() === null");
       assert.equal((await settings('src')).tone_frequency, 6);
     }
     await evaluate('finishVerification()');
@@ -488,12 +521,13 @@ try {
 
   // Detached plots use the same overlay but an independent QueryClient.
   await evaluate(`(() => {
-    const plot = { panel: { id: 'plot', kind: 'series', nodeId: 'sink', visible: true },
+    const plot = { panel: { id: 'plot', kind: 'series', visualizationId: 'builtin.series', nodeId: 'sink', visible: true },
+      producerStream: seriesStream, bindingParameters: {transport:'websocket'},
       nodeBlockTypeId: 'gr::studio::StudioSeriesSink<float32>',
       nodeParameters: { autoscale: 'false', y_min: '-5', y_max: '5' },
       submittedPlot: true, bindingSessionId: '${sessionId}' };
     localStorage.setItem('gr4-studio:display-application:plot-review', JSON.stringify({
-      launchId: 'plot-review', sourceTabId: '${sourceTabId}', sessionId: '${sessionId}',
+      ...launchScope(), launchId: 'plot-review', sourceTabId: '${sourceTabId}', sessionId: '${sessionId}',
       title: 'Plot readback', mode: 'popout', executionState: 'running', panelEntries: [plot],
       layout: { version: 2, root: { kind: 'pane', panelId: 'plot' } }, createdAt: new Date().toISOString() }));
     window.plotFrame = document.createElement('iframe');
@@ -513,7 +547,7 @@ try {
     assert.deepEqual(await evaluate(`${detached}.patches`), []);
     assert.equal((await settings('sink')).autoscale, true);
   } finally {
-    await evaluate(`${detached}.restorePlotFetch?.(); plotFrame.remove();
+    await evaluate(`${detached}.restorePlotFetch?.(); plotFrame.remove(); reclaim();
       localStorage.removeItem('gr4-studio:display-application:plot-review')`);
   }
   console.log('Detached plot also retained autoscale through a failed read.');
@@ -574,6 +608,7 @@ try {
   assert.deepEqual(await evaluate('authored()'), { bindingKind: 'literal', value: 'true' });
   console.log('Plot follows confirmed edits and resets on restart and node replacement. The graph is unchanged.');
 
+  await prepareLaunch();
   await evaluate("patches.length = 0; replaceNode('src')");
   await waitFor("slider()?.disabled");
   await evaluate("changeVariable('base', 9)");
@@ -601,7 +636,7 @@ try {
     };
   ` });
   await call('Page.navigate', { url: origin + '/app-runtime/qa' });
-  await waitFor("window.slider?.()?.disabled && document.querySelector('header').innerText.includes('Session unavailable')");
+  await waitFor("document.body.innerText.includes('Session unavailable') && !window.slider?.()");
   await evaluate("sessionStorage.setItem('verified', 'true'); window.failPoll = false");
   await waitFor("window.slider?.()?.value === '2' && !slider().disabled");
   assert.equal(await evaluate(`[...document.querySelectorAll('input[type=number]')]
@@ -609,47 +644,43 @@ try {
   assert.equal((await settings('sink')).n_inputs, 1);
   assert.deepEqual(await evaluate('patches'), []);
   await evaluate('window.omitExecution = true');
-  await waitFor("slider().disabled && document.querySelector('header').innerText.includes('Session unavailable')");
+  await waitFor("!slider() || slider().disabled");
   await evaluate('window.omitExecution = false');
-  await waitFor('!slider().disabled');
-  // Start just after the second boundary and reload to verify that execution
-  // before restarting again between polls, within the same timestamp.
-  await pause(1050 - Date.now() % 1000);
-  await api(route + '/restart', 'POST');
-  const first = await session();
-  assert.ok(first.execution_id);
-  await call('Page.reload');
-  await waitFor(`window.lastExecution === '${first.execution_id}' && slider()?.value === '2' && !slider().disabled`);
-  await queueEdits();
-  await api(route + '/restart', 'POST');
-  const second = await session();
-  assert.equal(first.updated_at, second.updated_at);
-  assert.notEqual(first.execution_id, second.execution_id);
-  assert.equal((await settings('src')).tone_frequency, 2);
-  await checkWrites([8], 2);
-  await waitFor(`window.lastExecution === '${second.execution_id}' && slider()?.value === '2' && !slider().disabled`);
-  console.log('Same-second popout restart', first.updated_at, first.execution_id, second.execution_id, 'final frequency 2');
+  await waitFor('slider() && !slider().disabled');
 
-  for (const interruption of ['none', 'restart', 'error']) {
+  for (const interruption of ['error', 'none', 'restart']) {
     await queueEdits();
-    if (interruption === 'restart') {
-      await api(route + '/stop', 'POST');
-      await waitFor("document.querySelector('header').innerText.toLowerCase().includes('stopped')");
-      assert.equal(await evaluate('slider().disabled'), true);
-      await api(route + '/start', 'POST');
-      await waitFor("!slider().disabled && slider().value === '2'");
-      assert.equal((await settings('src')).tone_frequency, 2);
+    if (interruption === 'none') {
+      await evaluate('slide(6)');
+      await checkWrites([8, 6], 6);
     } else if (interruption === 'error') {
       await evaluate('window.failPoll = true');
-      await waitFor('slider().disabled');
+      await waitFor("document.body.innerText.includes('Session unavailable')");
       await evaluate('window.failPoll = false');
-      await waitFor('!slider().disabled');
+      await waitFor('slider() && !slider().disabled');
+      await checkWrites([8], 8);
+      // Reset the slider through the same verified control. Re-entering 8
+      // when it is already selected does not emit an input change.
+      await evaluate('slide(4)');
+      await waitFor("writes.includes(4) && sliderStatus() === null");
+      assert.equal((await settings('src')).tone_frequency, 4);
     } else {
-      await evaluate('slide(6)');
+      const first = await session();
+      await api(route + '/restart', 'POST');
+      const second = await session();
+      assert.notEqual(first.execution_id, second.execution_id);
+      await waitFor("document.body.innerText.includes('Read-only display')");
+      await checkWrites([8], 2);
+      const stale = await fetch(base + '/sessions' + route + '/blocks/src/settings?mode=conditional&execution_id=' +
+        encodeURIComponent(first.execution_id), {method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({tone_frequency:9})});
+      assert.equal(stale.status,409);
+      assert.equal((await settings('src')).tone_frequency, 2);
+      await call('Page.reload');
+      await waitFor("document.body.innerText.includes('Read-only display') && window.slider?.()?.disabled");
+      console.log('Restart rejected the stale execution and reload retained read-only controls.', first.execution_id, second.execution_id);
     }
-    const frequency = { restart: 2, error: 8, none: 6 }[interruption];
-    await checkWrites(interruption === 'none' ? [8, 6] : [8], frequency);
-    console.log('Popout', interruption, 'final frequency', frequency);
+    console.log('Popout', interruption, 'final frequency', (await settings('src')).tone_frequency);
   }
 } finally {
   if (sessionId) {

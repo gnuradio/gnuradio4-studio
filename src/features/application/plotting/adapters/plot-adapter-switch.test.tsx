@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PlotAdapterSwitch } from './plot-adapter-switch';
-import { PhosphorSpectrumUplotAdapter } from './histogram-spectrum-uplot-adapter';
+import { TimeseriesUplotAdapter } from './timeseries-uplot-adapter';
 import { WaterfallCanvasAdapter } from './waterfall-canvas-adapter';
 
 describe('plot adapter switch', () => {
@@ -48,6 +48,6 @@ describe('plot adapter switch', () => {
       height: 360,
     });
 
-    expect(element.type).toBe(PhosphorSpectrumUplotAdapter);
+    expect(element.type).toBe(TimeseriesUplotAdapter);
   });
 });

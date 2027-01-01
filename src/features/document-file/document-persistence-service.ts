@@ -1,8 +1,8 @@
-import { editorGraphFromDocument } from '../graph-document/model/toEditor';
 import type { EditorSnapshot } from '../graph-tabs/store/graphTabsStore';
 import {
   deserializeDocumentText,
   serializeEditorSnapshot,
+  STUDIO_DOCUMENT_FORMAT,
   STUDIO_UNTITLED_NAME,
   type SerializedStudioDocument,
 } from './document-serialization';
@@ -78,6 +78,7 @@ export type PersistenceResult<T extends object = object> = PersistenceSuccess<T>
 
 type OpenDocumentSuccess = {
   replacement: EditorSnapshot;
+  upgraded?: boolean;
   documentIdentity: DocumentIdentityState;
 };
 
@@ -198,7 +199,7 @@ async function writeFileHandle(fileHandle: FileSystemFileHandle, content: string
   await writable.close();
 }
 
-function triggerDownload(win: Window, fileName: string, content: string): void {
+export function triggerDownload(win: Window, fileName: string, content: string): void {
   const blob = new Blob([content], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const anchor = win.document.createElement('a');
@@ -233,7 +234,7 @@ export function createUntitledDocumentIdentity(capabilities: DocumentPersistence
   return {
     internalDocumentId: createDocumentId(),
     displayName: STUDIO_UNTITLED_NAME,
-    documentFormat: 'gr4-studio.graph@1',
+    documentFormat: STUDIO_DOCUMENT_FORMAT,
     sourceKind: 'untitled',
     fileHandle: null,
     filePathHint: null,
@@ -244,6 +245,14 @@ export function createUntitledDocumentIdentity(capabilities: DocumentPersistence
     lastLoadedAt: null,
     lastPersistenceMethod: null,
     lastPersistedContentHash: null,
+  };
+}
+
+// A converted draft must never inherit the source file's write authority.
+export function upgradedDocumentIdentity(capabilities: DocumentPersistenceCapabilities, displayName: string): DocumentIdentityState {
+  return {
+    ...createUntitledDocumentIdentity(capabilities), displayName, sourceKind: 'imported_file',
+    isDirty: true, isUntitled: false, lastPersistedContentHash: 'unsaved', lastPersistenceMethod: 'import_only',
   };
 }
 
@@ -259,16 +268,26 @@ export function createDocumentPersistenceService(deps: ServiceDeps = {}) {
     currentDocument?: DocumentIdentityState,
     recent?: RecentDocument,
   ): Promise<PersistenceResult<OpenDocumentSuccess>> => {
-    void capabilities;
+    const upgradedCopy = (replacement: EditorSnapshot): PersistenceSuccess<OpenDocumentSuccess> => ({
+      kind: 'success',
+      value: {
+        replacement, upgraded: true,
+        documentIdentity: {
+          ...upgradedDocumentIdentity(capabilities, replacement.metadata.name),
+          internalDocumentId: nextDocumentId(), lastLoadedAt: now(),
+        },
+      },
+    });
     try {
       if (nativeFiles) {
         const file = recent
           ? await nativeFiles.openRecent({ id: recent.id })
           : await nativeFiles.open({ token: currentDocument?.nativeFileToken });
         if (!file) return { kind: 'canceled', message: 'Open canceled.' };
-        const serialized = deserializeDocumentText(file.content);
+        const serialized = deserializeDocumentText(file.content, file.name);
+        if (serialized.upgraded) return upgradedCopy(serialized.snapshot);
         return { kind: 'success', value: {
-          replacement: editorGraphFromDocument(serialized.document),
+          replacement: serialized.snapshot,
           documentIdentity: {
             ...createUntitledDocumentIdentity(capabilities),
             internalDocumentId: nextDocumentId(),
@@ -309,14 +328,16 @@ export function createDocumentPersistenceService(deps: ServiceDeps = {}) {
           }
         }
         const file = await handle.getFile();
-        const serialized = deserializeDocumentText(await file.text());
+        const displayName = sanitizeDisplayName(file.name);
+        const serialized = deserializeDocumentText(await file.text(), displayName);
+        if (serialized.upgraded) return upgradedCopy(serialized.snapshot);
         return {
           kind: 'success',
           value: {
-            replacement: editorGraphFromDocument(serialized.document),
+            replacement: serialized.snapshot,
             documentIdentity: {
               internalDocumentId: nextDocumentId(),
-              displayName: sanitizeDisplayName(file.name),
+              displayName,
               documentFormat: serialized.documentFormat,
               sourceKind: 'file_handle',
               fileHandle: handle,
@@ -341,14 +362,16 @@ export function createDocumentPersistenceService(deps: ServiceDeps = {}) {
         };
       }
 
-      const serialized = deserializeDocumentText(await uploadedFile.text());
+      const displayName = sanitizeDisplayName(uploadedFile.name);
+      const serialized = deserializeDocumentText(await uploadedFile.text(), displayName);
+      if (serialized.upgraded) return upgradedCopy(serialized.snapshot);
       return {
         kind: 'success',
         value: {
-          replacement: editorGraphFromDocument(serialized.document),
+          replacement: serialized.snapshot,
           documentIdentity: {
             internalDocumentId: nextDocumentId(),
-            displayName: sanitizeDisplayName(uploadedFile.name),
+            displayName,
             documentFormat: serialized.documentFormat,
             sourceKind: 'imported_file',
             fileHandle: null,

@@ -58,6 +58,13 @@ describe('block-settings api', () => {
     );
   });
 
+  it('decodes an execution-bound staging receipt', async () => {
+    const reply = { session_id: 's', block: 'gain', applied_via: 'staged_settings', accepted: true, execution_id: 'run-1' };
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify(reply)));
+    expect(await setBlockSettings('s', 'gain', { gain: 3 }, 'staged', undefined, 'run-1'))
+      .toMatchObject({ executionId: 'run-1', accepted: true });
+  });
+
   it('adds mode query string for immediate writes', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(

@@ -6,5 +6,4 @@ export const DisplaySession = createContext<{
   sourceTabId: string;
   runningId?: string;
   executionId?: string;
-  verify: (sessionId: string, executionId: string) => Promise<boolean>;
 } | null>(null);

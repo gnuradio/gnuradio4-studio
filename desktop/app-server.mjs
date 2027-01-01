@@ -1,8 +1,15 @@
+import { runtimeContentType } from './runtime-content-type.mjs';
+import { serveExtensionAsset } from './extension-assets.mjs';
 import { createServer, request as httpRequest } from 'node:http';
 import fs from 'node:fs/promises';
 import { request as httpsRequest } from 'node:https';
 import path from 'node:path';
 import { DESKTOP_CONTENT_SECURITY_POLICY } from './content-security-policy.mjs';
+
+// The renderer profile takes precedence over installed packages, regardless of backend.
+export function profileExtensions(userData) {
+  return path.join(userData, 'extensions');
+}
 
 const APP_API_BASE_PATH = '/api';
 
@@ -169,9 +176,9 @@ async function proxyApiRequest(req, res, backendBaseUrl) {
   const contentType = Array.isArray(upstream.headers['content-type'])
     ? upstream.headers['content-type'][0]
     : upstream.headers['content-type'];
-  if (contentType) {
-    res.setHeader('content-type', contentType);
-  }
+  res.setHeader('content-type', runtimeContentType(contentType));
+  res.setHeader('x-content-type-options', 'nosniff');
+  res.setHeader('content-security-policy', "default-src 'none'; sandbox");
 
   const cacheControl = Array.isArray(upstream.headers['cache-control'])
     ? upstream.headers['cache-control'][0]
@@ -216,7 +223,24 @@ function proxyWebSocketUpgrade(req, socket, head, backendBaseUrl) {
     },
   });
 
+  // The renderer can disappear before the backend acknowledges an upgrade.
+  const cancel = () => upstreamRequest.destroy();
+  socket.once('close', cancel);
+  socket.on('error', () => socket.destroy());
   upstreamRequest.on('upgrade', (upstreamResponse, upstreamSocket, upstreamHead) => {
+    socket.off('close', cancel);
+    if (socket.destroyed) {
+      upstreamSocket.destroy();
+      return;
+    }
+    // Upgraded HTTP sockets allow half-open TCP. A piped FIN only ends the
+    // writable side. Release the peer after queued bytes have flushed even
+    // when the renderer never sends another FIN.
+    for (const stream of [socket, upstreamSocket]) {
+      stream.once('finish', () => stream.destroy());
+    }
+    socket.once('close', () => upstreamSocket.destroy());
+    upstreamSocket.once('close', () => socket.end());
     const statusCode = upstreamResponse.statusCode ?? 101;
     const statusMessage = upstreamResponse.statusMessage ?? 'Switching Protocols';
     socket.write(`HTTP/1.1 ${statusCode} ${statusMessage}\r\n`);
@@ -242,9 +266,6 @@ function proxyWebSocketUpgrade(req, socket, head, backendBaseUrl) {
     upstreamSocket.on('error', () => {
       socket.destroy();
     });
-    socket.on('error', () => {
-      upstreamSocket.destroy();
-    });
 
     upstreamSocket.pipe(socket);
     socket.pipe(upstreamSocket);
@@ -269,6 +290,13 @@ async function serveStaticAsset(req, res, staticRoot) {
   const relativePath = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
   const resolvedPath = path.resolve(staticRoot, relativePath);
   const normalizedRoot = path.resolve(staticRoot);
+  // Prefix extensions are siblings of index.html. Only the verified asset
+  // handler may serve them, including on case-insensitive filesystems.
+  const first = path.relative(normalizedRoot, resolvedPath).split(path.sep)[0];
+  if (first.toLowerCase() === 'extensions') {
+    res.writeHead(404).end();
+    return;
+  }
 
   if (
     !resolvedPath.startsWith(`${normalizedRoot}${path.sep}`) &&
@@ -352,10 +380,12 @@ export async function probeBackendReady(
 export async function startDesktopAppServer({
   backendBaseUrl,
   staticRoot,
+  extensionRoot,
   host = '127.0.0.1',
 } = {}) {
   const server = createServer(async (req, res) => {
     try {
+      if (await serveExtensionAsset(req, res, extensionRoot)) return;
       const requestUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
       if (requestUrl.pathname === APP_API_BASE_PATH || requestUrl.pathname.startsWith(`${APP_API_BASE_PATH}/`)) {
         await proxyApiRequest(req, res, backendBaseUrl);
@@ -368,6 +398,10 @@ export async function startDesktopAppServer({
         return;
       }
 
+      // Match the static host's isolation worker on the first response.
+      // Installing the worker would reload an application during submission.
+      res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
+      res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
       await serveStaticAsset(req, res, staticRoot);
     } catch (error) {
       res.statusCode = 502;
@@ -380,7 +414,10 @@ export async function startDesktopAppServer({
     }
   });
 
+  const upgrades = new Set();
   server.on('upgrade', (req, socket, head) => {
+    upgrades.add(socket);
+    socket.once('close', () => upgrades.delete(socket));
     try {
       const requestUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
       if (!isSessionStreamWebSocketPath(requestUrl.pathname)) {
@@ -418,6 +455,8 @@ export async function startDesktopAppServer({
           }
           resolve(undefined);
         });
+        // server.close() waits for upgrades but does not close them.
+        for (const socket of upgrades) socket.destroy();
       });
     },
   };

@@ -22,13 +22,7 @@ export function isReadOnlyRuntimeMutability(runtimeMutability: string | undefine
     return false;
   }
 
-  // Be resilient to naming drift between control-plane implementations.
-  return (
-    value === 'immutable' ||
-    value === 'readonly' ||
-    value === 'read_only' ||
-    value === 'const' ||
-    value === 'constant' ||
-    value === 'fixed'
-  );
+  // The current catalog omits this field for ordinary settings. Unknown
+  // explicit policies must never grant permission.
+  return !['mutable', 'writable', 'read_write'].includes(value);
 }

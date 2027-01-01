@@ -33,7 +33,7 @@ void testScalarSnapshotJson() {
     assert(json.find("\"values\":[0.75,1]") != std::string::npos);
 }
 
-void testStatusSnapshotSanitizesNonFiniteValues() {
+void testStatusRejectsNonFiniteMeasurements() {
     gr::studio::detail::ScalarStatusSnapshot snapshot{2UZ};
     snapshot.configure(2UZ, "Range Error,Velocity Error", "m,m/s");
     const float samples[] = {std::numeric_limits<float>::infinity(), -std::numeric_limits<float>::quiet_NaN()};
@@ -44,7 +44,16 @@ void testStatusSnapshotSanitizesNonFiniteValues() {
     assert(json.find("\"units\":[\"m\",\"m/s\"]") != std::string::npos);
     assert(json.find("inf") == std::string::npos);
     assert(json.find("nan") == std::string::npos);
+    assert(json.find("\"has_value\":false") != std::string::npos);
+    assert(json.find("Non-finite scalar input on channel 1") != std::string::npos);
     assert(json.find("\"values\":[0,0]") != std::string::npos);
+
+    const float recovery[] = {0.0F, 2.5F};
+    snapshot.pushInterleaved(recovery);
+    const auto valid = snapshot.snapshotJson("status");
+    assert(valid.find("\"has_value\":true") != std::string::npos);
+    assert(valid.find("\"values\":[0,2.5]") != std::string::npos);
+    assert(valid.find("\"error\"") == std::string::npos);
 }
 
 } // namespace
@@ -52,6 +61,6 @@ void testStatusSnapshotSanitizesNonFiniteValues() {
 int main() {
     testDefaultTransportAndCadence();
     testScalarSnapshotJson();
-    testStatusSnapshotSanitizesNonFiniteValues();
+    testStatusRejectsNonFiniteMeasurements();
     return 0;
 }

@@ -1,3 +1,4 @@
+import { defaultStream } from '../runtime/producer-contracts';
 import type { BlockCatalogItem } from '../../../lib/api/blocks';
 import type { BlockDetails } from '../../../lib/api/block-details';
 import type {
@@ -10,8 +11,8 @@ import { DEFAULT_NODE_EXECUTION_MODE } from './node-execution';
 import { DEFAULT_NODE_ROTATION } from './node-rotation';
 import { getStudioEditorBlockInitialParameters, isStudioEditorOnlyBlockType } from './virtual-routing';
 
-function sanitizeIdSegment(value: string): string {
-  return value.replace(/[^a-zA-Z0-9_]/g, '_');
+export function catalogInstancePrefix(blockTypeId: string): string {
+  return blockTypeId.replace(/[^a-zA-Z0-9_]/g, '_') + '_';
 }
 
 export function toEditorCatalogBlock(block: BlockCatalogItem): EditorCatalogBlock {
@@ -39,10 +40,11 @@ export function createEditorNode(
   nodeSequence: number,
   position: GraphPoint,
 ): EditorGraphNode {
-  const instanceId = `${sanitizeIdSegment(catalogBlock.blockTypeId)}_${nodeSequence}`;
+  const instanceId = catalogInstancePrefix(catalogBlock.blockTypeId) + nodeSequence;
 
   return {
     instanceId,
+    stream: defaultStream(catalogBlock.blockTypeId),
     blockTypeId: catalogBlock.blockTypeId,
     displayName: catalogBlock.displayName,
     category: catalogBlock.category,

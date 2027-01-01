@@ -8,7 +8,7 @@ import { buildInitialParameterDrafts } from '../../graph-editor/model/nodeFactor
 it('preserves opaque block metadata through a document edit and graph export', () => {
   const metadata = { description: 'private', 'gr:port_schema': { version: 99 }, chain: { mode: 'iq', ports: [0, 1], taps: true } };
   const document = parseGraphDocument({
-    format: 'gr4-studio.graph', version: 1, metadata: { name: 'chain' },
+    format: 'gr4-studio.graph', version: 2, metadata: { name: 'chain' },
     graph: { nodes: [{ id: 'node', blockType: 'gr::blocks::basic::Selector<float32>', position: { x: 0, y: 0 }, parameters: {}, meta_information: metadata }], edges: [] },
   });
   const editor = editorGraphFromDocument(document);

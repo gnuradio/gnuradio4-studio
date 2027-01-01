@@ -1,0 +1,26 @@
+{
+  "id": "org.example.spectral",
+  "version": "1.0.0",
+  "schemaVersion": 3,
+  "studioApi": { "major": 1, "minMinor": 7 },
+  "panels": [{
+    "id": "detections",
+    "entry": "table.mjs",
+    "title": "Spectral detections",
+    "configVersion": 1,
+    "sizing": {
+      "minWidth": 212, "minHeight": 125,
+      "preferredWidth": 308, "preferredHeight": 224
+    },
+    "bindings": {
+      "spectrum": {
+        "kind": "measurement",
+        "format": "dataset-xy-json-v1",
+        "sources": [{
+          "blockType": "gr::studio::StudioPowerSpectrumSink<complex<float32>>",
+          "settings": { "transport": "websocket", "output_in_db": "true" }
+        }]
+      }
+    }
+  }]
+}

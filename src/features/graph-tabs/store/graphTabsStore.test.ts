@@ -8,6 +8,8 @@ function emptySnapshot(name: string): EditorSnapshot {
     metadata: {
       name,
       description: undefined,
+      studioPanels: [],
+      studioVariables: [],
     },
     nodes: [],
     edges: [],

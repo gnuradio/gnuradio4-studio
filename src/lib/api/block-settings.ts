@@ -14,6 +14,7 @@ export type SetBlockSettingsResult = {
   block: string;
   appliedVia: string;
   accepted: boolean;
+  executionId?: string;
 };
 
 export function isRuntimeSettingsValue(value: unknown): value is RuntimeSettingsValue {
@@ -56,10 +57,10 @@ function parseRuntimeSettingsObject(payload: unknown, context: string): RuntimeS
   return payload;
 }
 
-export async function getBlockSettings(sessionId: string, uniqueName: string): Promise<RuntimeSettingsObject> {
+export async function getBlockSettings(sessionId: string, uniqueName: string, signal?: AbortSignal): Promise<RuntimeSettingsObject> {
   const payload = await jsonRequest<unknown>({
     path: `/sessions/${encodeURIComponent(sessionId)}/blocks/${encodeURIComponent(uniqueName)}/settings`,
-    method: 'GET',
+    method: 'GET', signal,
   });
 
   if (!payload || Array.isArray(payload) || typeof payload !== 'object') {
@@ -75,11 +76,14 @@ export async function setBlockSettings(
   uniqueName: string,
   patch: RuntimeSettingsObject,
   mode: RuntimeSettingsMode = 'staged',
+  signal?: AbortSignal,
+  executionId?: string,
 ): Promise<SetBlockSettingsResult> {
-  const query = mode === 'immediate' ? '?mode=immediate' : '';
+  const query = executionId ? '?mode=conditional&execution_id=' + encodeURIComponent(executionId)
+    : mode === 'immediate' ? '?mode=immediate' : '';
   const payload = await jsonRequest<unknown>({
     path: `/sessions/${encodeURIComponent(sessionId)}/blocks/${encodeURIComponent(uniqueName)}/settings${query}`,
-    method: 'POST',
+    method: 'POST', signal,
     headers: {
       'Content-Type': 'application/json',
     },
@@ -95,12 +99,14 @@ export async function setBlockSettings(
     block?: unknown;
     applied_via?: unknown;
     accepted?: unknown;
+    execution_id?: unknown;
   };
 
   if (
     typeof parsed.session_id !== 'string' ||
     typeof parsed.block !== 'string' ||
     typeof parsed.applied_via !== 'string' ||
+    (parsed.execution_id !== undefined && typeof parsed.execution_id !== 'string') ||
     typeof parsed.accepted !== 'boolean'
   ) {
     throw new ApiClientError('Runtime settings API schema mismatch (set-block-settings)', 'PARSE');
@@ -111,5 +117,6 @@ export async function setBlockSettings(
     block: parsed.block,
     appliedVia: parsed.applied_via,
     accepted: parsed.accepted,
+    executionId: parsed.execution_id,
   };
 }

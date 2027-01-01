@@ -56,7 +56,7 @@ try {
     const { editorGraphFromDocument } = await import('/src/features/graph-document/model/toEditor.ts');
     window.state = useEditorStore.getState;
     const graph = {
-      metadata: { name: state().documentName, studioVariables: [{ id: 'n', name: 'n', binding: { kind: 'literal', value: 32 } }] },
+      metadata: { name: state().documentName, studioPanels: [], studioVariables: [{ id: 'n', name: 'n', binding: { kind: 'literal', value: 32 } }] },
       nodes: ['a', 'b', 'c'].map((id, i) => ({
         instanceId: id, displayName: 'Selector', blockTypeId: 'gr::blocks::basic::Selector<float32>',
         position: { x: i === 0 ? 50 : 460, y: i === 2 ? 540 : 50 },
@@ -68,6 +68,7 @@ try {
       edges: [{ id: 'saved', sourceInstanceId: 'a', sourcePort: 'outputs#23', targetInstanceId: 'b', targetPort: 'inputs#23' }],
     };
     const saved = serializeEditorSnapshot(graph).document;
+    saved.graph.nodes[0].parameters.ui_constraints = { kind: 'literal', value: 'configured' };
     state().replaceGraph(editorGraphFromDocument(deserializeDocumentText(JSON.stringify(saved)).document));
     state().selectNode('a');
     window.edit = expr => {
@@ -78,6 +79,7 @@ try {
   })()`);
   const original = await evaluate('state().edges');
   assert.deepEqual(await evaluate('state().nodes[0].position'), { x: 50, y: 50 });
+  assert.equal(await evaluate('state().nodes[0].parameters.ui_constraints.value'), 'configured');
   assert.equal(original[0].sourcePort, 'outputs#23');
   assert.equal(original[0].targetPort, 'inputs#23');
 
@@ -182,7 +184,7 @@ try {
     const { serializeEditorSnapshot, deserializeDocumentText } = await import('/src/features/document-file/document-serialization.ts');
     const { editorGraphFromDocument } = await import('/src/features/graph-document/model/toEditor.ts');
     const graph = {
-      metadata: { name: state().documentName, studioVariables: [] },
+      metadata: { name: state().documentName, studioPanels: [], studioVariables: [] },
       nodes: ['left', 'right'].map((instanceId, i) => ({ instanceId, displayName: instanceId,
         blockTypeId: 'qa::Mix', parameters: {}, position: { x: 50 + 450 * i, y: 50 } })),
       edges: [],

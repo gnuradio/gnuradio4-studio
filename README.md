@@ -1,8 +1,12 @@
 # gr4-studio
 
+> **Instruments and applications preview**
+> [Try the two hardware-free demos and build the preview on macOS](docs/preview.md).
+> Use the pinned Control Plane revision in the guide for live controls.
+
 `gr4-studio` is a browser and desktop Studio environment for GNU Radio 4. It is focused on building flowgraphs, running them through the GR4 control plane, and turning those running graphs into live applications.
 
-Studio is currently built around three main workflows:
+Studio supports three main workflows.
 
 - Design a GR4 flowgraph visually.
 - Arrange live plots, controls, and displays into an application workspace.
@@ -15,7 +19,7 @@ DCO signoff.
 
 - Browse reflected GR4 blocks and place them on a graph canvas.
 - Edit block parameters, graph variables, notes, and virtual routing blocks.
-- Save and open `.gr4s` Studio documents.
+- Open and save `.gr4s` documents in the `gr4-studio.graph` version 2 format.
 - Run, stop, restart, link, and delete runtime sessions.
 - Build application layouts with live panels and control widgets.
 - Open application views in-app, in a new tab, or in a popout window.
@@ -24,13 +28,12 @@ DCO signoff.
 
 ## Upgrading existing graphs
 
-Build native and WebAssembly SDKs from the same [Core #291](https://github.com/gnuradio/gnuradio4-core/pull/291)
-and [Blocks #255](https://github.com/gnuradio/gnuradio4-blocks/pull/255) revisions. Use the algorithm headers shipped in Blocks. The archived
-standalone Library can leave incompatible headers in the prefix.
-Rebuild the host, plugins, Studio sinks and [Control Plane #68](https://github.com/gnuradio/gnuradio4-control-plane/pull/68)
-with ABI 20. ABI 19 lacks declaration lookup. Older sinks use `gr::Visible`,
-which Core removes. Use a clean plugin directory and verify that the catalog
-lists `StudioSeriesSink` before switching SDKs.
+Build Core, Blocks, Control Plane, Studio sinks and native extensions together
+in a clean prefix. The reviewed stack uses plugin ABI 21. Rebuild consumers
+of the inline headers even when the ABI number matches. The waterfall sink
+layout changed with optional incremental delivery, which defaults to off.
+Use the algorithm headers shipped in Blocks and check that the catalog lists
+`StudioSeriesSink` before switching SDKs.
 
 Studio saves node positions and dashboard layout in the document. Offline edits
 retain settings, including `ui_constraints`. When exporting to the runtime,
@@ -55,6 +58,32 @@ or an unknown policy also disables live writes. The Advanced tab groups fields
 for presentation. It does not determine write access. Use decimal text for
 64-bit integers and quote large integers inside JSON lists.
 
+## Upgrading saved graphs
+
+Studio opens and saves version 2 `.gr4s` files. Version 1 inferred panels
+from sink types. Version 2 records producer contracts on nodes and view IDs
+on panels so that several views can share a producer or a graph can run
+without panels. Changing the version number alone loses those associations.
+
+Open a version 1 file normally. Studio validates the upgrade and opens an
+unsaved copy named `<name>-v2.gr4s`. Save opens Save As or downloads a copy.
+The original file is unchanged. Conversion preserves the original block
+type IDs. Renamed or missing plugins may need separate updates.
+
+For an offline conversion, use a source checkout with Node.js 22.
+
+```sh
+npm ci
+npm run migrate:graph -- old.gr4s converted.gr4s
+```
+
+The converter requires a new output path. It restores implicit built-in
+panels, preserves authored panels and controls, and validates the result
+before writing. Keep the original for older Studio releases. If a panel has
+no matching built-in for its exact block type and kind, repair or remove
+that panel in the old version first. Recreate that view in Studio after
+conversion. The converter never loads extensions or submits a graph.
+
 ## Included Studio Blocks
 
 This repository includes first-party Studio-compatible GR4 blocks under `blocks/studio`, including:
@@ -66,6 +95,26 @@ This repository includes first-party Studio-compatible GR4 blocks under `blocks/
 - image sink
 
 These are real GR4 blocks, not frontend-only stand-ins. They expose data through block-owned interfaces, and Studio binds live panels to those interfaces when a graph is running.
+
+## External Visualization Extensions
+
+Develop and install supported out-of-tree (OOT) visualizations without
+rebuilding Studio. A producer can feed multiple compatible panels, and
+visualization packages are installed separately from saved graphs.
+
+| Goal | Native plugin required | Custom JavaScript required | Developer guide | Working example |
+| --- | --- | --- | --- | --- |
+| Add a custom widget to an existing Studio producer | No additional plugin | Yes | [Custom visualizations](docs/custom-visualization-extensions.md#use-an-existing-studio-producer) | [Spectrum peak](qualification/spectrum-peak/README.md) |
+| Use an existing Studio view with a custom native producer | Yes | No | [Declarative visualizations](docs/declarative-visualization-extensions.md) | [Declarative spectrum](qualification/declarative-spectrum/README.md) |
+| Pair a custom native producer with a custom widget | Yes | Yes | [Custom visualizations](docs/custom-visualization-extensions.md#add-a-native-producer) | [Constellation density](qualification/constellation-density/README.md) |
+
+For interactive block editors, named controls, SDK packaging and operator approval, start with the
+[extension guide](DEVELOPER_GUIDE.md), [public SDK](PUBLIC_SDK.md), [architecture](ARCHITECTURE.md)
+and [control service](CONTROL_SERVICE.md). See [graph migration](MIGRATION.md) before upgrading live installations.
+
+See the [Visualization SDK](sdk/README.md) and [published payload contracts](docs/studio-blocks-payload-contracts.md).
+Native plugins require a native-backed Studio deployment. The packaged web ZIP
+uses an embedded WASM runtime with its own block catalog. See the [deployment options](docs/custom-visualization-extensions.md#deployment).
 
 ## Screenshots
 
@@ -93,6 +142,32 @@ The control-plane base URL defaults to `http://localhost:8080`. Override it with
 VITE_CONTROL_PLANE_BASE_URL=http://localhost:8080
 ```
 
+Studio accepts snapshots up to 16 MiB by default. For larger JSON waterfalls,
+set `VITE_STUDIO_WATERFALL_JSON_MAX_MIB=32` before starting Vite or building
+Studio. See the [waterfall limits](docs/studio-blocks-payload-contracts.md#waterfall-spectrum-contract)
+for supported transports and memory costs.
+
+### WASM web build
+
+Build Studio blocks and the control plane with the same Emscripten SDK as
+the [WASM workflow](.github/workflows/wasm-build.yml). From a Studio checkout
+after `npm ci`, stage the matching `gr4cp_wasm.mjs` and `gr4cp_wasm.wasm` pair
+from the control-plane build directory. This replaces any previously staged pair.
+
+```sh
+npm run sync:wasm -- /path/to/build-control-plane
+VITE_CONTROL_PLANE_TRANSPORT=wasm npm run build:web
+cp scripts/serve.py dist/
+python3 dist/serve.py
+```
+
+Open `http://127.0.0.1:8000`. For development, run `npm run dev:wasm` after
+staging the files. The embedded catalog must include the producer used by
+each visualization. Select `websocket` for the in-process snapshot bridge.
+Managed HTTP streams require a native control plane.
+See [extension deployment](docs/custom-visualization-extensions.md#deployment)
+for the static hosting requirements.
+
 ### Desktop Launcher
 
 1. `npm install`
@@ -106,6 +181,51 @@ Launch modes:
 - `gr4-studio --remote` prompts for a remote endpoint
 - `GR4_STUDIO_CONTROL_PLANE_BASE_URL=http://host:8080 gr4-studio` selects remote mode
 - `gr4-studio --help` lists the launch options
+
+#### Run a graph as a desktop application
+
+From a Studio checkout with the installed launcher on your path, try the included AM sidebands example.
+
+```sh
+gr4-studio examples/studio-blocks-sidebands.gr4s --app
+```
+
+A bare `.gr4s` path opens the editor stopped. With `--app`, Studio opens one instrument window
+and starts the saved graph on a private local backend. Use trusted graphs because startup can
+open the devices named in the document. An inherited remote endpoint is ignored and an explicit
+`--remote` is rejected. The graph's saved display mode still applies to ordinary editor runs.
+
+Use the saved workspace tabs or select a board by name or ID at startup. Add `--fullscreen` for
+a presentation. In **Variables**, select **App argument** for each literal that callers can
+override and save the document. The following commands assume a board called Performance
+and a public numeric variable called gain_db.
+
+```sh
+gr4-studio guitar.gr4s --help
+gr4-studio guitar.gr4s --list-args
+gr4-studio guitar.gr4s --app --workspace Performance --fullscreen --set gain_db=-9
+```
+
+Repeat `--set name=value` for other inputs. Numbers must be finite, booleans use `true` or
+`false`, and strings are data. A variable's optional `argument` object can provide `description`,
+`unit`, numeric `minimum` and `maximum`, or typed `choices`. Launch overrides and live edits
+stay in memory. **Stop** ends execution and keeps the window open. **Start** uses retained
+variable edits and confirmed, editable literal settings. Close the window to end the local
+session and backend. A fresh launch loads the saved values again.
+
+The desktop **File** menu offers three ways to use a saved graph.
+
+- **Run as Application** starts a separate instance using the editor's runtime and profile.
+  Stop an active editor run first. Closing the editor leaves the separate application running.
+- **Create Application Shortcut…** follows the original file. Keep the file at its saved path.
+- **Export Application…** copies the saved graph and a versioned dependency manifest.
+  Review the graph for private paths or device settings before sharing it.
+
+Choose a new name for each shortcut or export. On macOS open the resulting `.app` from
+Finder. On Linux run `Launch` inside the `.gr4app` folder. Both require a compatible installed
+Studio, the referenced native blocks, approved visualizations and any external files.
+The launcher tries the creating SDK first, then `gr4-studio` on the launcher's path.
+Custom device setup, private environment variables and extension approvals stay on the host.
 
 In local mode the launcher stops immediately and prints the backend log if
 `gr4cp_server` exits during startup. Studio keeps the startup screen visible
@@ -210,6 +330,14 @@ separate from Open Recent and from the original `.gr4s` files; a recovery
 checkpoint does not save edits to those files. Restored edits keep their unsaved
 indicator. Closing a graph tab removes it from the next recovery checkpoint.
 
+Studio upgrades version 1 tabs and any previously archived version 1 drafts
+when it restores the workspace. Recovered drafts appear after the existing
+tabs and keep the current tab selected. Save the unsaved v2 copies to keep
+them as files. The next successful checkpoint replaces converted drafts
+with v2 tabs. If an upgrade fails, expand **Download unrestored graphs**
+to download the original text. If a checkpoint write fails, the previous
+checkpoint stays in place. Save current edits manually before closing.
+
 Electron keeps recovery in `state/workspace.json` under its application-data
 directory, so it survives changes to the local UI port or backend connection.
 Browser and WASM builds use IndexedDB for the current site address and browser
@@ -266,19 +394,12 @@ docker compose -f docker-compose.dev.yml up --build
 
 Docker development uses `VITE_CONTROL_PLANE_BASE_URL=http://host.docker.internal:8080`.
 
-With Docker Engine on Linux, a control plane that listens on `127.0.0.1` alone does not answer the container. In the control plane's checkout, start it on the address of Docker's default bridge (`docker0`), which is `172.17.0.1` unless Docker is configured otherwise:
-
-```bash
-GR4CP_HOST=172.17.0.1 ./build/gr4cp_server
-```
-
-The server then does not answer on `127.0.0.1`. `GR4CP_HOST=0.0.0.0` serves both, and every machine that can reach this one.
-
 ## Example Flowgraphs
 
-Example flowgraphs live in `examples`, including an FM Radio demodulator.  More to come as more blocks are supported in `gnuradio4`.
+Run any of the [six signal processing examples](examples/README.md) without
+hardware. The FM radio example requires an SDR.
 
-## Current Status
+## Graph Edits and Running Sessions
 
 Studio is an active prototype. The graph editor, runtime session workflow, application layout surface, live plots, audio playback path, and runtime controls are functional, but the control-plane contract is intentionally small and still evolving.
 
@@ -291,12 +412,12 @@ Some behavior is deliberately runtime-local:
 
 ## License And Copyright
 
-This project is licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later).
+The Studio application is licensed under the GNU General Public License v3.0 or later (`GPL-3.0-or-later`). See [LICENSE](LICENSE).
 
-Unless otherwise noted: SPDX-License-Identifier: GPL-3.0-or-later
+The `blocks/` and `sdk/` directories are licensed separately under MIT. See [blocks/LICENSE](blocks/LICENSE) and [sdk/LICENSE](sdk/LICENSE).
 
-The `blocks/` directory is licensed separately under the MIT License. See `blocks/LICENSE`.
+The web and desktop builds include `LICENSE.txt` and `visualization-notices.txt`.
+Keep these files with the distribution. The release web ZIP includes the
+embedded runtime. The separate MIT SDK 1.3.0 tarball targets Studio API 1.1.
 
 Copyright (C) Josh Morman, Altio Labs, LLC
-
-See `LICENSE` for the GPL-3.0-or-later license text and `blocks/LICENSE` for the MIT license text that applies to `blocks/`.

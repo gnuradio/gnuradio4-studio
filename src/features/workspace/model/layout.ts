@@ -3,7 +3,7 @@ import {
   collectLayoutPaneIds,
   normalizeStudioLayoutSpec,
 } from '../../graph-document/model/studio-layout';
-import type { StudioLayoutSpec, StudioPanelSpec } from '../../graph-document/model/studio-workspace';
+import type { InstrumentWorkspace, StudioLayoutSpec, StudioPanelSpec } from '../../graph-document/model/studio-workspace';
 
 export function buildDefaultStudioLayout(panels: readonly StudioPanelSpec[]): StudioLayoutSpec {
   const panelIds = panels.map((panel) => panel.id);
@@ -34,6 +34,10 @@ export function buildEffectiveRenderedStudioLayout(
   panels: readonly StudioPanelSpec[],
 ): StudioLayoutSpec {
   return buildEffectiveStudioLayout(savedLayout, panels.filter(shouldShowPanelInRenderedLayout));
+}
+
+export function workspaceDockedLayout(board: InstrumentWorkspace, fallback: StudioLayoutSpec) {
+  return normalizeStudioLayoutSpec(board.dockedLayout ?? fallback, board.placements.map(p => p.panelId));
 }
 
 export function layoutContainsPanel(layout: StudioLayoutSpec, panelId: string): boolean {

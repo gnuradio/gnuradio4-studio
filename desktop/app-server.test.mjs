@@ -23,8 +23,10 @@ describe('desktop app server routing', () => {
         const response = await fetch(`${server.origin}${route}`);
         expect(response.status).toBe(200);
         expect(response.headers.get('content-type')).toContain('text/html');
+        expect(response.headers.get('cross-origin-embedder-policy')).toBe('require-corp');
+        expect(response.headers.get('cross-origin-opener-policy')).toBe('same-origin');
         const policy = response.headers.get('content-security-policy');
-        expect(policy).toContain("script-src 'self';");
+        expect(policy).toContain("script-src 'self' blob:;");
         expect(policy).not.toContain("'unsafe-eval'");
         expect(policy).toContain("connect-src 'self' http: https: ws: wss:");
         expect(await response.text()).toContain('<script src="/assets/index.js"></script>');
@@ -99,5 +101,44 @@ describe('desktop app server routing', () => {
           }),
       }),
     ).rejects.toThrow('invalid block catalog payload');
+  });
+});
+
+describe('desktop stream proxy shutdown', () => {
+  it.each(['open', 'half-closed', 'pending'])('releases an %s upgrade without waiting for the renderer', async mode => {
+    const { createServer } = await import('node:http');
+    const { createConnection } = await import('node:net');
+    const { once } = await import('node:events');
+    const backend = createServer();
+    backend.listen(0, '127.0.0.1');
+    await once(backend, 'listening');
+    const proxy = await startDesktopAppServer({ staticRoot: tmpdir(),
+      backendBaseUrl: 'http://127.0.0.1:' + backend.address().port });
+    const upgraded = once(backend, 'upgrade');
+    const client = createConnection({ host: '127.0.0.1', port: Number(new URL(proxy.origin).port), allowHalfOpen: true });
+    client.write('GET /api/sessions/test/streams/meter/ws HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n');
+    const [, upstream] = await upgraded;
+    try {
+      const closed = once(upstream, 'close');
+      upstream.resume();
+      upstream.on('end', () => upstream.end());
+      if (mode !== 'pending') {
+        const data = once(client, 'data');
+        upstream.write('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n');
+        expect(String((await data)[0])).toContain('101');
+      }
+      if (mode === 'half-closed') {
+        const ended = once(client, 'end');
+        upstream.end();
+        await ended;
+        expect(client.writable).toBe(true);
+      }
+      await proxy.close();
+      await closed;
+    } finally {
+      client.destroy();
+      upstream.destroy();
+      backend.close();
+    }
   });
 });

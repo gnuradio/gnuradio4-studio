@@ -1,8 +1,11 @@
+import { DesignGraph } from './design-graph';
+import { displayNumber, widgetRange } from './control-range';
+import { InstrumentTools } from '../../components/instrument-pane';
 import { isWideInteger, matchingParameterChoice, parameterHint } from '../block-properties/parameter-presentation';
 import { DisplaySession } from './display-session';
 import { createControlWriteQueue } from './control-write-queue';
 import { createPortal } from 'react-dom';
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { RuntimeSettingsValue } from '../../lib/api/block-settings';
 import { useRuntimeBlockSettings } from '../inspector/hooks/use-runtime-block-settings';
 import { isCollectionParameter } from '../../lib/api/block-details';
@@ -87,16 +90,6 @@ function isNumericWidget(widget: ResolvedControlWidget): boolean {
   return widget.inputKind === 'number' || widget.inputKind === 'slider';
 }
 
-function resolveSliderConfig(config: StudioControlWidgetSliderConfig | undefined): Required<StudioControlWidgetSliderConfig> {
-  const min = Number.isFinite(config?.min) ? (config?.min as number) : -100;
-  const max = Number.isFinite(config?.max) ? (config?.max as number) : 100;
-  return {
-    min: max > min ? min : -100,
-    max: max > min ? max : 100,
-    step: Number.isFinite(config?.step) && (config?.step as number) > 0 ? (config?.step as number) : 1,
-  };
-}
-
 type ControlPanelTargetOption = {
   id: string;
   title?: string;
@@ -149,40 +142,77 @@ function ControlWidgetField({
   const display = useContext(DisplaySession);
   const canRead = widget.state === 'ready' || widget.state === 'restricted';
   const restriction = parameter ? runtimeWriteRestriction(widget.parameterMeta) : undefined;
-  const { query, mutation, target, executionId } = useRuntimeBlockSettings(
+  const { query, mutation, target, executionId, fieldStatus } = useRuntimeBlockSettings(
     sessionId, parameter?.nodeId, canRead,
-    (name) => widget.state === 'ready' && name === parameter?.parameterName ? widget.parameterMeta : undefined,
-    parameter?.parameterName,
+    widget.nodeBlockTypeId, widget.parameterMeta ? [widget.parameterMeta] : [],
   );
   const verified = parameter ? Boolean(executionId) : !display || Boolean(display.runningId && display.executionId);
-  const canWrite = verified && widget.state === 'ready' && (!parameter || Boolean(target));
+  const graph = useContext(DesignGraph);
+  const author = parameter && graph?.nodes.find(node => node.id === parameter.nodeId);
+  const draft = author && !graph?.draft?.readOnly && !widget.expression && widget.parameterMeta?.mutable &&
+    !widget.parameterMeta.readOnly && (widget.state === 'offline' || widget.state === 'stopped') ? graph?.draft : undefined;
+  const canWrite = Boolean(draft) || !graph?.draft?.readOnly && verified && !restriction && widget.state === 'ready' && (!parameter || Boolean(target));
   const runtimeValue =
     widget.binding.kind === 'parameter' ? query.data?.[widget.binding.parameterName] : undefined;
-  const committedValue = runtimeValue !== undefined ? runtimeValue : widget.currentValue;
-  const committedText = runtimeValueToString(committedValue);
-  const numericEdited = useRef(false);
+  const committedValue = parameter && canRead ? runtimeValue : widget.currentValue;
+  const committedText = typeof committedValue === 'number'
+    ? String(displayNumber(committedValue, widget.parameterMeta)) : runtimeValueToString(committedValue);
+  const sliderConfig = widgetRange(widget.nodeBlockTypeId, widget.parameterMeta,
+    widget.inputKind === 'slider' ? widget.slider : undefined);
+  const showSlider = widget.inputKind === 'slider' && sliderConfig.bounded;
+  const edit = useRef<'focused' | 'changed' | null>(null);
   const [draftText, setDraftText] = useState<string>(committedText);
   const [checked, setChecked] = useState<boolean>(() => runtimeValueToBoolean(committedValue));
   const [validationError, setValidationError] = useState<string | null>(null);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const fieldId = useId();
   const [labelDraft, setLabelDraft] = useState(widget.label);
   const [destinationPanelId, setDestinationPanelId] = useState('');
   const [menuStyle, setMenuStyle] = useState<CSSProperties>({});
   // A previous target can still be flushing when the new target accepts edits.
-  const queue = useMemo(() => target ? createControlWriteQueue() : undefined, [target]);
+  const queue = useMemo(() => target && canWrite ? createControlWriteQueue() : undefined, [target, canWrite]);
   useLayoutEffect(() => () => queue?.clear(), [queue]);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
 
-  useEffect(() => {
-    numericEdited.current = false;
+  // Polls may update the readback during an edit. Never carry a draft to a new binding or run.
+  const fieldName = widget.binding.kind === 'parameter' ? widget.binding.parameterName : widget.binding.variableName;
+  useLayoutEffect(() => {
+    edit.current = null;
     setValidationError(null);
+  }, [widget.id, widget.inputKind, fieldName, widget.runtimeSessionId, widget.runtimeExecutionId, display?.executionId, canWrite, target]);
+
+  useEffect(() => {
+    if (edit.current) return;
     if (widget.inputKind === 'boolean') {
       setChecked(runtimeValueToBoolean(committedValue));
       return;
     }
     setDraftText(committedText);
-  }, [committedText, committedValue, widget.inputKind, query.dataUpdatedAt, canWrite, target]);
+  }, [committedText, committedValue, query.dataUpdatedAt, widget.id, widget.inputKind, fieldName,
+    widget.runtimeSessionId, widget.runtimeExecutionId, display?.executionId, canWrite, target]);
+
+  function finishEdit() {
+    const changed = edit.current === 'changed';
+    edit.current = null;
+    if (!changed || !canWrite) {
+      setDraftText(committedText);
+      return false;
+    }
+    return true;
+  }
+
+  function editKey(event: ReactKeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key !== 'Enter' && event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === 'Escape') {
+      edit.current = null;
+      setValidationError(null);
+    }
+    event.currentTarget.blur();
+  }
 
   useEffect(() => {
     setLabelDraft(widget.label ?? '');
@@ -208,6 +238,7 @@ function ControlWidgetField({
       return;
     }
 
+    const viewport = triggerRef.current?.ownerDocument.defaultView ?? window;
     const updateMenuPosition = () => {
       const triggerRect = triggerRef.current?.getBoundingClientRect();
       if (!triggerRect) {
@@ -217,15 +248,15 @@ function ControlWidgetField({
       const desiredWidth = 320;
       const viewportPadding = 12;
       const gap = 10;
-      const left = Math.max(12, Math.min(triggerRect.right - desiredWidth, window.innerWidth - desiredWidth - 12));
+      const left = Math.max(12, Math.min(triggerRect.right - desiredWidth, viewport.innerWidth - desiredWidth - 12));
       const menuHeight = menuRef.current?.offsetHeight ?? 360;
-      const maxHeight = Math.max(220, window.innerHeight - viewportPadding * 2);
+      const maxHeight = Math.max(220, viewport.innerHeight - viewportPadding * 2);
       const renderedHeight = Math.min(menuHeight, maxHeight);
-      const spaceBelow = window.innerHeight - triggerRect.bottom - viewportPadding;
+      const spaceBelow = viewport.innerHeight - triggerRect.bottom - viewportPadding;
       const spaceAbove = triggerRect.top - viewportPadding;
       const opensBelow = spaceBelow >= renderedHeight || spaceBelow >= spaceAbove;
       const top = opensBelow
-        ? Math.min(triggerRect.bottom + gap, window.innerHeight - renderedHeight - viewportPadding)
+        ? Math.min(triggerRect.bottom + gap, viewport.innerHeight - renderedHeight - viewportPadding)
         : Math.max(viewportPadding, triggerRect.top - renderedHeight - gap);
       setMenuStyle({
         left,
@@ -238,7 +269,7 @@ function ControlWidgetField({
 
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target;
-      if (!(target instanceof Node) || !menuRef.current || menuRef.current.contains(target)) {
+      if (!(target instanceof viewport.Node) || !menuRef.current || menuRef.current.contains(target)) {
         return;
       }
       setIsMenuOpen(false);
@@ -254,15 +285,15 @@ function ControlWidgetField({
       updateMenuPosition();
     };
 
-    window.addEventListener('pointerdown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('resize', onWindowChange);
-    window.addEventListener('scroll', onWindowChange, true);
+    viewport.addEventListener('pointerdown', onPointerDown);
+    viewport.addEventListener('keydown', onKeyDown);
+    viewport.addEventListener('resize', onWindowChange);
+    viewport.addEventListener('scroll', onWindowChange, true);
     return () => {
-      window.removeEventListener('pointerdown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('resize', onWindowChange);
-      window.removeEventListener('scroll', onWindowChange, true);
+      viewport.removeEventListener('pointerdown', onPointerDown);
+      viewport.removeEventListener('keydown', onKeyDown);
+      viewport.removeEventListener('resize', onWindowChange);
+      viewport.removeEventListener('scroll', onWindowChange, true);
     };
   }, [isMenuOpen]);
 
@@ -271,6 +302,7 @@ function ControlWidgetField({
       return;
     }
 
+    setValidationError(null);
     if (widget.binding.kind === 'variable') {
       onUpdateVariableValue?.(widget.binding.variableName, {
         kind: 'literal',
@@ -282,14 +314,25 @@ function ControlWidgetField({
       return;
     }
 
-    if (!queue || !widget.parameterMeta) return;
+    if ((!queue && !draft) || !widget.parameterMeta) return;
     const name = widget.binding.parameterName;
     const next = prepareRuntimeSetting(widget.nodeBlockTypeId ?? '', widget.parameterMeta, nextValue, query.data);
     if ('error' in next) {
       setValidationError(next.error);
+      setDraftText(committedText);
+      setChecked(runtimeValueToBoolean(committedValue));
       return;
     }
-    setValidationError(null);
+    if (draft && author) {
+      try { draft.apply(author, { [name]: next.value }); }
+      catch (error) {
+        setValidationError(String(error));
+        setChecked(runtimeValueToBoolean(committedValue));
+        setDraftText(committedText);
+      }
+      return;
+    }
+    if (!queue) return;
     try {
       await queue.submit(next.value, (value) => mutation.mutateAsync({ target, patch: { [name]: value } }));
     } catch {
@@ -298,23 +341,31 @@ function ControlWidgetField({
     }
   };
 
+  const status = parameter && (fieldStatus(parameter.parameterName) ??
+    (widget.state === 'stale' ? 'Stale · authored' : canRead && query.isError ? 'Readback unavailable' :
+      canRead && runtimeValue === undefined ? 'Awaiting readback' : editStatus()));
+  function editStatus() {
+    if (widget.expression) return committedText === '' ? 'Unresolved expression' : 'Expression · read only';
+    if (edit.current === 'changed') return 'Editing';
+  }
   const currentMutation = target && mutation.variables?.target === target ? mutation : undefined;
   const isPending = currentMutation?.isPending;
   const errorMessage = validationError ??
     (currentMutation?.isError ? toRuntimeSettingsErrorMessage(currentMutation.error) : null);
   const isDisabled = !canWrite;
-  const disabledReason = verified || !canRead
+  const disabledReason = graph?.draft?.readOnly ? 'Authored preview · choose Edit graph in Design' : verified || !canRead
     ? restriction ?? widget.reason ?? stateLabel(widget.state)
     : 'Waiting for a verified running session.';
   const rowTooltip =
-    errorMessage ??
+    errorMessage ?? status ??
     (isPending
       ? 'Saving live setting...'
       : isDisabled
         ? disabledReason
         : undefined);
   const rowClass = [
-    'group relative grid min-w-0 items-center gap-2 rounded-md border px-3 py-2 transition-colors',
+    !isTiled && isEditable ? 'control-editable' : '',
+    'control-field group relative grid min-w-0 max-w-2xl items-center gap-1 border-b px-1 py-1 transition-colors',
     isTiled
       ? 'grid-cols-[minmax(0,1fr)_auto] [&>span:first-child]:col-span-2 [&>div:last-child]:absolute [&>div:last-child]:right-2 [&>div:last-child]:top-1.5'
       : isEditable
@@ -322,14 +373,15 @@ function ControlWidgetField({
         : 'grid-cols-[minmax(0,1.1fr)_minmax(0,1.4fr)_auto]',
     isTiled && isEditable ? '[&>span:first-child]:pr-8' : '',
     isDisabled
-      ? 'border-slate-700/80 bg-slate-950/25 opacity-65'
-      : 'border-slate-700/70 bg-slate-950/35 hover:border-slate-600/90',
+      ? 'border-slate-700/80'
+      : 'border-slate-700/70 hover:bg-slate-800/40',
   ].join(' ');
   const displayText = draftText;
   const labelText =
     widget.label ?? (widget.binding.kind === 'parameter' ? widget.binding.parameterName : widget.binding.variableName);
+  const unit = widget.parameterMeta?.unit;
   const widgetLabel = (
-    <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-slate-100">
+    <><span className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-slate-100">
       {dragHandleProps ? (
         <button
           type="button"
@@ -341,10 +393,23 @@ function ControlWidgetField({
           ::
         </button>
       ) : null}
-      <span className="truncate" title={widget.parameterMeta && parameterHint(widget.parameterMeta, widget.enumOptions)}>
-        {labelText}{widget.parameterMeta?.unit && ` (${widget.parameterMeta.unit})`}
+      <span id={fieldId + '-name'} className={isEditable || isTiled ? 'truncate' : 'break-words min-w-0'}
+        title={[parameter ? parameter.nodeId + '.' + parameter.parameterName : fieldName,
+          widget.parameterMeta && parameterHint(widget.parameterMeta, widget.enumOptions),
+          widget.parameterMeta?.defaultValue !== undefined && 'Default ' + widget.parameterMeta.defaultValue,
+          widget.parameterMeta?.declaredType].filter(Boolean).join(' · ')}>
+        {labelText}{unit && !/\([^()]+\)\s*$/.test(labelText) && ` (${unit})`}
       </span>
     </span>
+    {(errorMessage || status || widget.inputKind === 'slider' && !showSlider ||
+      ['restricted','missing_parameter','missing_node','missing_variable','incompatible_widget'].includes(widget.state)) &&
+    <span className="field-diagnostic">
+      {errorMessage && <small role="alert" className="text-xs text-red-300">{errorMessage}</small>}
+      {widget.inputKind === 'slider' && !showSlider &&
+        <small className="text-xs">Set valid inclusive limits for a slider.</small>}
+      {!widget.expression && ['restricted', 'missing_parameter', 'missing_node', 'missing_variable', 'incompatible_widget'].includes(widget.state) && <small className="text-xs">{widget.reason}</small>}
+      {!errorMessage && status && <small role="status" className="text-xs text-amber-300">{status}</small>}
+    </span>}</>
   );
   const inputKindOptions = widget.parameterMeta
     ? getCompatibleControlWidgetInputKinds(widget.parameterMeta)
@@ -376,8 +441,8 @@ function ControlWidgetField({
               </div>
               <div className="min-h-0 space-y-3 overflow-y-auto p-3">
                 <div className="space-y-1">
-                  <label className="block text-sm uppercase tracking-wide text-slate-400">Label</label>
-                  <input
+                  <label htmlFor={fieldId + '-label'} className="block text-sm uppercase tracking-wide text-slate-400">Label</label>
+                  <input id={fieldId + '-label'}
                     type="text"
                     value={labelDraft}
                     onChange={(event) => setLabelDraft(event.target.value)}
@@ -398,7 +463,7 @@ function ControlWidgetField({
                         <input
                           type="number"
                           value={widget.slider?.[key] ?? ''}
-                          placeholder={key === 'min' ? '-100' : key === 'max' ? '100' : '1'}
+                          placeholder={String(sliderConfig[key] ?? 'Unset')}
                           onChange={(event) => {
                             const text = event.target.value.trim();
                             const next = text === '' ? undefined : Number(text);
@@ -417,8 +482,8 @@ function ControlWidgetField({
                   </div>
                 )}
                 <div className="space-y-1">
-                  <label className="block text-sm uppercase tracking-wide text-slate-400">Type</label>
-                  <select
+                  <label htmlFor={fieldId + '-type'} className="block text-sm uppercase tracking-wide text-slate-400">Type</label>
+                  <select id={fieldId + '-type'}
                     value={widget.inputKind}
                     onChange={(event) =>
                       onUpdateWidgetInputKind?.(
@@ -437,9 +502,9 @@ function ControlWidgetField({
                   </select>
                 </div>
                 <div className="space-y-1">
-                  <label className="block text-sm uppercase tracking-wide text-slate-400">Move to panel</label>
+                  <label htmlFor={fieldId + '-target'} className="block text-sm uppercase tracking-wide text-slate-400">Move to panel</label>
                   <div className="flex gap-2">
-                    <select
+                    <select id={fieldId + '-target'}
                       value={destinationPanelId}
                       onChange={(event) => setDestinationPanelId(event.target.value)}
                       disabled={destinationPanelOptions.length === 0}
@@ -508,16 +573,16 @@ function ControlWidgetField({
               </div>
             </div>
           </div>,
-          document.body,
+          triggerRef.current?.ownerDocument.body ?? document.body,
         )
       : null;
 
   if (widget.inputKind === 'boolean') {
     return (
-      <label className={rowClass} title={rowTooltip}>
+      <label htmlFor={fieldId} className={rowClass} title={rowTooltip}>
         {widgetLabel}
         <span className="flex items-center justify-center">
-          <input
+          <input id={fieldId} aria-labelledby={fieldId + '-name'}
             type="checkbox"
             checked={checked}
             disabled={isDisabled}
@@ -533,7 +598,7 @@ function ControlWidgetField({
           />
         </span>
         <span className="justify-self-end text-xs tabular-nums text-slate-400">
-          {checked ? 'On' : 'Off'}
+          {committedText === '' ? '—' : checked ? 'On' : 'Off'}
         </span>
         {isEditable && (
           <div className="relative justify-self-end">
@@ -544,7 +609,7 @@ function ControlWidgetField({
                 event.preventDefault();
                 setIsMenuOpen((current) => !current);
               }}
-              title="Widget actions"
+              title="Widget actions" aria-label={`Widget actions for ${labelText}`}
               className={`inline-flex h-7 w-7 items-center justify-center rounded border border-slate-600 bg-slate-800 text-sm text-slate-100 hover:bg-slate-700 ${
                 isMenuOpen || isPanelSelected
                   ? 'opacity-100'
@@ -561,16 +626,16 @@ function ControlWidgetField({
   }
 
   if (isNumericWidget(widget) && !isWideInteger(widget.parameterMeta)) {
-    const numericCommittedValue = Number(committedText);
+    const numericCommittedValue = committedText === '' ? NaN : Number(committedText);
     const numericDraftValue = Number(draftText);
-    const sliderConfig = resolveSliderConfig(widget.slider);
+
     const sliderValue =
       Number.isFinite(numericDraftValue) && draftText !== '' ? numericDraftValue : numericCommittedValue;
     return (
-      <label className={rowClass} title={rowTooltip}>
+      <label htmlFor={fieldId} className={rowClass} title={rowTooltip}>
         {widgetLabel}
-        {widget.inputKind === 'slider' ? (
-          <input
+        {showSlider ? (
+          <input id={fieldId} aria-labelledby={fieldId + '-name'}
             type="range"
             min={sliderConfig.min}
             max={sliderConfig.max}
@@ -585,29 +650,36 @@ function ControlWidgetField({
               setDraftText(nextText);
               void savePatch(Number(nextText));
             }}
+            style={{ visibility: !Number.isFinite(sliderValue) && isDisabled ? 'hidden' : 'visible' }}
             className="h-4 w-full cursor-pointer accent-emerald-500 disabled:cursor-not-allowed disabled:opacity-60"
           />
         ) : (
-          <input
+          <input id={fieldId} aria-labelledby={fieldId + '-name'}
             type="number"
+            min={sliderConfig.min}
+            max={sliderConfig.max}
+            step={sliderConfig.step}
+            onFocus={() => { edit.current = 'focused'; }}
             value={draftText}
             disabled={isDisabled}
             onChange={(event) => {
               if (isDisabled) {
                 return;
               }
-              numericEdited.current = true;
+              edit.current = 'changed';
               setDraftText(event.target.value);
             }}
-            onBlur={() => {
-              const edited = numericEdited.current;
-              numericEdited.current = false;
-              if (isDisabled || !edited) {
+            onBlur={event => {
+              if (!finishEdit()) return;
+              if (event.currentTarget.validity.badInput) {
+                setDraftText(committedText);
+                setValidationError('Enter a valid number.');
                 return;
               }
               const trimmed = draftText.trim();
               if (trimmed === '') {
-                void savePatch(null);
+                setValidationError('Enter a finite number.');
+                setDraftText(committedText);
                 return;
               }
 
@@ -630,17 +702,22 @@ function ControlWidgetField({
 
               void savePatch(nextValue);
             }}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                event.currentTarget.blur();
-              }
-            }}
+            onKeyDown={editKey}
             className="w-full rounded border border-slate-600 bg-slate-900 px-2 py-1 text-base text-slate-100 outline-none focus:border-cyan-500 disabled:cursor-not-allowed disabled:opacity-60"
           />
         )}
-        <span className="justify-self-end text-xs tabular-nums text-slate-400" title={errorMessage ?? undefined}>
-          {widgetValueLabel(widget, displayText) || '—'}
-        </span>
+        {showSlider ? (
+          <span className="justify-self-end text-xs tabular-nums text-slate-400" title={errorMessage ?? displayText}>
+            {displayText && Number.isFinite(Number(displayText))
+              ? String(Number(displayNumber(Number(displayText), widget.parameterMeta).toPrecision(6))) : displayText || '—'}
+          </span>
+        ) : (
+          <span className="justify-self-end text-xs tabular-nums text-slate-400"
+            style={{ visibility: draftText === committedText ? 'hidden' : 'visible' }}
+            title={errorMessage ?? 'Current value'}>
+            {committedText || '—'}
+          </span>
+        )}
         {isEditable && (
           <div className="relative justify-self-end">
             <button
@@ -650,7 +727,7 @@ function ControlWidgetField({
                 event.preventDefault();
                 setIsMenuOpen((current) => !current);
               }}
-              title="Widget actions"
+              title="Widget actions" aria-label={`Widget actions for ${labelText}`}
               className={`inline-flex h-7 w-7 items-center justify-center rounded border border-slate-600 bg-slate-800 text-sm text-slate-100 hover:bg-slate-700 ${
                 isMenuOpen || isPanelSelected
                   ? 'opacity-100'
@@ -670,9 +747,9 @@ function ControlWidgetField({
     const options = widget.enumOptions ?? [];
     const selected = matchingParameterChoice(widget.parameterMeta, options, draftText);
     return (
-      <label className={rowClass} title={rowTooltip}>
+      <label htmlFor={fieldId} className={rowClass} title={rowTooltip}>
         {widgetLabel}
-        <select
+        <select id={fieldId} aria-labelledby={fieldId + '-name'}
           value={selected ?? draftText}
           disabled={isDisabled}
           onChange={(event) => {
@@ -704,7 +781,7 @@ function ControlWidgetField({
                 event.preventDefault();
                 setIsMenuOpen((current) => !current);
               }}
-              title="Widget actions"
+              title="Widget actions" aria-label={`Widget actions for ${labelText}`}
               className={`inline-flex h-7 w-7 items-center justify-center rounded border border-slate-600 bg-slate-800 text-sm text-slate-100 hover:bg-slate-700 ${
                 isMenuOpen || isPanelSelected
                   ? 'opacity-100'
@@ -721,22 +798,22 @@ function ControlWidgetField({
   }
 
   return (
-    <label className={rowClass} title={rowTooltip}>
+    <label htmlFor={fieldId} className={rowClass} title={rowTooltip}>
       {widgetLabel}
-      <input
+      <input id={fieldId} aria-labelledby={fieldId + '-name'}
         type="text"
+        onFocus={() => { edit.current = 'focused'; }}
         value={draftText}
         disabled={isDisabled}
         onChange={(event) => {
           if (isDisabled) {
             return;
           }
+          edit.current = 'changed';
           setDraftText(event.target.value);
         }}
         onBlur={() => {
-          if (isDisabled) {
-            return;
-          }
+          if (!finishEdit()) return;
           if (draftText === committedText) {
             return;
           }
@@ -748,11 +825,7 @@ function ControlWidgetField({
             setValidationError(toRuntimeSettingsErrorMessage(error));
           }
         }}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') {
-            event.currentTarget.blur();
-          }
-        }}
+        onKeyDown={editKey}
         className="w-full rounded border border-slate-600 bg-slate-900 px-2 py-1 text-base text-slate-100 outline-none focus:border-cyan-500 disabled:cursor-not-allowed disabled:opacity-60"
       />
       <span className="justify-self-end text-xs tabular-nums text-slate-400" title={errorMessage ?? undefined}>
@@ -766,7 +839,7 @@ function ControlWidgetField({
               event.preventDefault();
               setIsMenuOpen((current) => !current);
             }}
-            title="Widget actions"
+            title="Widget actions" aria-label={`Widget actions for ${labelText}`}
             className={`inline-flex h-7 w-7 items-center justify-center rounded border border-slate-600 bg-slate-800 text-sm text-slate-100 hover:bg-slate-700 ${
               isMenuOpen || isPanelSelected
                 ? 'opacity-100'
@@ -787,6 +860,7 @@ export function ControlPanelView({
   widgets,
   widgetLayout,
   onWidgetLayoutChange,
+  onAddControls,
   isEditable = false,
   isPanelSelected = false,
   controlPanelOptions = [],
@@ -801,6 +875,7 @@ export function ControlPanelView({
   panelId?: string;
   widgets: readonly ResolvedControlWidget[];
   widgetLayout?: StudioLayoutSpec;
+  onAddControls?: () => void;
   onWidgetLayoutChange?: (layout: StudioLayoutSpec) => void;
   isEditable?: boolean;
   isPanelSelected?: boolean;
@@ -821,6 +896,7 @@ export function ControlPanelView({
   onRemoveWidget?: (panelId: string, widgetId: string) => void;
   onMoveWidgetToPanel?: (panelId: string, widgetId: string, targetPanelId: string) => void;
 }) {
+  const tools = useContext(InstrumentTools);
   const [localVariableValues, setLocalVariableValues] = useState<LocalVariableControlValues>({});
   const effectiveWidgets = useMemo(
     () => applyLocalVariableControlValues(widgets, localVariableValues),
@@ -838,7 +914,11 @@ export function ControlPanelView({
   };
 
   return (
-    <div className="h-full min-h-0 overflow-y-auto pr-1">
+    <div className="control-fields h-full min-h-0 overflow-y-auto pr-1">
+      {tools && isEditable && onAddControls && createPortal(
+        <button type="button" className="whitespace-nowrap px-2 py-1 text-xs" onClick={onAddControls}>Add controls…</button>,
+        tools,
+      )}
       {effectiveWidgets.length === 0 ? (
         <div className="rounded border border-dashed border-slate-700 bg-slate-950/40 px-3 py-2 text-xs text-slate-400">
           No widgets defined.

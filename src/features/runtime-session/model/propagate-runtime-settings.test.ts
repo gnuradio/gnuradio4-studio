@@ -14,7 +14,7 @@ const details = mapBlockDetailsDto(blockDetailsDtoSchema.parse({
     { name: 'status', runtime_mutability: 'read_only' },
     { name: 'future', update_policy: 'other' },
     { name: 'malformed', update_policy: false },
-    { name: 'autoscale' },
+    { name: 'autoscale', type: 'int' },
     { name: 'unresolved' },
   ],
 }));
@@ -29,12 +29,12 @@ function input() {
     name, { kind: 'expression' as const, expr: name === 'unresolved' ? 'missing' : '5 * 2' },
   ]));
   const { parametersByNodeId } = resolveGraphVariables({
-    format: 'gr4-studio.graph', version: 1, metadata: { name: 'live' },
+    format: 'gr4-studio.graph', version: 2, metadata: { name: 'live' },
     graph: { nodes: [{ id: 'src', blockType: node.blockTypeId, position: node.position,
       parameters: { ...parameters, autoscale: { kind: 'literal', value: false } } }], edges: [] },
   });
   return {
-    history: createExpressionHistory(), target: Symbol(), executionId: 'first', submittedParametersByNodeId: {},
+    channelKey: 'test-execution', history: createExpressionHistory(), target: Symbol(), executionId: 'first', submittedParametersByNodeId: {},
     isCurrent: () => true, verifyExecution: async () => true,
     sessionId: 'running', submittedNodeIdentities: new Map([['src', identity]]),
     nodes: [node], blockDetailsByType: new Map([[node.blockTypeId, details]]), parametersByNodeId,
@@ -45,8 +45,8 @@ describe('runtime expression updates', () => {
   afterEach(() => vi.restoreAllMocks());
 
   it('sends only eligible expressions and requests readback after acceptance', async () => {
-    const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
-      Response.json({ session_id: 'running', block: 'src', applied_via: 'staged', accepted: true }));
+    const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async url =>
+      Response.json({ session_id: 'running', block: 'src', applied_via: 'staged_settings', execution_id: new URL(String(url), 'http://test').searchParams.get('execution_id'), accepted: true }));
     const onAccepted = vi.fn(async () => {});
     const skipped = await propagateRuntimeSettings({ ...input(), onAccepted });
     expect(request).toHaveBeenCalledTimes(1);
@@ -82,8 +82,8 @@ describe('runtime expression updates', () => {
   });
 
   it('compares each expression with its submitted or last accepted value across moves and restarts', async () => {
-    const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
-      Response.json({ session_id: 'running', block: 'src', applied_via: 'staged', accepted: true }));
+    const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async url =>
+      Response.json({ session_id: 'running', block: 'src', applied_via: 'staged_settings', execution_id: new URL(String(url), 'http://test').searchParams.get('execution_id'), accepted: true }));
     const args = input();
     const src = args.parametersByNodeId.src;
     const parameters = (frequency: number, scale: number) => ({ src: {
@@ -109,8 +109,8 @@ describe('runtime expression updates', () => {
     ]);
   });
 
-  function response(accepted = true) {
-    return Response.json({ session_id: 'running', block: 'src', applied_via: 'staged', accepted });
+  function response(accepted = true, execution = 'first') {
+    return Response.json({ session_id: 'running', block: 'src', applied_via: 'staged_settings', execution_id: execution, accepted });
   }
 
   function scenario() {
@@ -129,7 +129,7 @@ describe('runtime expression updates', () => {
     let release!: (value: Response) => void;
     const held = new Promise<Response>(resolve => { release = resolve; });
     const request = vi.spyOn(globalThis, 'fetch').mockReturnValueOnce(held)
-      .mockImplementation(async () => response());
+      .mockImplementation(async url => response(true, new URL(String(url), 'http://test').searchParams.get('execution_id')!));
     const patches = () => request.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
     return { args, frequency, propagate, manual, request, patches, release, verifyExecution };
   }
@@ -164,7 +164,7 @@ describe('runtime expression updates', () => {
     expect(patches()).toEqual([{ tone_frequency: 3 }, { tone_frequency: 4 }]);
   });
 
-  it.each([true, false])('coalesces conflicts while an independent setting proceeds (accepted=%s)', async (accepted) => {
+  it.each([true, false])('coalesces conflicts and orders other fields behind the active block write (accepted=%s)', async (accepted) => {
     const { frequency, propagate, release, patches } = scenario();
     const first = propagate(3);
     await Promise.resolve();
@@ -174,7 +174,7 @@ describe('runtime expression updates', () => {
       autoscale: { ...frequency, value: 0 },
     } } });
     await Promise.resolve();
-    expect(patches()).toEqual([{ tone_frequency: 3 }, { autoscale: 0 }]);
+    expect(patches()).toEqual([{ tone_frequency: 3 }]);
     release(response(accepted));
     if (accepted) await first;
     else await expect(first).rejects.toThrow();
@@ -276,15 +276,15 @@ describe('runtime expression updates', () => {
     const first = propagate(3);
     await Promise.resolve();
     const queued = propagate(4);
-    await propagate(6, { executionId: 'second' });
+    await propagate(6, { executionId: 'second', channelKey: 'second' });
     release(response());
     await Promise.all([first, queued]);
     expect(patches()).toEqual([{ tone_frequency: 3 }, { tone_frequency: 6 }]);
   });
 
   it('ignores a reused ID and accepts a fresh submission with its own node identity', async () => {
-    const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
-      Response.json({ session_id: 'running', block: 'src', applied_via: 'staged', accepted: true }));
+    const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async url =>
+      Response.json({ session_id: 'running', block: 'src', applied_via: 'staged_settings', execution_id: new URL(String(url), 'http://test').searchParams.get('execution_id'), accepted: true }));
     const args = input();
     await propagateRuntimeSettings(args);
     const replacement = input();

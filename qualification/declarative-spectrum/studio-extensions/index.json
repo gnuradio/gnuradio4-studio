@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "enabled": [
+    {
+      "id": "org.gnuradio.qualification-spectrum",
+      "version": "1.0.0"
+    }
+  ]
+}

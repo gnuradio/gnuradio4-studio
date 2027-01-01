@@ -1,22 +1,19 @@
 # Studio WebSocket Integration
 
-This note describes the pattern Studio uses for websocket-enabled sink blocks and the checks to follow when adding websocket transport to another sink family.
+This guide is for Studio contributors implementing first-party WebSocket
+support. Independent visualization developers register their packages through
+the enabled index outside Studio source. See the [custom widget guide](custom-visualization-extensions.md)
+or [declarative producer guide](declarative-visualization-extensions.md).
 
-Current websocket-enabled Studio sinks in Studio code:
-
-- `StudioSeriesSink`
-- `Studio2DSeriesSink`
-- `StudioPowerSpectrumSink`
-- `StudioWaterfallSink`
-- `StudioAudioSink`
-
-Current descriptor-driven slice:
+Studio's managed WebSocket sink families include
 
 - `StudioSeriesSink`
 - `Studio2DSeriesSink`
 - `StudioPowerSpectrumSink`
 - `StudioWaterfallSink`
 - `StudioAudioSink`
+- `StudioScalarSink`
+- `StudioStatusSink`
 
 ## Core rules
 
@@ -49,10 +46,10 @@ Current descriptor-driven slice:
 
 ## Frontend checklist
 
-1. Add the exact reflected block ID to `src/features/graph-editor/runtime/known-block-bindings.ts`.
-2. Declare the sink family, supported transports, and payload format explicitly.
-3. Route the sink through the runtime/parser that matches its payload contract.
-4. Keep the parser responsible for validation and normalization.
+1. Declare the exact reflected IDs and transport, payload and wire contracts in `src/features/graph-editor/runtime/producer-contracts.ts`.
+2. Register each view and decoder in `src/features/workspace/model/visualization-registry.ts`.
+3. Resolve the exact session stream and mount through `PanelHost` in an `OwnedDisplay`. Use `snapshots.subscribe` in `src/features/application/runtime/snapshot-hub.ts` for snapshots. Only ordered audio retains the single-panel guard in `panel-plan.ts`.
+4. Keep the parser responsible for validation and normalization. Consume `frame.data` for binary or text and `frame.json()` for immutable JSON. Report sequence numbers where available. Check `frame.signal` after every asynchronous step.
 5. Keep the renderer focused on normalized plot frames.
 6. Add focused tests for binding resolution, transport selection, and payload parsing.
 
@@ -61,15 +58,11 @@ Current descriptor-driven slice:
 - Native bind starts and remains reachable on the configured port.
 - Browser or CLI websocket client can complete the handshake.
 - A first frame arrives without a runtime error.
+- Two snapshot panels share one socket. Pausing one leaves the other live. The final release closes the socket and cancels retries.
+- Revalidate the execution on reconnect. Check detached handoff and restart with the same route. See [Studio block architecture](studio-blocks-architecture.md#shared-visualization-runtime).
 - Live transport changes do not stall startup.
 - `http_poll` remains functional if the sink supports it.
 
-## Current examples
-
-- Series uses JSON websocket frames for bounded 1D sample windows.
-- 2D series uses JSON websocket frames for `series2d-xy-json-v1` XY payloads.
-- Power spectrum uses binary websocket frames for dense numeric spectra.
-- Audio sink uses binary websocket frames for `audio-float32-binary-v1` playback payloads.
-- The current descriptor-driven slice uses `update_ms` as the live send cadence while preserving a first-frame-immediate startup path where applicable.
-
-Use those blocks as the reference implementations when adding websocket support to another sink family.
+Use those blocks and their [payload contracts](studio-blocks-payload-contracts.md)
+as references when adding WebSocket support to another family. Preserve
+first-frame delivery at startup where the sink supports it.

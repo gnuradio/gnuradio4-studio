@@ -47,3 +47,6 @@ gr4_studio_add_block_test(qa_StudioPowerSpectrumSink)
 gr4_studio_add_block_test(qa_StudioScalarSink)
 gr4_studio_add_block_test(qa_StudioSeriesSink gnuradio4::gr-testing)
 gr4_studio_add_block_test(qa_StudioWaterfallSink)
+
+add_executable(benchmark_waterfall EXCLUDE_FROM_ALL benchmark_waterfall.cpp)
+target_link_libraries(benchmark_waterfall PRIVATE gnuradio4::gr-studio)

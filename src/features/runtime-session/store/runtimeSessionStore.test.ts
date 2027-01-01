@@ -10,6 +10,8 @@ vi.mock('../../../lib/api/sessionsApi', () => ({
   stopSession: vi.fn(),
 }));
 
+import { bindingSignature, type Recovery } from '../model/recovery';
+import { executionKey, sessionKey } from '../model/stream-identity';
 import { ApiClientError } from '../../../lib/api/client';
 import type { BlockDetails } from '../../../lib/api/block-details';
 import {
@@ -17,10 +19,12 @@ import {
   deleteSession,
   getSession,
   listSessions,
+  restartSession,
   startSession,
   stopSession,
   type SessionRecord,
 } from '../../../lib/api/sessionsApi';
+import { binaryWaterfall } from '../../graph-editor/runtime/producer-contracts';
 import { settingsExecutionId, useRuntimeSessionStore } from './runtimeSessionStore';
 import { useEditorStore } from '../../graph-editor/store/editorStore';
 import { graphDocumentFromEditor } from '../../graph-document/model/fromEditor';
@@ -31,7 +35,7 @@ import { resolveGraphVariables } from '../../variables/model/resolveGraphVariabl
 function graphDocument(name: string) {
   return {
     format: 'gr4-studio.graph' as const,
-    version: 1 as const,
+    version: 2 as const,
     metadata: { name },
     graph: {
       nodes: [],
@@ -68,7 +72,7 @@ function setupDefaultMocks() {
   vi.mocked(getSession).mockResolvedValue({
     id: 'session-1',
     name: 'demo',
-    state: 'running',
+    state: 'running', executionId: 'test-run',
     createdAt: '2026-03-20T00:00:00.000Z',
     updatedAt: '2026-03-20T00:00:00.000Z',
     lastError: null,
@@ -101,6 +105,62 @@ describe('runtimeSessionStore (sessions-only model)', () => {
     expect(settingsExecutionId({ ...context, session: { ...session, executionId: 'second' } })).toBe('second');
   });
 
+  it('observes completion, errors, loss, restart, descriptor changes and server replacement', async () => {
+    const store = useRuntimeSessionStore.getState;
+    const context = () => store().contextsByTabId['tab-1'];
+    const session = { ...await getSession('session-1'), id: 'observed', serverInstanceId: 'one', executionId: 'a' };
+    vi.mocked(getSession).mockResolvedValue(session);
+    await store().linkSessionToTab('tab-1', session.id);
+    const observe = () => store().observeLinkedSessions(new AbortController().signal);
+    vi.mocked(getSession).mockResolvedValueOnce({ ...session, state: 'stopped', completionReason: 'completed' });
+    await observe();
+    expect(context().session?.completionReason).toBe('completed');
+    expect(store().getTabRuntimeView('tab-1').executionState).toBe('stopped');
+    vi.mocked(getSession).mockResolvedValueOnce({ ...session, state: 'error', lastError: 'failed' });
+    await observe();
+    expect(store().getTabRuntimeView('tab-1').executionState).toBe('error');
+    vi.mocked(getSession).mockRejectedValueOnce(new Error('lost'));
+    await observe();
+    expect(context().session).toBeNull();
+    expect(context().sessionId).toBe(session.id);
+    vi.mocked(getSession).mockResolvedValueOnce({ ...session, executionId: 'b', streams: [] });
+    await observe();
+    expect(context().session).toMatchObject({ executionId: 'b', streams: [] });
+    vi.mocked(getSession).mockResolvedValueOnce({ ...session, serverInstanceId: 'two' });
+    await observe();
+    expect(context().sessionId).toBeNull();
+  });
+
+  it('waits for authoritative stream descriptors before allowing legacy fallback on restart', async () => {
+    const store = useRuntimeSessionStore.getState;
+    const linked = await getSession('session-1');
+    await store().linkSessionToTab('tab-1', linked.id);
+    const replacement = { ...linked, executionId: 'replacement' };
+    const pending = defer<SessionRecord>();
+    vi.mocked(restartSession).mockResolvedValueOnce(replacement);
+    vi.mocked(getSession).mockReturnValueOnce(pending.promise);
+    const restart = store().restartSessionForTab('tab-1');
+    await vi.waitFor(() => expect(store().contextsByTabId['tab-1'].session?.executionId).toBe('replacement'));
+    expect(store().contextsByTabId['tab-1'].session?.streams).toEqual([]);
+    pending.resolve(replacement);
+    await restart;
+    expect(store().contextsByTabId['tab-1'].session?.streams).toBeUndefined();
+  });
+
+  it('never restores an unlinked session from a delayed observer', async () => {
+    const store = useRuntimeSessionStore.getState;
+    const session = { ...await getSession('s'), id: 'delayed' };
+    vi.mocked(getSession).mockResolvedValue(session);
+    await store().linkSessionToTab('tab-1', session.id);
+    const pending = defer<SessionRecord>();
+    vi.mocked(getSession).mockReturnValueOnce(pending.promise);
+    const request = store().observeLinkedSessions(new AbortController().signal);
+    store().unlinkSessionFromTab('tab-1');
+    pending.resolve(session);
+    await request;
+    expect(store().contextsByTabId['tab-1'].session).toBeNull();
+  });
+
   it('ensureTabContext is idempotent for an existing tab context', () => {
     const firstContext = useRuntimeSessionStore.getState().contextsByTabId['tab-1'];
     useRuntimeSessionStore.getState().ensureTabContext('tab-1');
@@ -108,6 +168,40 @@ describe('runtimeSessionStore (sessions-only model)', () => {
 
     expect(secondContext).toBe(firstContext);
     expect(Object.keys(useRuntimeSessionStore.getState().contextsByTabId)).toEqual(['tab-1']);
+  });
+
+  it('reports a rejected Run only on its tab before creating a session and clears it on retry', async () => {
+    const store = useRuntimeSessionStore.getState;
+    store().ensureTabContext('tab-2');
+    const document = graphDocument('Overflow');
+    const run = (rate: number) => store().runTab('tab-1', {
+      ...document,
+      graph: {
+        ...document.graph,
+        nodes: [{
+          id: 'history', blockType: 'gr::studio::StudioWaterfallSink<complex64>', position: { x: 0, y: 0 },
+          parameters: {
+            transport: { kind: 'literal', value: 'websocket' },
+            sample_rate: { kind: 'literal', value: rate },
+          },
+          stream: { contracts: [binaryWaterfall] },
+        }],
+      },
+    });
+    expect((await run(838657)).ok).toBe(false);
+    expect(createSession).not.toHaveBeenCalled();
+    expect(store().contextsByTabId['tab-1']).toMatchObject({
+      lastAction: 'start', lastActionStatus: 'error', lastError: expect.stringMatching(/history.*16 MiB.*time_span/),
+    });
+    expect(store().contextsByTabId['tab-2'].lastError).toBeNull();
+
+    const session = await getSession('session-1');
+    vi.mocked(createSession).mockResolvedValueOnce({ ...session, state: 'stopped' });
+    vi.mocked(startSession).mockResolvedValueOnce(session);
+    const retry = run(838656);
+    expect(store().contextsByTabId['tab-1'].lastError).toBeNull();
+    expect((await retry).ok).toBe(true);
+    expect(store().contextsByTabId['tab-1'].lastError).toBeNull();
   });
 
   it('runTab creates and starts a new session for first submission', async () => {
@@ -572,7 +666,8 @@ describe('runtimeSessionStore (sessions-only model)', () => {
     const session = {id:'session-1',name:'demo',state:'running' as const,createdAt:'',updatedAt:'',lastError:null};
     vi.mocked(createSession).mockResolvedValue({...session,state:'stopped'});
     vi.mocked(startSession).mockResolvedValue(session);
-    useEditorStore.getState().replaceGraph({metadata:{name:'demo'},nodes:[{
+    vi.mocked(getSession).mockResolvedValue(session);
+    useEditorStore.getState().replaceGraph({metadata:{name:'demo',studioPanels:[],studioVariables:[]},nodes:[{
       instanceId:'source',blockTypeId:'gr::testing::NullSource<float32>',displayName:'Source',parameters:{},position:{x:0,y:0},
     }],edges:[]});
     await useRuntimeSessionStore.getState().runTab('tab-1',graphDocumentFromEditor(useEditorStore.getState().getGraphSnapshot()));
@@ -613,12 +708,75 @@ describe('runtimeSessionStore (sessions-only model)', () => {
       vi.mocked(getSession).mockImplementation(async (id) => sessions.get(id)!);
       vi.mocked(deleteSession).mockImplementation(async (id) => ({ deleted: sessions.delete(id) }));
       editor().replaceGraph({
-        metadata: { name: 'demo' }, edges: [],
+        metadata: { name: 'demo', studioPanels: [], studioVariables: [] }, edges: [],
         nodes: ['left', 'right'].map((instanceId) => ({
           instanceId, blockTypeId: 'gr::test::Gain<float32>', displayName: 'Gain', parameters: {}, position: { x: 0, y: 0 },
         })),
       });
       expect(await run()).toMatchObject({ ok: true, sessionId: 'owned-1' });
+    });
+
+    it('recovers only a still-current acknowledged execution after a fresh lookup', async () => {
+      const original = context();
+      const session = { ...original.session!, serverInstanceId: 'server' };
+      sessions.set(session.id, session);
+      const current = () => ({ nodes: editor().nodes, catalog: new Map(),
+        document: graphDocumentFromEditor(editor().getGraphSnapshot()) });
+      const identities = original.submittedNodeIdentities!;
+      const run: Recovery = { identities, receipt: {
+        nonce: 'one', id: session.id, ids: ['left', 'right'], time: 'now', submission: content(),
+        bindings: bindingSignature(current().document, new Map()), session: sessionKey(session), execution: executionKey(session),
+      } };
+      runtime().removeTabContext('tab-1');
+      runtime().resumeMonitoring('tab-1', run);
+      const observe = () => runtime().observeLinkedSessions(new AbortController().signal);
+      await observe();
+      expect(context().submittedNodeIdentities).toBeNull();
+      await runtime().restoreControl('tab-1', () => ({ ...current(), nodes: [] }));
+      expect(context().submittedNodeIdentities).toBeNull();
+      await runtime().restoreControl('tab-1', current);
+      expect(context().submittedNodeIdentities).toBe(identities);
+      vi.mocked(getSession).mockRejectedValueOnce(Error('offline'));
+      await observe();
+      expect(context().disconnected).toBe(true);
+      await observe();
+      expect(context().submittedNodeIdentities).toBe(identities);
+      sessions.set(session.id, { ...session, executionId: 'replacement' });
+      await observe();
+      expect(context().expired).toBe(true);
+      expect(context().submittedNodeIdentities).toBeNull();
+      await runtime().restoreControl('tab-1', current);
+      expect(context().submittedNodeIdentities).toBeNull();
+      expect(createSession).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps authority across presentation edits and rejects a same-name replacement with equal YAML', () => {
+      const original = content();
+      const submitted = context().submittedNodeIdentities;
+      const drift = () => runtime().getTabRuntimeView('tab-1', content(), undefined, editor().nodes).graphDriftState;
+      editor().setStudioPanels([{ id: 'gain', nodeId: 'left', kind: 'visualization', visualizationId: 'ext/gain',
+        visible: true, previewOnCanvas: false, bindings: {} }]);
+      useEditorStore.setState({ workspaces: { active: 'a', boards: [{
+        id: 'a', name: 'A', snap: false, overlap: true,
+        placements: [{ panelId: 'gain', x: 40, y: 0, width: 300, height: 220, hidden: true }],
+      }] } });
+      expect(content()).toBe(original);
+      expect(drift()).toBe('in-sync');
+      expect(context().submittedNodeIdentities).toBe(submitted);
+      const snapshot = editor().getGraphSnapshot();
+      editor().removeNode('left');
+      expect(editor().workspaces).toEqual(snapshot.metadata.workspaces);
+      // Reload the same public fields, with a newly allocated identity for left.
+      const left = snapshot.nodes[0];
+      editor().replaceGraph({ ...snapshot, nodes: [{
+        instanceId: left.instanceId, blockTypeId: left.blockTypeId, displayName: left.displayName,
+        parameters: left.parameters, position: left.position,
+      }, snapshot.nodes[1]] });
+      expect(content()).toBe(original);
+      expect(drift()).toBe('out-of-sync');
+      expect(context().submittedNodeIdentities).toBe(submitted);
+      expect(createSession).toHaveBeenCalledTimes(1);
+      expect(stopSession).not.toHaveBeenCalled();
     });
 
     it('restores the submission only when its originating tab relinks', async () => {
@@ -836,8 +994,9 @@ describe('runtimeSessionStore (sessions-only model)', () => {
     const session = await getSession('session-1');
     vi.mocked(createSession).mockResolvedValue({ ...session, state: 'stopped' });
     vi.mocked(startSession).mockResolvedValue(session);
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
-      Response.json({ session_id: session.id, block: 'gain-block', applied_via: 'staged_settings', accepted: true }),
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async url =>
+      Response.json({ session_id: String(url).split('/')[3], block: String(url).split('/')[5],
+        applied_via: 'staged_settings', accepted: true }),
     );
     const editor = useEditorStore.getState;
     const runtime = useRuntimeSessionStore.getState;
@@ -845,12 +1004,12 @@ describe('runtimeSessionStore (sessions-only model)', () => {
     const blockDetailsByType = new Map<string, BlockDetails>([[blockTypeId, {
       blockTypeId,
       displayName: 'Gain',
-      parameters: [{ name: 'gain', label: 'Gain', mutable: true, readOnly: false, valueKind: 'scalar' }],
+      parameters: [{ name: 'gain', label: 'Gain', valueType: 'float', mutable: true, readOnly: false, valueKind: 'scalar' }],
       inputPorts: [],
       outputPorts: [],
     }]]);
     editor().replaceGraph({
-      metadata: { name: 'Gain graph' },
+      metadata: { name: 'Gain graph', studioPanels: [], studioVariables: [] },
       edges: [],
       nodes: [
         { id: 'gain_a', gain: '2' },
@@ -876,7 +1035,7 @@ describe('runtimeSessionStore (sessions-only model)', () => {
       const { parametersByNodeId } = resolveGraphVariables(graphDocumentFromEditor(snapshot));
       expect(context.session?.state).toBe('running');
       await propagateRuntimeSettings({
-        history, target, executionId: 'run', submittedParametersByNodeId: {},
+        history, target, channelKey: 'test', executionId: 'test-run', submittedParametersByNodeId: {},
         isCurrent: () => true, verifyExecution: async () => true,
         sessionId: context.sessionId!,
         submittedNodeIdentities: context.submittedNodeIdentities!,
@@ -889,7 +1048,7 @@ describe('runtimeSessionStore (sessions-only model)', () => {
       return requests;
     };
     const post = (id: string, gain: number, sessionId = session.id) =>
-      ['POST', `/api/sessions/${sessionId}/blocks/${id}/settings`, JSON.stringify({ gain })];
+      ['POST', `/api/sessions/${sessionId}/blocks/${id}/settings?mode=conditional&execution_id=test-run`, JSON.stringify({ gain })];
 
     expect(await submit()).toMatchObject({ ok: true });
     expect(await propagate()).toEqual([post('gain_a', 2), post('gain_b', 17), post('gain_c', 5)]);

@@ -1,0 +1,29 @@
+{
+  "format": "gr4-studio.graph",
+  "version": 2,
+  "metadata": {
+    "name": "extension-qualification.gr4s",
+    "schedulerId": "gr::scheduler::SimpleMulti",
+    "application": {
+      "mode": "in_app",
+      "renderer": "react"
+    },
+    "studio": {
+      "panels": []
+    }
+  },
+  "graph": {
+    "nodes": [
+      {
+        "id": "signal",
+        "blockType": "gr::blocks::basic::ConstantSource<float32>",
+        "position": {
+          "x": 40,
+          "y": 180
+        },
+        "parameters": {}
+      }
+    ],
+    "edges": []
+  }
+}

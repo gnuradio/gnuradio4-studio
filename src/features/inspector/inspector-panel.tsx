@@ -1,4 +1,7 @@
 import { handleNavigationKey } from '../../components/navigation-scroll';
+import { useContext } from 'react';
+import { OpenDefaults } from './defaults-context';
+import { widgetRange } from '../control-panels/control-range';
 import { isWideInteger, matchingParameterChoice, parameterHint } from '../block-properties/parameter-presentation';
 import { studioPropertyChoices } from '../block-properties/studio-properties';
 import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
@@ -14,7 +17,6 @@ import {
   parseRuntimeSettingsArray,
   prepareRuntimeSetting,
   runtimeWriteRestriction,
-  runtimeSettingToGraphLiteral,
   resolveRuntimeSettingsAvailability,
   toRuntimeSettingsErrorMessage,
 } from './runtime-settings-model';
@@ -70,7 +72,7 @@ function RuntimeSettingsSection({
     | undefined;
   blockDetails?: BlockDetails;
 }) {
-  const updateNodeParameterBindings = useEditorStore((state) => state.updateNodeParameterBindings);
+  const openDefaults = useContext(OpenDefaults);
   const selectedNodeRuntimeName = selectedBlock?.instanceId;
   const submitted = selectedBlock?.[editorNodeIdentity] &&
     runtimeContext?.submittedNodeIdentities?.get(selectedBlock.instanceId) === selectedBlock[editorNodeIdentity];
@@ -90,12 +92,11 @@ function RuntimeSettingsSection({
     [blockDetails],
   );
 
-  const { query, mutation, refresh, target, executionId } = useRuntimeBlockSettings(
-    sessionId, uniqueName, availability.state === 'ready', (name) => parameterMetaByName.get(name),
+  const { query, mutation, refresh, target, executionId, fieldStatus } = useRuntimeBlockSettings(
+    sessionId, uniqueName, availability.state === 'ready', selectedBlock?.blockTypeId, blockDetails?.parameters,
   );
   const [draftValues, setDraftValues] = useState<Record<string, string | boolean>>({});
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [applyMessage, setApplyMessage] = useState<string | null>(null);
   const [showHelp, setShowHelp] = useState(false);
 
   useEffect(() => {
@@ -114,9 +115,16 @@ function RuntimeSettingsSection({
         nextDraft[key] = String(value);
       }
     }
-    setDraftValues(nextDraft);
+    setDraftValues(previous => {
+      const focused = document.activeElement;
+      // Readback for a different field must not discard an in-progress edit.
+      if (focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement) {
+        const field = focused.dataset.liveField;
+        if (field && previous[field] !== undefined) nextDraft[field] = previous[field];
+      }
+      return nextDraft;
+    });
     setSaveError(null);
-    setApplyMessage(null);
   }, [query.data, query.dataUpdatedAt, uniqueName]);
 
   const savePatch = async (name: string, value: RuntimeSettingsValue) => {
@@ -170,47 +178,14 @@ function RuntimeSettingsSection({
       runtimeEntries.push([name, value]);
     });
 
-  const applicableGraphPatch = useMemo(() => {
-    if (!selectedBlock || !query.data) {
-      return {};
-    }
-
-    const nextPatch: Record<string, { kind: 'literal'; value: string }> = {};
-    for (const [name, value] of Object.entries(query.data)) {
-      const parameterMeta = parameterMetaByName.get(name);
-      if (runtimeWriteRestriction(parameterMeta) || isDescriptorBindingHiddenParameter(selectedBlock.blockTypeId, name)) {
-        continue;
-      }
-      const literal = runtimeSettingToGraphLiteral(value);
-      if (literal !== undefined) {
-        nextPatch[name] = { kind: 'literal', value: literal };
-      }
-    }
-
-    return nextPatch;
-  }, [parameterMetaByName, query.data, selectedBlock]);
-
-  const applyRuntimeToGraph = () => {
-    if (!selectedBlock) {
-      return;
-    }
-
-    const entries = Object.entries(applicableGraphPatch);
-    if (entries.length === 0) {
-      setApplyMessage('No editable runtime values can be applied to the graph.');
-      return;
-    }
-
-    updateNodeParameterBindings(selectedBlock.instanceId, applicableGraphPatch);
-    setApplyMessage(`Applied ${entries.length} runtime value${entries.length === 1 ? '' : 's'} to graph properties.`);
-  };
-
   const renderRuntimeValue = (name: string, value: RuntimeSettingsValue) => {
     const parameterMeta = parameterMetaByName.get(name);
-    const restriction = runtimeWriteRestriction(parameterMeta);
-    const editable = !restriction;
+    const restriction = selectedBlock?.parameters[name]?.bindingKind === 'expression'
+      ? 'Edit the expression inputs in Variables.' : runtimeWriteRestriction(parameterMeta);
+    const editable = !restriction && Boolean(target);
     const enumChoices = studioPropertyChoices(selectedBlock?.blockTypeId ?? '', name, parameterMeta);
-    const typeLabel = [parameterMeta?.declaredType ?? parameterMeta?.valueType ?? typeof value, restriction,
+    const range = widgetRange(selectedBlock?.blockTypeId, parameterMeta);
+    const typeLabel = [parameterMeta?.declaredType ?? parameterMeta?.valueType ?? typeof value, restriction, fieldStatus(name),
       parameterMeta && parameterHint(parameterMeta, enumChoices)].filter(Boolean).join(' · ');
 
     if (Array.isArray(value)) {
@@ -231,7 +206,7 @@ function RuntimeSettingsSection({
         <label key={name} className="block space-y-1">
           <p className="text-sm text-slate-300">{name}</p>
           <p className="text-xs text-slate-400 [overflow-wrap:anywhere]">{typeLabel} · JSON list</p>
-          <input
+          <input data-live-field={name}
             type="text"
             value={text}
             disabled={!editable || mutation.isPending}
@@ -251,14 +226,14 @@ function RuntimeSettingsSection({
     }
 
     if (typeof value === 'boolean' && !enumChoices) {
-      const checked = Boolean(draftValues[name]);
+      const checked = Boolean(draftValues[name] ?? value);
       return (
         <label key={name} className="flex items-center justify-between gap-3">
           <div>
             <p className="text-sm text-slate-300">{getAuthoringParameterLabel(selectedBlock?.blockTypeId ?? '', name, name)}</p>
             <p className="text-xs text-slate-400 [overflow-wrap:anywhere]">{typeLabel}</p>
           </div>
-          <input
+          <input data-live-field={name}
             type="checkbox"
             checked={checked}
             disabled={!editable || mutation.isPending}
@@ -319,6 +294,12 @@ function RuntimeSettingsSection({
       const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
         if (event.key === 'Enter') {
           event.currentTarget.blur();
+        } else if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          event.currentTarget.dataset.cancelEdit = 'true';
+          setDraftValues(current => ({ ...current, [name]: String(value) }));
+          event.currentTarget.blur();
         }
       };
 
@@ -326,9 +307,9 @@ function RuntimeSettingsSection({
         <label key={name} className="block space-y-1">
           <p className="text-sm text-slate-300">{getAuthoringParameterLabel(selectedBlock?.blockTypeId ?? '', name, name)}</p>
           <p className="text-xs text-slate-400 [overflow-wrap:anywhere]">{typeLabel}</p>
-          <input
+          <input data-live-field={name}
             type={typeof value === 'number' && !isWideInteger(parameterMeta) ? 'number' : 'text'}
-            step="any"
+            min={range.min} max={range.max} step={range.step}
             value={inputValue}
             disabled={!editable || mutation.isPending}
             onChange={(event) => {
@@ -338,7 +319,11 @@ function RuntimeSettingsSection({
               const nextValue = event.target.value;
               setDraftValues((current) => ({ ...current, [name]: nextValue }));
             }}
-            onBlur={() => {
+            onBlur={event => {
+              if (event.currentTarget.dataset.cancelEdit) {
+                delete event.currentTarget.dataset.cancelEdit;
+                return;
+              }
               void commitScalar();
             }}
             onKeyDown={onKeyDown}
@@ -375,21 +360,21 @@ function RuntimeSettingsSection({
       {availability.state === 'ready' && (
         <>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs text-slate-400" title="Edits target the linked session. Use Apply to graph to copy editable values to the document. Refresh to check the current values after a change is accepted.">
+            <span className="text-xs text-slate-400" title="Edits target the linked session. Use Review defaults to copy editable literals to the document. Expressions are preserved. Refresh to check the current values after a change is accepted.">
               Live session settings
             </span>
             <button type="button" className="inspector-button" aria-label="About runtime edits"
-              title="Edits target the linked session. Apply to graph copies editable values into the document. An accepted change may still be pending. Refresh to check the current values."
+              title="Edits target the linked session. Review defaults lets you copy editable values into the document. An accepted change may still be pending. Refresh to check the current values."
               onClick={() => setShowHelp((current) => !current)} aria-expanded={showHelp}>?</button>
           </div>
           {showHelp && <p className="text-xs text-slate-400">
-            Edits target the linked session. Apply to graph copies editable values into the document.
+            Edits target the linked session. Review defaults lets you copy editable values into the document.
             An accepted change may still be pending. Refresh to check the current values.
           </p>}
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={applyRuntimeToGraph}
-              disabled={query.isFetching || mutation.isPending || Object.keys(applicableGraphPatch).length === 0}
-              className="inspector-button">Apply to graph</button>
+            <button type="button" onClick={() => uniqueName && openDefaults(uniqueName)}
+              disabled={!target || mutation.isPending}
+              className="inspector-button">Review defaults</button>
             <button type="button" onClick={() => { void refresh(); }}
               disabled={query.isFetching || mutation.isPending} className="inspector-button">Refresh</button>
           </div>
@@ -411,9 +396,7 @@ function RuntimeSettingsSection({
         <p className="text-base text-rose-300">{saveError}</p>
       )}
 
-      {availability.state === 'ready' && applyMessage && (
-        <p className="text-base text-emerald-300">{applyMessage}</p>
-      )}
+
 
       {availability.state === 'ready' && query.data && (
         <div className="space-y-3">
@@ -536,7 +519,7 @@ function SelectionTab({
         </InspectorSection>
       ) : (
         <RuntimeSettingsSection
-          key={`runtime:${selectedBlock.instanceId}`}
+          key={`runtime:${selectedBlock.instanceId}:${runtimeContext?.sessionId}:${runtimeContext?.session?.executionId}`}
           runtimeContext={runtimeContext}
           graphDriftState={graphDriftState}
           selectedBlock={selectedBlock}

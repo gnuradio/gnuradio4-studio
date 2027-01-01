@@ -17,7 +17,7 @@ it.each([
   const blockMetadata = { layout: { panel: 'left' } };
   const document = {
     format: 'gr4-studio.graph',
-    version: 1,
+    version: 2,
     metadata: { name: 'probe' },
     graph: {
       nodes: [

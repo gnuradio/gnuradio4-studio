@@ -74,7 +74,7 @@ function toText(value: ParameterMetaDto['default']): string | undefined {
 function normalizeParameter(param: ParameterMetaDto): BlockParameterMeta {
   const readOnly = isReadOnlyRuntimeMutability(param.runtime_mutability);
   const valueType = param.type;
-  const isCollectionLike = isCollectionParameter({ valueType });
+  const isCollectionLike = isCollectionParameter({ valueType }) || isCollectionParameter({ valueType: param.declared_type });
 
   return {
     name: param.name,
@@ -189,5 +189,6 @@ export async function getBlockDetails(blockTypeId: string): Promise<BlockDetails
     body = parsed.data;
   }
 
+  if (body.id !== blockTypeId) throw new ApiClientError('Block detail identity mismatch', 'PARSE');
   return mapBlockDetailsDto(body);
 }
