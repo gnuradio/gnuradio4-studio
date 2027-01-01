@@ -398,6 +398,10 @@ export async function startDesktopAppServer({
         return;
       }
 
+      // Match the static host's isolation worker on the first response.
+      // Installing the worker would reload an application during submission.
+      res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
+      res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
       await serveStaticAsset(req, res, staticRoot);
     } catch (error) {
       res.statusCode = 502;

@@ -23,6 +23,8 @@ describe('desktop app server routing', () => {
         const response = await fetch(`${server.origin}${route}`);
         expect(response.status).toBe(200);
         expect(response.headers.get('content-type')).toContain('text/html');
+        expect(response.headers.get('cross-origin-embedder-policy')).toBe('require-corp');
+        expect(response.headers.get('cross-origin-opener-policy')).toBe('same-origin');
         const policy = response.headers.get('content-security-policy');
         expect(policy).toContain("script-src 'self' blob:;");
         expect(policy).not.toContain("'unsafe-eval'");
