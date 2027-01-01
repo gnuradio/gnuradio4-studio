@@ -178,6 +178,51 @@ Launch modes:
 - `GR4_STUDIO_CONTROL_PLANE_BASE_URL=http://host:8080 gr4-studio` selects remote mode
 - `gr4-studio --help` lists the launch options
 
+#### Run a graph as a desktop application
+
+From a Studio checkout with the installed launcher on your path, try the included AM sidebands example.
+
+```sh
+gr4-studio examples/studio-blocks-sidebands.gr4s --app
+```
+
+A bare `.gr4s` path opens the editor stopped. With `--app`, Studio opens one instrument window
+and starts the saved graph on a private local backend. Use trusted graphs because startup can
+open the devices named in the document. An inherited remote endpoint is ignored and an explicit
+`--remote` is rejected. The graph's saved display mode still applies to ordinary editor runs.
+
+Use the saved workspace tabs or select a board by name or ID at startup. Add `--fullscreen` for
+a presentation. In **Variables**, select **App argument** for each literal that callers can
+override and save the document. The following commands assume a board called Performance
+and a public numeric variable called gain_db.
+
+```sh
+gr4-studio guitar.gr4s --help
+gr4-studio guitar.gr4s --list-args
+gr4-studio guitar.gr4s --app --workspace Performance --fullscreen --set gain_db=-9
+```
+
+Repeat `--set name=value` for other inputs. Numbers must be finite, booleans use `true` or
+`false`, and strings are data. A variable's optional `argument` object can provide `description`,
+`unit`, numeric `minimum` and `maximum`, or typed `choices`. Launch overrides and live edits
+stay in memory. **Stop** ends execution and keeps the window open. **Start** uses retained
+variable edits and confirmed, editable literal settings. Close the window to end the local
+session and backend. A fresh launch loads the saved values again.
+
+The desktop **File** menu offers three ways to use a saved graph.
+
+- **Run as Application** starts a separate instance using the editor's runtime and profile.
+  Stop an active editor run first. Closing the editor leaves the separate application running.
+- **Create Application Shortcut…** follows the original file. Keep the file at its saved path.
+- **Export Application…** copies the saved graph and a versioned dependency manifest.
+  Review the graph for private paths or device settings before sharing it.
+
+Choose a new name for each shortcut or export. On macOS open the resulting `.app` from
+Finder. On Linux run `Launch` inside the `.gr4app` folder. Both require a compatible installed
+Studio, the referenced native blocks, approved visualizations and any external files.
+The launcher tries the creating SDK first, then `gr4-studio` on the launcher's path.
+Custom device setup, private environment variables and extension approvals stay on the host.
+
 In local mode the launcher stops immediately and prints the backend log if
 `gr4cp_server` exits during startup. Studio keeps the startup screen visible
 until `GET /blocks` returns a valid catalog; a health-only response does not

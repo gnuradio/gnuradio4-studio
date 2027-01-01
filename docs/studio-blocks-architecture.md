@@ -179,6 +179,21 @@ The note block displays its `text` parameter directly on the graph canvas. It is
 
 ## Display Application Lifecycle
 
+Desktop `--app` is a launch request independent of `metadata.application.mode`. The Electron
+main process resolves one local document, overlays declared literal arguments and the initial
+board on a private copy, and owns a managed backend. The renderer deserializes the graph with
+the normal Studio parser, skips recovery, and binds a single in-memory tab to the existing
+submission and session stores. It receives no writable file token. `StandaloneApplication`
+uses `OwnedDisplay` and `ApplicationView` with the current execution key. The graph canvas and
+detached display route are absent. The desktop server supplies the isolation headers up front
+so service worker installation cannot reload the document during automatic startup.
+
+An explicit Stop takes the current execution's confirmed editable literals through the
+existing defaults checks. A valid restart snapshot can replace the private draft only after
+that session stops. No settings request is replayed into a later execution. Closing the
+window or losing the renderer retires the owned session and backend. The ordinary editor
+retains ownership of its own popout sessions.
+
 The runtime display application can render in-app or as an application-only display route. The selected mode is persisted in graph document `metadata.application`.
 
 Supported display modes:
