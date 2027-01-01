@@ -100,6 +100,7 @@ export type StudioDataPanelSpec = {
 export type StudioPanelSpec = StudioDataPanelSpec | StudioControlPanelSpec;
 
 export type StudioVariable = {
+  argument?: { description?: string; unit?: string; minimum?: number; maximum?: number; choices?: (string | number | boolean)[] };
   id: string;
   name: string;
   binding: ExpressionBinding;

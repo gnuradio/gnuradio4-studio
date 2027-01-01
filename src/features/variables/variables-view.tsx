@@ -7,7 +7,7 @@ type VariablesViewProps = {
   resolvedGraph?: ResolvedGraphVariables;
   variableControlNames?: ReadonlySet<string>;
   onCreateVariable?: () => void;
-  onUpdateVariable?: (variableId: string, patch: Partial<Pick<StudioVariable, 'name' | 'binding'>>) => void;
+  onUpdateVariable?: (variableId: string, patch: Partial<Pick<StudioVariable, 'name' | 'binding' | 'argument'>>) => void;
   onRemoveVariable?: (variableId: string) => void;
   onCreateVariableControl?: (variableName: string, inputValue?: string) => void;
   onRemoveVariableControl?: (variableName: string) => void;
@@ -124,6 +124,12 @@ export function VariablesView({
                         hasError ? 'border-rose-700 bg-rose-950/25' : 'border-slate-600 bg-slate-950'
                       }`}
                     />
+                    {variable.binding.kind === 'literal' && variable.binding.value !== null &&
+                      <label className="mt-1 flex items-center gap-2 text-xs text-slate-300" title="Allow --set to override this value on launch">
+                        <input type="checkbox" checked={Boolean(variable.argument)} onChange={event =>
+                          onUpdateVariable?.(variable.id, { argument: event.target.checked ? {} : undefined })} />
+                        App argument
+                      </label>}
                     {hasError && resolution?.reason && (
                       <div className="mt-1 text-xs text-rose-300">{resolution.reason}</div>
                     )}

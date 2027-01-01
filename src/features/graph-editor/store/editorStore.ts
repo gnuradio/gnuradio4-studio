@@ -159,7 +159,7 @@ type EditorState = {
   updateNodeParameterBindings: (instanceId: string, parameterValues: Record<string, ExpressionBinding | undefined>) => void;
   ensureNodeParametersInitialized: (instanceId: string, blockDetails: BlockDetails) => void;
   addVariable: (input?: { name?: string; binding?: ExpressionBinding }) => string;
-  updateVariable: (variableId: string, patch: Partial<Pick<StudioVariable, 'name' | 'binding'>>) => void;
+  updateVariable: (variableId: string, patch: Partial<Pick<StudioVariable, 'name' | 'binding' | 'argument'>>) => void;
   removeVariable: (variableId: string) => void;
   copyNodesToClipboard: (nodeIds: readonly string[], sourceGraphId?: string) => void;
   pasteClipboard: (targetPosition?: GraphPoint) => { nodeIds: string[] } | null;
@@ -666,6 +666,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       nextVariables[index] = {
         ...current,
         ...patch,
+        ...(patch.binding && (patch.binding.kind !== 'literal' || patch.binding.value === null) ? { argument: undefined } : {}),
         name: nextName,
       };
 

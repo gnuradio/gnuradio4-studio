@@ -180,6 +180,11 @@ const studioWorkspaceMetadataSchema = z.object({
       id: z.string().min(1),
       name: z.string().min(1),
       binding: expressionBindingSchema,
+      argument: z.object({
+        description: z.string().optional(), unit: z.string().optional(),
+        minimum: z.number().finite().optional(), maximum: z.number().finite().optional(),
+        choices: z.array(z.union([z.string(), z.number().finite(), z.boolean()])).optional(),
+      }).strict().optional(),
     }),
   ).default([]),
   layout: studioLayoutSpecSchema.optional(),
