@@ -17,6 +17,10 @@ interface Window {
     readonly backendMode?: 'local' | 'remote' | 'unknown';
   };
   gr4StudioShell?: {
+    readonly startup?: 'app' | 'file';
+    readonly deploy?: (action: 'run' | 'shortcut' | 'export', token: string) => Promise<void>;
+    readonly readLaunch?: () => Promise<{ name: string; content: string; token?: string; application: boolean }>;
+    readonly ownedSession?: (id: string) => void;
     readonly themes?: import('./features/themes/persistence').ThemePersistence;
     readonly capabilities?: { readonly nativeMenus: boolean; readonly nativeFiles?: boolean };
     readonly documents?: {

@@ -4,6 +4,17 @@ import { buildMenuTemplate, sanitizeMenuState, EDIT_COMMANDS } from './applicati
 const items = (options) => buildMenuTemplate({ platform: 'linux', ...options }).flatMap((menu) => menu.submenu ?? []);
 
 describe('desktop menu routing', () => {
+  it('routes application actions through enabled editor commands only', () => {
+    const dispatch = vi.fn();
+    for (const id of ['runApplication', 'shortcut', 'exportApplication']) {
+      const { commands: state } = sanitizeMenuState({ commands: { [id]: { enabled: true } } });
+      const action = items({ editor: true, state, dispatch }).find(item => item.id === id);
+      expect(action.enabled).toBe(true);
+      action.click();
+      expect(dispatch).toHaveBeenLastCalledWith(id);
+      expect(items({ editor: false, state }).find(item => item.id === id).enabled).toBe(false);
+    }
+  });
   it('lists recent files in order and routes a selection by ID to the editor', () => {
     const dispatch = vi.fn();
     const state = { openRecent: { enabled: true }, clearRecent: { enabled: true }, manageRecent: { enabled: true } };

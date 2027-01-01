@@ -43,6 +43,8 @@ export function createDesktopDocuments({ dialog, getWindow, getRecentPath, getWo
   const workspace = createDesktopWorkspace({ getPath: getWorkspacePath, resolveToken: (token) => files.get(token), rememberFile: remember });
   return {
     clear() { files.clear(); },
+    rememberLaunch: remember,
+    resolveDocument: (token) => files.get(token),
     loadWorkspace: () => workspace.load(),
     saveWorkspace: (input) => workspace.save(input),
     listRecent: () => recent.list(),

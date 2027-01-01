@@ -17,6 +17,8 @@ import { BackendConsoleDrawer } from '../components/backend-console-drawer';
 import { isControlPlaneWasmEnabled } from '../lib/wasm/control-plane-wasm';
 import { editorNodeIdentity } from '../features/graph-editor/model/types';
 import { useRuntimePlotSettings } from '../features/application/plotting/use-runtime-plot-settings';
+import { nodesForRestart, retainControlChannels } from '../features/application/restart-settings';
+import { StandaloneApplication } from '../features/application/standalone-application';
 import { OwnedDisplay } from '../features/application/runtime/owned-display';
 import { ParameterInstrument } from '../features/workspace/parameter-instrument';
 import { editorPanel, visualizationPanel } from '../features/workspace/library-sources';
@@ -218,6 +220,7 @@ function isPristineUntitledTab(tab: ReturnType<typeof useGraphTabsStore.getState
 }
 
 export function StudioPage() {
+  const standalone = typeof window !== 'undefined' && window.gr4StudioShell?.startup === 'app';
   const desktopMenus = hasDesktopMenus();
   const [renameDocument, setRenameDocument] = useState<{ tabId: string; name: string } | null>(null);
   const [isDiagnosticsOpen, setIsDiagnosticsOpen] = useState(false);
@@ -324,7 +327,7 @@ export function StudioPage() {
   const setOpening = useDocumentStore((state) => state.setOpening);
   const setLastError = useDocumentStore((state) => state.setLastError);
   const setLastStatusMessage = useDocumentStore((state) => state.setLastStatusMessage);
-  const { entries: recentEntries, refresh: refreshRecentDocuments } = useRecentDocuments(recentDocuments, setLastError);
+  const { entries: recentEntries, refresh: refreshRecentDocuments } = useRecentDocuments(recentDocuments, setLastError, !standalone);
 
   const activeTab = useMemo(
     () => (activeTabId ? tabs.find((tab) => tab.id === activeTabId) ?? null : null),
@@ -395,12 +398,15 @@ export function StudioPage() {
       },
       staleTime: 60_000,
     })),
-    combine: results => results.map(result => result.data),
+    combine: results => ({
+      details: results.map(result => result.data),
+      failed: results.findIndex(result => result.isError),
+    }),
   });
   const blockDetailsByType = useMemo(() => {
     const map = new Map<string, BlockDetails>();
     uniqueBlockTypes.forEach((blockTypeId, index) => {
-      const details = blockDetails[index];
+      const details = blockDetails.details[index];
       if (details) {
         map.set(blockTypeId, details);
       }
@@ -436,6 +442,9 @@ export function StudioPage() {
     ? activeRuntimeContext?.lastError ?? activeRuntimeContext?.session?.lastError : null;
   const activeExecution = activeRuntimeContext?.session?.state === 'running' && runtimeView?.executionState === 'running'
     ? executionKey(activeRuntimeContext.session) : undefined;
+  useEffect(() => {
+    if (standalone && activeExecution) return retainControlChannels(activeExecution, nodes);
+  }, [standalone, activeExecution, nodes]);
   function openDefaults(block?: string) {
     if (activeExecution && activeTabId) setReview({ tabId: activeTabId, execution: activeExecution, block });
   }
@@ -473,7 +482,7 @@ export function StudioPage() {
     addVariable();
   }, [addVariable]);
   const handleUpdateVariable = useCallback(
-    (variableId: string, patch: Partial<Pick<StudioVariable, 'name' | 'binding'>>) => {
+    (variableId: string, patch: Partial<Pick<StudioVariable, 'name' | 'binding' | 'argument'>>) => {
       updateVariable(variableId, patch);
     },
     [updateVariable],
@@ -594,7 +603,7 @@ export function StudioPage() {
     () => (studioPlotPalettes && studioPlotPalettes.length > 0 ? studioPlotPalettes : buildDefaultStudioPlotPalettes()),
     [studioPlotPalettes],
   );
-  const applicationMode = effectiveApplicationMode(application?.mode ?? 'in_app', {
+  const applicationMode = standalone ? 'in_app' : effectiveApplicationMode(application?.mode ?? 'in_app', {
     inProcessControlPlane: isControlPlaneWasmEnabled(),
   });
   const displayOwner = activeRuntimeContext?.linkedIdentity;
@@ -1100,13 +1109,18 @@ export function StudioPage() {
   ]);
 
   useEffect(() => {
+    if (standalone) {
+      window.document.title = applicationTitle;
+      return;
+    }
     const titleName = activeTab?.document.displayName ?? STUDIO_UNTITLED_NAME;
     window.document.title = activeTab?.document.isDirty ? `• ${titleName} - gr4-studio` : `${titleName} - gr4-studio`;
-  }, [activeTab]);
+  }, [activeTab, applicationTitle, standalone]);
 
-  useEffect(() => registerBeforeUnloadUnsavedChangesGuard(anyTabDirty), [anyTabDirty]);
+  useEffect(() => registerBeforeUnloadUnsavedChangesGuard(!standalone && anyTabDirty), [anyTabDirty, standalone]);
 
   useEffect(() => {
+    if (standalone) return;
     const checkpoint = () => {
       const tabId = useGraphTabsStore.getState().activeTabId;
       // A tab switch may still be loading into the editor. Never back up the
@@ -1123,7 +1137,7 @@ export function StudioPage() {
       window.removeEventListener('pagehide', checkpoint);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, []);
+  }, [standalone]);
 
   useEffect(() => {
     if (typeof window === 'undefined') {
@@ -1611,14 +1625,29 @@ export function StudioPage() {
     setStudioPanels(nextPanels);
   };
 
-  const commandsAvailable = !busy && !pendingDestructiveAction && !editingBlockId && !plotStyleEditorPanelId && !isDiagnosticsOpen && !renameDocument && !isRecentDocumentsOpen;
+  const deploy = async (action: 'run' | 'shortcut' | 'export') => {
+    if (!activeTabId || !activeTab || !window.gr4StudioShell?.deploy) return;
+    let token = activeTab.document.nativeFileToken;
+    const dirty = serializedSnapshot.contentHash !== activeTab.document.lastPersistedContentHash;
+    if (dirty || !token || !activeTab.document.hasWritableBacking) {
+      if (!window.confirm('Save the current graph before continuing?')) return;
+      updateTabSnapshot(activeTabId, currentSnapshot, { dirty });
+      const result = await saveTab(activeTabId, 'save');
+      if (result.kind !== 'success') return;
+      token = useGraphTabsStore.getState().tabs.find(tab => tab.id === activeTabId)?.document.nativeFileToken;
+    }
+    if (!token) throw Error('Save the document to a local Studio file first.');
+    await window.gr4StudioShell.deploy(action, token);
+  };
+
+  const commandsAvailable = !standalone && !busy && !pendingDestructiveAction && !editingBlockId && !plotStyleEditorPanelId && !isDiagnosticsOpen && !renameDocument && !isRecentDocumentsOpen;
   const runtimeAvailable = commandsAvailable && Boolean(activeTabId) && !activeRuntimeContext?.busy;
   const verifying = Boolean(activeRuntimeContext?.sessionId && !activeRuntimeContext.session);
   const canRun = runtimeAvailable && !verifying && !activeRuntimeContext?.busy && Boolean(runtimeView) && runtimeView?.executionState !== 'running';
   const canStop = runtimeAvailable && !activeRuntimeContext?.busy && Boolean(activeRuntimeContext?.sessionId) && runtimeView?.executionState === 'running';
   const canOpenDisplay = runtimeAvailable && Boolean(activeRuntimeContext?.session) && runtimeView?.executionState === 'running' && applicationMode !== 'in_app';
   const canDeleteSession = runtimeAvailable && !verifying && !activeRuntimeContext?.busy && Boolean(activeRuntimeContext?.sessionId);
-  useStudioCommands({
+  useStudioCommands(standalone ? {} : {
     new: { enabled: commandsAvailable, execute: handleCreateTab },
     open: { enabled: commandsAvailable, execute: () => handleOpenCommand() },
     openRecent: { enabled: commandsAvailable, execute: (id) => {
@@ -1635,6 +1664,9 @@ export function StudioPage() {
     } },
     save: { enabled: commandsAvailable && saveEnabled, execute: handleSaveCurrentDocument },
     saveAs: { enabled: commandsAvailable && Boolean(activeTabId), execute: handleSaveAsCurrentDocument },
+    runApplication: { enabled: canRun, execute: () => deploy('run') },
+    shortcut: { enabled: commandsAvailable && Boolean(activeTabId), execute: () => deploy('shortcut') },
+    exportApplication: { enabled: commandsAvailable && Boolean(activeTabId), execute: () => deploy('export') },
     rename: { enabled: commandsAvailable && Boolean(activeTabId), execute: handleRenameCurrentDocument },
     closeTab: { enabled: commandsAvailable && tabs.length > 1, execute: () => activeTabId && handleCloseTab(activeTabId) },
     graph: { enabled: commandsAvailable, checked: activeCenterView === 'graph', execute: () => setActiveCenterView('graph') },
@@ -1651,6 +1683,49 @@ export function StudioPage() {
     diagnostics: { enabled: commandsAvailable, execute: () => setIsDiagnosticsOpen(true) },
   });
   useDesktopCommands((error) => setLastError(error instanceof Error ? error.message : String(error)), recentEntries);
+
+  // Share submission, runtime identities, live variable propagation and the
+  // instrument plan. No graph canvas, editor windows or detached client.
+  if (standalone) {
+    if (!activeTabId || !activeRuntimeContext || !activeTab || editorBoundTabIdRef.current !== activeTabId)
+      return null;
+    const failed = blockDetails.failed;
+    return <StandaloneApplication title={applicationTitle} workspaces={workspaces}
+      sessionId={runtimeSessionId} owner={displayOwner} execution={activeExecution}
+      executionState={runtimeView?.executionState} busy={activeRuntimeContext.busy}
+      completed={activeRuntimeContext.session?.completionReason === 'completed'}
+      disconnected={activeRuntimeContext.disconnected}
+      preparationError={failed >= 0 ? 'Block unavailable · ' + uniqueBlockTypes[failed] : undefined}
+      ready={blockDetailsByType.size === uniqueBlockTypes.length} error={runError || documentError}
+      panelEntries={renderedWorkspacePanelEntries} layout={workspaceLayout}
+      onUpdateVariableValue={updateVariableValueByName}
+      start={() => {
+        setLastError(null);
+        void runTab(activeTabId, serializedSnapshot.document, { blockDetailsByType, editorNodes: nodes });
+      }}
+      stop={async () => {
+        // Stop immediately. Carry only valid changes into the private snapshot
+        // after this exact session has stopped, never into the source file.
+        const stopping = stopSessionForTab(activeTabId);
+        try {
+          if (!activeExecution) return;
+          const next = nodesForRestart(activeExecution, nodes, blockDetailsByType);
+          const variables = studioVariables.map(variable => {
+            const binding = activeRuntimeVariableOverrides[variable.name];
+            return binding?.kind === 'literal' && variable.binding.kind === 'literal' ? { ...variable, binding } : variable;
+          });
+          buildCurrentGraphSubmissionFromEditorSnapshot({
+            ...currentSnapshot, nodes: next, metadata: { ...currentSnapshot.metadata, studioVariables: variables },
+          }, { blockDetailsByType });
+          await stopping;
+          const context = useRuntimeSessionStore.getState().contextsByTabId[activeTabId];
+          if (context?.sessionId === runtimeSessionId && context.session?.state === 'stopped' &&
+              useEditorStore.getState().nodes === nodes) useEditorStore.setState({ nodes: next, studioVariables: variables });
+        } catch (error) {
+          setLastError('Could not retain settings for restart. ' + String(error));
+        }
+      }} />;
+  }
 
   return (
     <div className="h-screen overflow-hidden bg-slate-900 text-slate-100 flex flex-col">
